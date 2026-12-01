@@ -18,7 +18,6 @@ import Testing
     #expect(logoTop == 32)
     #expect(logoBottom == 60)
     #expect(firstActionTop == 80)
-    #expect(LoffoScrollMetrics.defaultContentGutter == 10)
 }
 
 @Test func sidebarResizeWaitsAtMinimumBeforeCollapsing() {
@@ -40,11 +39,45 @@ import Testing
     #expect(atThreshold.width == 0 && atThreshold.isCollapsed)
 }
 
+@Test @MainActor func navigationAndFileSidebarHaveSeparateOpaqueSurfaces() async throws {
+    _ = NSApplication.shared
+    let folder = try TemporaryFolder()
+    let model = WorkspaceModel(
+        workspace: LayoutWorkspace(path: "src/file.swift"), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    await model.open(folder.url)
+    let host = NSHostingView(rootView: WorkspaceView(model: model))
+    let window = NSWindow(
+        contentRect: NSRect(x: 50, y: 50, width: 1280, height: 720),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer {
+        model.close()
+        window.close()
+    }
+    host.layoutSubtreeIfNeeded()
+    host.displayIfNeeded()
+
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+    let sampleY = Int(host.bounds.midY * scale)
+    let railColor = try #require(
+        bitmap.colorAt(x: Int(LoffoMetrics.rail / 2 * scale), y: sampleY)?.usingColorSpace(.sRGB))
+    let sidebarColor = try #require(
+        bitmap.colorAt(
+            x: Int((LoffoMetrics.rail + LoffoMetrics.sidebar / 2) * scale), y: sampleY
+        )?.usingColorSpace(.sRGB))
+    #expect(abs(railColor.redComponent - sidebarColor.redComponent) > 0.015)
+}
+
 @Test @MainActor func quickOpenKeyboardSelectionScrollsTheLazyResultsList() async throws {
     _ = NSApplication.shared
     let files = (0..<10_000).map { ProjectFile(path: String(format: "Sources/File%05d.swift", $0)) }
-    let observed = QuickOpenTestObservation()
-    let host = NSHostingView(rootView: QuickOpenTestHost(files: files, observed: observed))
+    let observed = QuickOpenTestObservation(files: files)
+    let host = NSHostingView(rootView: QuickOpenTestHost(observed: observed))
     let window = NSWindow(
         contentRect: NSRect(x: 50, y: 50, width: 1280, height: 720),
         styleMask: [.titled], backing: .buffered, defer: false)
@@ -88,6 +121,25 @@ import Testing
             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
     window.sendEvent(returnEvent)
     #expect(observed.openedPath == "Sources/File00030.swift")
+
+    observed.openedPath = nil
+    observed.query = "New"
+    observed.files = [ProjectFile(path: "Sources/New.swift")]
+    sendQuickOpenReturn(in: window, host: host)
+    #expect(observed.openedPath == nil, "Return must not open a result from the old query or files")
+}
+
+@MainActor private func sendQuickOpenReturn(in window: NSWindow, host: NSView) {
+    if let field = viewDescendants(host).compactMap({ $0 as? NSTextField }).first {
+        _ = window.makeFirstResponder(field)
+    }
+    guard
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
+    else { return }
+    window.sendEvent(event)
 }
 
 @Test func popoverPlacementFlipsAndRemainsInsideVisibleDisplay() {
@@ -99,6 +151,28 @@ import Testing
     #expect(placement.edge == .trailing)
     #expect(visible.contains(placement.frame))
     #expect(placement.frame.maxX <= anchor.minX)
+}
+
+@Test @MainActor func toolbarPopoverStaysInItsParentWindow() throws {
+    _ = NSApplication.shared
+    let screen = try #require(NSScreen.main).visibleFrame
+    let parent = NSWindow(
+        contentRect: NSRect(x: screen.midX - 200, y: screen.midY - 120, width: 400, height: 240),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+    parent.isReleasedWhenClosed = false
+    defer { parent.close() }
+    let host = NSHostingView(
+        rootView: Text("Anchor")
+            .loffoPopover(isPresented: .constant(true), arrowEdge: .leading) {
+                Text("Panel").frame(width: 300, height: 180)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing))
+    parent.contentView = host
+    parent.orderBack(nil)
+    host.layoutSubtreeIfNeeded()
+    let panel = try #require(parent.childWindows?.first)
+    #expect(parent.frame.contains(panel.frame))
+    #expect(panel.frame.width >= 300 && panel.frame.height >= 180)
 }
 
 @Test @MainActor func popoverSurfaceFittingSizeIsBoundedForLargeContent() {
@@ -285,7 +359,7 @@ import Testing
     try await Task.sleep(for: .milliseconds(150))
 }
 
-@Test @MainActor func everyWorkspaceScrollSurfaceUsesBorderlessOverlayIndicators() async throws {
+@Test @MainActor func everyWorkspaceScrollSurfaceUsesBorderlessDraggableIndicators() async throws {
     _ = NSApplication.shared
     let folder = try TemporaryFolder()
     let model = WorkspaceModel(
@@ -314,16 +388,11 @@ import Testing
         let scrolls = viewDescendants(host).compactMap { $0 as? NSScrollView }
         #expect(scrolls.count == 2, "The workspace has one navigation list and one code surface")
         for scroll in scrolls {
-            #expect(
-                scroll.scrollerStyle == .overlay,
-                "diff=\(diff), frame=\(scroll.frame), type=\(type(of: scroll))")
+            #expect(scroll.scrollerStyle == .legacy)
             #expect(scroll.borderType == .noBorder)
             #expect(!scroll.drawsBackground)
-            // SwiftUI-owned panel scroll views must restore the overlay style immediately.
-            if scroll.documentView is NSTextView == false {
-                scroll.scrollerStyle = .legacy
-                #expect(scroll.scrollerStyle == .overlay)
-            }
+            #expect(scroll.hasVerticalScroller || scroll.hasHorizontalScroller)
+            #expect(scroll.verticalScroller is LoffoScroller || scroll.horizontalScroller is LoffoScroller)
         }
     }
 }
@@ -341,7 +410,7 @@ import Testing
     #expect(model.fileListingWarning == nil)
 }
 
-@Test @MainActor func changesHeaderKeepsBranchAndWatchStatusVisible() async throws {
+@Test @MainActor func changesKeepsBranchInStatusBarAndPlacesDiffControlsAtTheTop() async throws {
     _ = NSApplication.shared
     let folder = try TemporaryFolder()
     let model = WorkspaceModel(
@@ -379,6 +448,24 @@ import Testing
         }
     }
     #expect(visibleInk > 250, "Diff header must retain branch and Watching files metadata")
+
+    let topToolbarArea = NSRect(
+        x: host.bounds.width - 420,
+        y: host.bounds.height - LoffoMetrics.header,
+        width: 420,
+        height: LoffoMetrics.header)
+    let toolbarBitmap = try #require(host.bitmapImageRepForCachingDisplay(in: topToolbarArea))
+    host.cacheDisplay(in: topToolbarArea, to: toolbarBitmap)
+    var toolbarInk = 0
+    for y in 0..<toolbarBitmap.pixelsHigh {
+        for x in 0..<toolbarBitmap.pixelsWide {
+            guard let color = toolbarBitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.redComponent < 0.86 || color.greenComponent < 0.86 || color.blueComponent < 0.86 {
+                toolbarInk += 1
+            }
+        }
+    }
+    #expect(toolbarInk > 100, "Diff navigation and layout controls must occupy the window header")
 }
 
 @MainActor private func sidebarBitmap(_ host: NSView) throws -> Data {
@@ -389,19 +476,24 @@ import Testing
 }
 
 @MainActor private struct QuickOpenTestHost: View {
-    let files: [ProjectFile]
     @ObservedObject var observed: QuickOpenTestObservation
-    @State private var query = "file"
+    private let filesRevision = UUID()
 
     var body: some View {
         QuickOpenPanel(
-            query: $query, files: files, filesRevision: UUID(),
+            query: $observed.query, files: observed.files, filesRevision: filesRevision,
             onOpen: { observed.openedPath = $0 }, onDismiss: {})
     }
 }
 
 @MainActor private final class QuickOpenTestObservation: ObservableObject {
     @Published var openedPath: String?
+    @Published var query = "file"
+    @Published var files: [ProjectFile]
+
+    init(files: [ProjectFile]) {
+        self.files = files
+    }
 }
 
 @MainActor private func viewDescendants(_ view: NSView) -> [NSView] {

@@ -74,10 +74,12 @@ public struct CodePresentation: Sendable {
     public let rows: [PresentedLine]?
     public let hunkStarts: [Int]
     public let sideBySide: SideBySideProjection?
+    /// Build-time estimate for the immutable data held by the preview cache.
+    public let estimatedCacheBytes: Int
     public init(
         text: String, syntax: [SyntaxSpan] = [], diff: DiffResult? = nil, rows: [PresentedLine]? = nil,
         hunkStarts: [Int] = [], sideBySide: SideBySideProjection? = nil, syntaxLimited: Bool = false,
-        id: UUID = UUID()
+        estimatedCacheBytes: Int = 0, id: UUID = UUID()
     ) {
         self.id = id
         self.text = text
@@ -87,5 +89,6 @@ public struct CodePresentation: Sendable {
         self.rows = rows
         self.hunkStarts = hunkStarts
         self.sideBySide = sideBySide
+        self.estimatedCacheBytes = max(0, estimatedCacheBytes)
     }
 }

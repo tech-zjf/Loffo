@@ -3,15 +3,54 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 configuration=${1:-release}
 case "$configuration" in debug|release) ;; *) echo 'Usage: build-app.sh [debug|release]' >&2; exit 2;; esac
+
+app_name=Loffo
+if [ "$configuration" = debug ]; then
+    app_name=Loffo-Debug
+fi
+app="$root/build/$app_name.app"
+
+signing_identity=${LOFFO_CODESIGN_IDENTITY:-}
+if [ -z "$signing_identity" ]; then
+    development_identities=$(security find-identity -v -p codesigning \
+        | awk '/Apple Development:/ { print $2 }')
+    identity_count=$(printf '%s\n' "$development_identities" | awk 'NF { count += 1 } END { print count + 0 }')
+    if [ "$identity_count" -eq 1 ]; then
+        signing_identity=$(printf '%s\n' "$development_identities" | awk 'NF { print; exit }')
+    elif [ "$identity_count" -gt 1 ]; then
+        echo 'Multiple valid Apple Development identities were found. Set LOFFO_CODESIGN_IDENTITY to select one stable identity.' >&2
+        exit 1
+    fi
+fi
+
+allow_adhoc=false
+if [ -z "$signing_identity" ]; then
+    if [ "$configuration" = release ] && [ "${LOFFO_ALLOW_ADHOC_RELEASE:-0}" != 1 ]; then
+        echo 'Release build requires a stable Apple Development identity. Set LOFFO_CODESIGN_IDENTITY or explicitly set LOFFO_ALLOW_ADHOC_RELEASE=1 for a disposable build.' >&2
+        exit 1
+    fi
+    allow_adhoc=true
+fi
+
 swift build --package-path "$root/Apps/Loffo" -c "$configuration"
 bin=$(swift build --package-path "$root/Apps/Loffo" -c "$configuration" --show-bin-path)
-app="$root/build/Loffo.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/Loffo" "$app/Contents/MacOS/Loffo"
+mkdir -p "$root/build"
+staging_directory=$(mktemp -d "$root/build/.Loffo-build.XXXXXX")
+staging="$staging_directory/Loffo.app"
+backup="$root/build/.Loffo-previous-$$.app"
+mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
+cleanup() {
+    if [ -d "$backup" ] && [ ! -e "$app" ]; then mv "$backup" "$app"; fi
+    rm -rf "$staging_directory"
+    rm -rf "$backup"
+}
+trap cleanup EXIT
+
+cp "$bin/Loffo" "$staging/Contents/MacOS/Loffo"
 # Grammar packages may ship SwiftPM resource bundles beside their executable.
 for bundle in "$bin"/*.bundle; do
     [ -d "$bundle" ] || continue
-    cp -R "$bundle" "$app/Contents/Resources/"
+    cp -R "$bundle" "$staging/Contents/Resources/"
 done
 if [ -f "$root/designs/brand/loffo-symbol-transparent.png" ]; then
     transparent_icon="$root/designs/brand/loffo-symbol-transparent.png"
@@ -27,9 +66,33 @@ if [ -f "$root/designs/brand/loffo-symbol-transparent.png" ]; then
         retina=$((size * 2))
         sips -z "$retina" "$retina" "$app_icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
     done
-    iconutil -c icns "$iconset" -o "$app/Contents/Resources/Loffo.icns"
-    sips -Z 256 "$transparent_icon" --out "$app/Contents/Resources/LoffoMark.png" >/dev/null
+    iconutil -c icns "$iconset" -o "$staging/Contents/Resources/Loffo.icns"
+    sips -Z 256 "$transparent_icon" --out "$staging/Contents/Resources/LoffoMark.png" >/dev/null
 fi
-cp "$root/Apps/Loffo/Info.plist" "$app/Contents/Info.plist"
-codesign --force --sign - "$app" >/dev/null
+cp "$root/Apps/Loffo/Info.plist" "$staging/Contents/Info.plist"
+printf 'APPL????' > "$staging/Contents/PkgInfo"
+
+if [ "$allow_adhoc" = false ]; then
+    # Stable signing identity and identifier let macOS retain the folder authorization.
+    codesign --force --sign "$signing_identity" "$staging" >/dev/null
+    signature=$(codesign -dv --verbose=4 "$staging" 2>&1)
+    if [[ "$signature" == *$'Signature=adhoc'* ]]; then
+        echo 'The configured signing identity produced an ad-hoc signature; refusing the build.' >&2
+        exit 1
+    fi
+else
+    codesign --force --sign - "$staging" >/dev/null
+    if [ "$configuration" = release ]; then
+        echo 'Warning: explicitly allowed ad-hoc Release build; macOS folder authorization may not survive rebuilds.' >&2
+    fi
+fi
+codesign --verify --deep --strict --verbose=2 "$staging" >/dev/null
+
+if [ -e "$app" ]; then
+    mv "$app" "$backup"
+fi
+if ! mv "$staging" "$app"; then
+    if [ -d "$backup" ]; then mv "$backup" "$app"; fi
+    exit 1
+fi
 printf '%s\n' "$app"

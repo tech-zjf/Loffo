@@ -6,6 +6,7 @@ import LoffoDomain
 /// beneath line numbers, including after changing between reading and comparison widths.
 @MainActor final class EditorSurface: NSView {
     let scroll: NSScrollView
+    let scrollBehavior = LoffoScrollBehavior()
     let gutter = LineGutter()
     var gutterWidth: CGFloat {
         didSet { needsLayout = true }
@@ -47,7 +48,7 @@ import LoffoDomain
 
     override func layout() {
         super.layout()
-        LoffoScrollAppearance.apply(to: scroll)
+        LoffoScrollAppearance.apply(to: scroll, behavior: scrollBehavior)
         let width = min(gutterWidth, bounds.width)
         gutter.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
         scroll.frame = NSRect(

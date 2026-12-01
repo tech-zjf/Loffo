@@ -1,62 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "This file has unresolved Git conflicts. Resolve them before reviewing the change.": {
+    "A PDF page exceeds the preview dimensions limit.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This file has unresolved Git conflicts. Resolve them before reviewing the change."
-          }
-        }
-      }
-    },
-    "File mode changes are not yet supported. This change cannot be reviewed here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File mode changes are not yet supported. This change cannot be reviewed here."
-          }
-        }
-      }
-    },
-    "Changed files could not be listed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changed files could not be listed."
-          }
-        }
-      }
-    },
-    "No readable HEAD commit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No readable HEAD commit."
-          }
-        }
-      }
-    },
-    "Git metadata location is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git metadata location is unavailable."
-          }
-        }
-      }
-    },
-    "HEAD changed during the scan. Reload to retry.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HEAD changed during the scan. Reload to retry."
+            "value": "A PDF page exceeds the preview dimensions limit."
           }
         }
       }
@@ -71,252 +21,22 @@
         }
       }
     },
-    "This document exceeds the supported line count.": {
+    "A parent folder changed during media access.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This document exceeds the supported line count."
+            "value": "A parent folder changed during media access."
           }
         }
       }
     },
-    "This is a binary file. Image and binary previews are not available yet.": {
+    "A parent folder is a symbolic link or is no longer a directory.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This is a binary file. Image and binary previews are not available yet."
-          }
-        }
-      }
-    },
-    "Git returned an invalid revision.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid revision."
-          }
-        }
-      }
-    },
-    "This folder does not have an available Git baseline.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder does not have an available Git baseline."
-          }
-        }
-      }
-    },
-    "Only regular files can be opened in this prototype.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only regular files can be opened in this prototype."
-          }
-        }
-      }
-    },
-    "The baseline exceeds the 30,000-line prototype limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The baseline exceeds the 30,000-line prototype limit."
-          }
-        }
-      }
-    },
-    "Git is unavailable for this folder.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git is unavailable for this folder."
-          }
-        }
-      }
-    },
-    "This file exceeds the prototype's 2 MB reading limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file exceeds the prototype's 2 MB reading limit."
-          }
-        }
-      }
-    },
-    "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable."
-          }
-        }
-      }
-    },
-    "This file uses %@. Reading is available; exact comparison is not supported by this prototype.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file uses %@. Reading is available; exact comparison is not supported by this prototype."
-          }
-        }
-      }
-    },
-    "The shared processing budget is full. Retry after other work finishes.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The shared processing budget is full. Retry after other work finishes."
-          }
-        }
-      }
-    },
-    "CRLF/CR comparison is not yet validated. Use Files to read this document.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CRLF/CR comparison is not yet validated. Use Files to read this document."
-          }
-        }
-      }
-    },
-    "This file is not present in HEAD. Added-file comparison is not yet implemented.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not present in HEAD. Added-file comparison is not yet implemented."
-          }
-        }
-      }
-    },
-    "No readable HEAD commit. Initial and untracked-file comparisons will be added later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No readable HEAD commit. Initial and untracked-file comparisons will be added later."
-          }
-        }
-      }
-    },
-    "Git returned an invalid history record.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid history record."
-          }
-        }
-      }
-    },
-    "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons."
-          }
-        }
-      }
-    },
-    "The folder cannot be read.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The folder cannot be read."
-          }
-        }
-      }
-    },
-    "The baseline object is not available locally.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The baseline object is not available locally."
-          }
-        }
-      }
-    },
-    "The file is changing during reading. Waiting for the next update.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file is changing during reading. Waiting for the next update."
-          }
-        }
-      }
-    },
-    "Git exceeded the prototype's time or output budget.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git exceeded the prototype's time or output budget."
-          }
-        }
-      }
-    },
-    "Git left output pipes open after process-group cleanup.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git left output pipes open after process-group cleanup."
-          }
-        }
-      }
-    },
-    "Git received an invalid argument or environment value.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git received an invalid argument or environment value."
-          }
-        }
-      }
-    },
-    "Untracked files could not be listed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Untracked files could not be listed."
-          }
-        }
-      }
-    },
-    "Unmerged index entries could not be listed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unmerged index entries could not be listed."
-          }
-        }
-      }
-    },
-    "Git is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git is unavailable."
+            "value": "A parent folder is a symbolic link or is no longer a directory."
           }
         }
       }
@@ -331,32 +51,32 @@
         }
       }
     },
-    "Git configuration changed during the scan. Reload to retry.": {
+    "CRLF/CR comparison is not yet validated. Use Files to read this document.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git configuration changed during the scan. Reload to retry."
+            "value": "CRLF/CR comparison is not yet validated. Use Files to read this document."
           }
         }
       }
     },
-    "The repository branch cannot be read.": {
+    "Changed files could not be listed.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The repository branch cannot be read."
+            "value": "Changed files could not be listed."
           }
         }
       }
     },
-    "This file is not valid UTF-8. Its contents have not been modified.": {
+    "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This file is not valid UTF-8. Its contents have not been modified."
+            "value": "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable."
           }
         }
       }
@@ -371,12 +91,92 @@
         }
       }
     },
-    "The baseline tree is not available locally.": {
+    "File mode changes are not yet supported. This change cannot be reviewed here.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The baseline tree is not available locally."
+            "value": "File mode changes are not yet supported. This change cannot be reviewed here."
+          }
+        }
+      }
+    },
+    "Git configuration changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git configuration changed during the scan. Reload to retry."
+          }
+        }
+      }
+    },
+    "Git exceeded the prototype's time or output budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git exceeded the prototype's time or output budget."
+          }
+        }
+      }
+    },
+    "Git is unavailable for this folder.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git is unavailable for this folder."
+          }
+        }
+      }
+    },
+    "Git is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git is unavailable."
+          }
+        }
+      }
+    },
+    "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons."
+          }
+        }
+      }
+    },
+    "Git left output pipes open after process-group cleanup.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git left output pipes open after process-group cleanup."
+          }
+        }
+      }
+    },
+    "Git metadata location is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git metadata location is unavailable."
+          }
+        }
+      }
+    },
+    "Git received an invalid argument or environment value.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git received an invalid argument or environment value."
           }
         }
       }
@@ -391,12 +191,202 @@
         }
       }
     },
+    "Git returned an invalid history record.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid history record."
+          }
+        }
+      }
+    },
+    "Git returned an invalid revision.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid revision."
+          }
+        }
+      }
+    },
+    "HEAD changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD changed during the scan. Reload to retry."
+          }
+        }
+      }
+    },
+    "Loading PDF preview…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading PDF preview…"
+          }
+        }
+      }
+    },
+    "No readable HEAD commit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No readable HEAD commit."
+          }
+        }
+      }
+    },
+    "No readable HEAD commit. Initial and untracked-file comparisons will be added later.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No readable HEAD commit. Initial and untracked-file comparisons will be added later."
+          }
+        }
+      }
+    },
+    "Only regular files can be opened in this prototype.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only regular files can be opened in this prototype."
+          }
+        }
+      }
+    },
+    "Only stable regular files can be previewed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only stable regular files can be previewed."
+          }
+        }
+      }
+    },
+    "PDF page %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF page %@"
+          }
+        }
+      }
+    },
+    "PDF preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF preview"
+          }
+        }
+      }
+    },
+    "PDF preview unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF preview unavailable"
+          }
+        }
+      }
+    },
+    "Password-protected PDFs cannot be previewed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password-protected PDFs cannot be previewed."
+          }
+        }
+      }
+    },
+    "Showing the first 12 pages. Scroll to review them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the first 12 pages. Scroll to review them."
+          }
+        }
+      }
+    },
     "Symbolic links and submodules cannot be reviewed as text files.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Symbolic links and submodules cannot be reviewed as text files."
+          }
+        }
+      }
+    },
+    "Symbolic links cannot be opened as files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolic links cannot be opened as files."
+          }
+        }
+      }
+    },
+    "The PDF exceeds the 32 MB preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The PDF exceeds the 32 MB preview limit."
+          }
+        }
+      }
+    },
+    "The baseline exceeds the 30,000-line prototype limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The baseline exceeds the 30,000-line prototype limit."
+          }
+        }
+      }
+    },
+    "The baseline object is not available locally.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The baseline object is not available locally."
+          }
+        }
+      }
+    },
+    "The baseline tree is not available locally.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The baseline tree is not available locally."
+          }
+        }
+      }
+    },
+    "The file is changing during reading. Waiting for the next update.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is changing during reading. Waiting for the next update."
           }
         }
       }
@@ -411,12 +401,112 @@
         }
       }
     },
-    "The opened folder is no longer available.": {
+    "The folder cannot be read.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The opened folder is no longer available."
+            "value": "The folder cannot be read."
+          }
+        }
+      }
+    },
+    "The generated PDF preview exceeds its memory budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The generated PDF preview exceeds its memory budget."
+          }
+        }
+      }
+    },
+    "The generated image preview exceeds its memory budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The generated image preview exceeds its memory budget."
+          }
+        }
+      }
+    },
+    "The image dimensions exceed the preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image dimensions exceed the preview limit."
+          }
+        }
+      }
+    },
+    "The image file exceeds the 16 MB preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image file exceeds the 16 MB preview limit."
+          }
+        }
+      }
+    },
+    "The media byte range is out of bounds.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media byte range is out of bounds."
+          }
+        }
+      }
+    },
+    "The media file changed during a range read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media file changed during a range read."
+          }
+        }
+      }
+    },
+    "The media file changed during preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media file changed during preview."
+          }
+        }
+      }
+    },
+    "The media read lease has been closed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media read lease has been closed."
+          }
+        }
+      }
+    },
+    "The media reader requested an oversized byte range.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media reader requested an oversized byte range."
+          }
+        }
+      }
+    },
+    "The media reader requested bytes past the end of the file.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media reader requested bytes past the end of the file."
           }
         }
       }
@@ -441,6 +531,226 @@
         }
       }
     },
+    "The opened folder is no longer available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The opened folder is no longer available."
+          }
+        }
+      }
+    },
+    "The repository branch cannot be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The repository branch cannot be read."
+          }
+        }
+      }
+    },
+    "The shared processing budget is full. Retry after other work finishes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The shared processing budget is full. Retry after other work finishes."
+          }
+        }
+      }
+    },
+    "The video file changed during preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video file changed during preview."
+          }
+        }
+      }
+    },
+    "The video preview session has ended.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video preview session has ended."
+          }
+        }
+      }
+    },
+    "The video requested an invalid range of file data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video requested an invalid range of file data."
+          }
+        }
+      }
+    },
+    "The video resolution exceeds the preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video resolution exceeds the preview limit."
+          }
+        }
+      }
+    },
+    "This PDF exceeds the 1,000-page preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF exceeds the 1,000-page preview limit."
+          }
+        }
+      }
+    },
+    "This PDF is damaged or has no readable pages.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF is damaged or has no readable pages."
+          }
+        }
+      }
+    },
+    "This document exceeds the supported line count.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document exceeds the supported line count."
+          }
+        }
+      }
+    },
+    "This document format is not supported for preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document format is not supported for preview."
+          }
+        }
+      }
+    },
+    "This file does not contain a video track.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file does not contain a video track."
+          }
+        }
+      }
+    },
+    "This file exceeds the prototype's 2 MB reading limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file exceeds the prototype's 2 MB reading limit."
+          }
+        }
+      }
+    },
+    "This file has unresolved Git conflicts. Resolve them before reviewing the change.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file has unresolved Git conflicts. Resolve them before reviewing the change."
+          }
+        }
+      }
+    },
+    "This file is not present in HEAD. Added-file comparison is not yet implemented.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not present in HEAD. Added-file comparison is not yet implemented."
+          }
+        }
+      }
+    },
+    "This file is not valid UTF-8. Its contents have not been modified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not valid UTF-8. Its contents have not been modified."
+          }
+        }
+      }
+    },
+    "This file uses %@. Reading is available; exact comparison is not supported by this prototype.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file uses %@. Reading is available; exact comparison is not supported by this prototype."
+          }
+        }
+      }
+    },
+    "This folder does not have an available Git baseline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder does not have an available Git baseline."
+          }
+        }
+      }
+    },
+    "This image format is not supported for preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image format is not supported for preview."
+          }
+        }
+      }
+    },
+    "This image is damaged or has no decodable first frame.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image is damaged or has no decodable first frame."
+          }
+        }
+      }
+    },
+    "This is a binary file. Image and binary previews are not available yet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a binary file. Image and binary previews are not available yet."
+          }
+        }
+      }
+    },
+    "This video format is not supported for preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This video format is not supported for preview."
+          }
+        }
+      }
+    },
     "This workspace provider cannot verify folder identity.": {
       "localizations": {
         "en": {
@@ -451,22 +761,52 @@
         }
       }
     },
-    "A parent folder is a symbolic link or is no longer a directory.": {
+    "Too many video data requests are pending.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A parent folder is a symbolic link or is no longer a directory."
+            "value": "Too many video data requests are pending."
           }
         }
       }
     },
-    "Symbolic links cannot be opened as files.": {
+    "Too many video previews are already open.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Symbolic links cannot be opened as files."
+            "value": "Too many video previews are already open."
+          }
+        }
+      }
+    },
+    "Unmerged index entries could not be listed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmerged index entries could not be listed."
+          }
+        }
+      }
+    },
+    "Untracked files could not be listed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untracked files could not be listed."
+          }
+        }
+      }
+    },
+    "Video preview is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video preview is unavailable."
           }
         }
       }

@@ -72,6 +72,9 @@ public struct WorkspaceView: View {
             rebuildVisibleFileRows()
         }
         .onChange(of: model.fileTreeRevision) { rebuildVisibleFileRows() }
+        .onChange(of: usesSideBySideDiff, initial: true) {
+            model.setSideBySideEnabled(usesSideBySideDiff)
+        }
         .onChange(of: filter) { rebuildVisibleFileRows() }
         .onChange(of: model.selected, initial: true) {
             copyPathFeedback.reset()
@@ -108,7 +111,13 @@ public struct WorkspaceView: View {
             railButton("magnifyingglass", title: "Filter files", active: false) { focusFilter() }
                 .keyboardShortcut("p", modifiers: [.command])
             Spacer()
-        }.frame(width: LoffoMetrics.rail)
+        }
+        .frame(width: LoffoMetrics.rail)
+        .frame(maxHeight: .infinity)
+        .background(LoffoPalette.navigationSurface)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(LoffoPalette.border).frame(width: 0.5)
+        }
     }
 
     private func selectSidebar(diff: Bool) {
@@ -182,7 +191,11 @@ public struct WorkspaceView: View {
             Text(projectDisplayName).fontWeight(.semibold).foregroundStyle(LoffoPalette.text)
                 .lineLimit(1).truncationMode(.middle).accessibilityLabel(projectDisplayName)
             Spacer(minLength: 0)
-            if !model.showsDiff { readerToolbarContent }
+            if model.showsDiff {
+                documentToolbarContent(compact: true)
+            } else {
+                readerToolbarContent
+            }
         }.padding(.leading, 28).padding(.trailing, 24).frame(height: LoffoMetrics.header)
     }
 
@@ -291,8 +304,7 @@ public struct WorkspaceView: View {
                     }.frame(width: isSidebarCollapsed && sidebarDragOrigin == nil ? 0 : 5)
                 }
                 VStack(spacing: 0) {
-                    if model.showsDiff { documentToolbar }
-                    if let error = model.error {
+                    if case .none = model.filePreview, let error = model.error {
                         Label(error, systemImage: "exclamationmark.circle")
                             .font(.system(size: 11)).foregroundStyle(LoffoPalette.secondary)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -306,13 +318,61 @@ public struct WorkspaceView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12).background(LoffoPalette.selection)
                     }
-                    if let presentation = model.presentation {
-                        if model.showsDiff, usesSideBySideDiff, presentation.sideBySide != nil {
-                            SideBySideDiffView(
-                                presentation: presentation, navigation: model.navigation,
-                                hunkCursor: model.hunkCursor,
-                                accessibilityName: model.selected ?? L10n.text("Code"),
-                                syntaxTheme: syntaxTheme)
+                    if case .image(let imagePreview) = model.filePreview,
+                        let image = NSImage(data: imagePreview.thumbnailData)
+                    {
+                        VStack(spacing: 12) {
+                            Image(nsImage: image).resizable().scaledToFit()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .accessibilityLabel(L10n.text("Image preview"))
+                            if model.showsDiff {
+                                Text(
+                                    L10n.text(
+                                        "Current image. Visual comparison is not available.")
+                                )
+                                .font(.system(size: 11)).foregroundStyle(LoffoPalette.secondary)
+                            }
+                            if imagePreview.frameCount > 1 {
+                                Text(L10n.text("Showing only the first frame."))
+                                    .font(.system(size: 11)).foregroundStyle(LoffoPalette.secondary)
+                            }
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if case .pdf(let preview) = model.filePreview {
+                        PDFPreviewSurface(preview: preview)
+                    } else if case .video(let playback) = model.filePreview {
+                        VideoPreviewSurface(playback: playback, showsDiff: model.showsDiff)
+                    } else if case .loading(let mediaKind) = model.filePreview {
+                        ProgressView(previewLoadingTitle(mediaKind))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if case .unavailable(let mediaKind, let error) = model.filePreview {
+                        ContentUnavailableView(
+                            previewUnavailableTitle(mediaKind),
+                            systemImage: previewSymbol(mediaKind),
+                            description: Text(error)
+                        ).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let presentation = model.presentation {
+                        if model.showsDiff, usesSideBySideDiff {
+                            if presentation.sideBySide != nil {
+                                SideBySideDiffView(
+                                    presentation: presentation, navigation: model.navigation,
+                                    hunkCursor: model.hunkCursor,
+                                    accessibilityName: model.selected ?? L10n.text("Code"),
+                                    syntaxTheme: syntaxTheme)
+                            } else if model.isPreparingSideBySide {
+                                ProgressView(L10n.text("Preparing side-by-side diff…"))
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                ContentUnavailableView(
+                                    L10n.text("Side-by-side view unavailable"),
+                                    systemImage: "rectangle.split.2x1",
+                                    description: Text(
+                                        model.sideBySidePreparationError
+                                            ?? L10n.text("The side-by-side diff could not be prepared."))
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         } else {
                             CodeEditor(
                                 presentation: presentation, navigation: model.navigation,
@@ -376,19 +436,11 @@ public struct WorkspaceView: View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollViewReader { proxy in
                 LoffoScrollView(
-                    onScrollView: { fileTreeScrollView = $0 }, scrollbarGutter: 12
+                    onScrollView: { fileTreeScrollView = $0 }
                 ) {
                     LazyVStack(spacing: 0) {
                         if model.showsDiff {
                             VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 7) {
-                                    Image(systemName: "arrow.triangle.branch")
-                                        .foregroundStyle(LoffoPalette.accent)
-                                    Text(model.branchLabel).lineLimit(1).truncationMode(.middle)
-                                        .help(model.branchLabel)
-                                }
-                                .font(.system(size: 10, weight: .medium))
-                                .padding(.horizontal, 8).padding(.top, 8)
                                 Text(L10n.text("Changes"))
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(LoffoPalette.secondary)
@@ -478,8 +530,14 @@ public struct WorkspaceView: View {
                     .font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
                     .lineLimit(2).padding(.vertical, 6)
             }
-        }.padding(.leading, 24)
-            .onAppear { rebuildVisibleFileRows() }
+        }
+        .padding(.leading, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(LoffoPalette.sidebarSurface)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(LoffoPalette.border).frame(width: 0.5)
+        }
+        .onAppear { rebuildVisibleFileRows() }
     }
 
     private func treeRow(_ row: FileTreeRow) -> some View {
@@ -604,12 +662,6 @@ public struct WorkspaceView: View {
             .help(L10n.text(kind.accessibilityLabel))
     }
 
-    private var documentToolbar: some View {
-        GeometryReader { geometry in
-            documentToolbarContent(compact: geometry.size.width < (model.showsDiff ? 440 : 660))
-        }.frame(height: LoffoMetrics.toolbar)
-    }
-
     private var readerToolbarContent: some View {
         HStack(spacing: 8) {
             Button {
@@ -637,7 +689,7 @@ public struct WorkspaceView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.text("Outline"))
             .help(L10n.text("Outline"))
-            .loffoPopover(isPresented: $showsOutline, arrowEdge: .leading) {
+            .loffoPopover(isPresented: $showsOutline) {
                 outlinePopover
             }
 
@@ -647,7 +699,6 @@ public struct WorkspaceView: View {
 
     private func documentToolbarContent(compact: Bool) -> some View {
         HStack(spacing: compact ? 8 : 12) {
-            Spacer(minLength: 0)
             if model.showsDiff && model.changesError == nil {
                 HStack(spacing: 10) {
                     Button {
@@ -674,7 +725,8 @@ public struct WorkspaceView: View {
                 diffModeToggle(compact: compact)
             }
             fileActionsMenu
-        }.padding(.horizontal, compact ? 12 : 20).frame(height: LoffoMetrics.toolbar)
+        }
+        .padding(.leading, compact ? 8 : 12)
     }
 
     private var outlinePopover: some View {
@@ -771,6 +823,30 @@ public struct WorkspaceView: View {
 
     private func focusFilter() {
         showsFilter = true
+    }
+
+    private func previewLoadingTitle(_ kind: PreviewMediaKind) -> String {
+        switch kind {
+        case .image: L10n.text("Loading image preview…")
+        case .pdf: L10n.text("Loading PDF preview…")
+        case .video: L10n.text("Loading video preview…")
+        }
+    }
+
+    private func previewUnavailableTitle(_ kind: PreviewMediaKind) -> String {
+        switch kind {
+        case .image: L10n.text("Image preview unavailable")
+        case .pdf: L10n.text("PDF preview unavailable")
+        case .video: L10n.text("Video preview unavailable")
+        }
+    }
+
+    private func previewSymbol(_ kind: PreviewMediaKind) -> String {
+        switch kind {
+        case .image: "photo"
+        case .pdf: "doc.richtext"
+        case .video: "video"
+        }
     }
 
     private func dismissFilter() {

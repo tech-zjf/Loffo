@@ -32,6 +32,7 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var files: [ProjectFile] = []
     @Published public private(set) var selected: String?
     @Published public private(set) var presentation: CodePresentation?
+    @Published public private(set) var filePreview: FilePreviewState = .none
     @Published public private(set) var error: String?
     @Published public private(set) var isUpdating = false
     @Published public private(set) var isRefreshingFiles = false
@@ -59,6 +60,11 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var hunkCursor = 0
     @Published public private(set) var reviewed = false
     @Published public private(set) var expandsContext = false
+    @Published public private(set) var isPreparingSideBySide = false
+    @Published public private(set) var sideBySidePreparationError: String?
+    private var sideBySideEnabled = false
+    private var sideBySideWorker: Task<Void, Never>?
+    private var sideBySideRequest = UUID()
     private var openingWorkspaceEpoch: UUID?
     private var openingNeedsRescan = false
     private let workspace: any WorkspaceReading
@@ -97,6 +103,7 @@ public enum ChangesIndicator: Equatable {
     private var refreshRequested = false
     private var userRefreshRequested = false
     private let previews: PreviewCache
+    private let videoPreviewProvider: (any VideoPreviewProviding)?
     private var previewWorkspace: URL?
     private var baseline: BaselineSnapshot?
     private var changesRevision: String?
@@ -105,6 +112,7 @@ public enum ChangesIndicator: Equatable {
     public init(
         workspace: any WorkspaceReading, syntax: any SyntaxProviding, diff: any DiffComputing,
         observer: any FileObserving, previews: PreviewCache = PreviewCache(),
+        videoPreviewProvider: (any VideoPreviewProviding)? = nil,
         appReadAdmission: WorkAdmission = WorkAdmission(maximumJobs: 4, maximumBytes: 4),
         baselineAdmission: WorkAdmission = WorkAdmission(maximumJobs: 8, maximumBytes: 64 * 1_024 * 1_024),
         processingAdmission: WorkAdmission = WorkAdmission()
@@ -114,6 +122,7 @@ public enum ChangesIndicator: Equatable {
         self.diff = diff
         self.observer = observer
         self.previews = previews
+        self.videoPreviewProvider = videoPreviewProvider
         self.appReadAdmission = appReadAdmission
         self.baselineAdmission = baselineAdmission
         self.projectionWork = ProjectionWork(admission: processingAdmission)
@@ -123,6 +132,11 @@ public enum ChangesIndicator: Equatable {
         let openInterval = openSignposter.beginInterval("workspaceOpen")
         defer { openSignposter.endInterval("workspaceOpen", openInterval) }
         let url = url.resolvingSymlinksInPath()
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        isPreparingSideBySide = false
+        sideBySidePreparationError = nil
         listingWorker?.cancel()
         listingWorker = nil
         listingWorkerID = UUID()
@@ -164,6 +178,8 @@ public enum ChangesIndicator: Equatable {
         gate.reset()
         selected = nil
         presentation = nil
+        releaseVideoPreview()
+        filePreview = .none
         baseline = nil
         changesRevision = nil
         resetRepositoryHistory()
@@ -294,12 +310,17 @@ public enum ChangesIndicator: Equatable {
             rememberCompleteListing(listing)
             fileTree = tree
             fileTreeRevision = UUID()
-            fileListingWarning = listing.isLimited ? L10n.text("The file listing is incomplete.") : nil
+            fileListingWarning = warning(for: listing)
             if listing.usesGitIgnore || showsDiff {
                 enqueueListingRefresh(immediate: true, initialListing: listing)
             }
         } catch {
             guard projectEpoch == epoch, listingGeneration == listingEpoch else { return }
+            if let failure = error as? WorkspaceFailure,
+                case .workspaceRootTemporarilyUnavailable = failure
+            {
+                noteWorkspaceRootTemporarilyUnavailable()
+            }
             self.error = error.localizedDescription
         }
     }
@@ -316,21 +337,19 @@ public enum ChangesIndicator: Equatable {
         _ url: URL, epoch: UUID, failure: WorkspaceFailure = .workspaceRootChanged
     ) async throws {
         guard let expected = rootIdentity else { return }
-        let actual: WorkspaceRootIdentity?
-        do {
-            actual = try await workspace.rootIdentity(at: url)
-        } catch let rootFailure as WorkspaceFailure {
-            if case .workspaceRootTemporarilyUnavailable = rootFailure {
-                noteWorkspaceRootTemporarilyUnavailable()
-            }
-            throw rootFailure
-        }
+        let actual = try await workspace.rootIdentity(at: url)
         guard projectEpoch == epoch else { throw CancellationError() }
         guard actual == expected else { throw failure }
     }
 
     public func select(_ path: String) {
         guard let root else { return }
+        releaseVideoPreview()
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        isPreparingSideBySide = false
+        sideBySidePreparationError = nil
         supersedeWorker()
         gate.reset()
         baseline = nil
@@ -346,9 +365,23 @@ public enum ChangesIndicator: Equatable {
             showsDiff && changesError != nil
             ? nil
             : previews.value(
-                workspace: root, path: path, comparison: showsDiff, expanded: expandsContext)
+                workspace: root, path: path, comparison: showsDiff, expanded: expandsContext,
+                sideBySide: showsDiff && sideBySideEnabled)
+        if PreviewMediaKind.classify(path: path) == .image,
+            let cached = previews.imageValue(workspace: root, path: path)
+        {
+            filePreview = .image(cached)
+        } else if PreviewMediaKind.classify(path: path) == .pdf,
+            let cached = previews.pdfValue(workspace: root, path: path)
+        {
+            filePreview = .pdf(cached)
+        } else {
+            filePreview = .none
+        }
         lease?.cancel()
-        lease = observer.observe(root.appendingPathComponent(path)) { [weak self] in self?.refresh() }
+        lease = observer.observe(root.appendingPathComponent(path)) { [weak self] in
+            self?.refresh(selectedFileChanged: true)
+        }
         updateMonitoringStatus()
         refresh(immediate: true)
     }
@@ -366,6 +399,13 @@ public enum ChangesIndicator: Equatable {
         monitoringAvailable = false
         reviewed = false
         scheduleMonitoringRetry()
+    }
+
+    private func warning(for listing: FileListing) -> String? {
+        if listing.issue == .gitListingFailed {
+            return L10n.text("Git file listing failed. Showing a limited filesystem listing.")
+        }
+        return listing.isLimited ? L10n.text("The file listing is incomplete.") : nil
     }
 
     private func scheduleMonitoringRetry() {
@@ -425,10 +465,18 @@ public enum ChangesIndicator: Equatable {
                 guard self.projectEpoch == epoch && self.selected == path && self.historyRequest == request
                 else { return }
                 try await self.validateWorkspaceRootIdentity(root, epoch: epoch)
+                guard !Task.isCancelled, self.projectEpoch == epoch, self.selected == path,
+                    self.historyRequest == request
+                else { return }
                 self.history = entries
                 self.historyError = nil
             } catch is CancellationError { return } catch {
                 if self.projectEpoch == epoch && self.selected == path && self.historyRequest == request {
+                    if let failure = error as? WorkspaceFailure,
+                        case .workspaceRootTemporarilyUnavailable = failure
+                    {
+                        self.noteWorkspaceRootTemporarilyUnavailable()
+                    }
                     if Self.isWorkspaceRootReplacement(error) {
                         self.invalidateWorkspaceAfterRootReplacement(root)
                     } else {
@@ -491,6 +539,11 @@ public enum ChangesIndicator: Equatable {
                 self.repositoryHistoryError = nil
             } catch is CancellationError { return } catch {
                 guard self.projectEpoch == epoch, self.repositoryHistoryRequest == request else { return }
+                if let failure = error as? WorkspaceFailure,
+                    case .workspaceRootTemporarilyUnavailable = failure
+                {
+                    self.noteWorkspaceRootTemporarilyUnavailable()
+                }
                 if Self.isWorkspaceRootReplacement(error) {
                     self.invalidateWorkspaceAfterRootReplacement(root)
                 } else {
@@ -505,6 +558,11 @@ public enum ChangesIndicator: Equatable {
     public func setDiff(_ enabled: Bool) {
         guard showsDiff != enabled else { return }
         supersedeWorker()
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        isPreparingSideBySide = false
+        sideBySidePreparationError = nil
         showsDiff = enabled
         if enabled {
             loadRepositoryHistory(reset: true)
@@ -518,13 +576,114 @@ public enum ChangesIndicator: Equatable {
         presentation = selected.flatMap { path in
             guard let root, !(enabled && changesError != nil) else { return nil }
             return previews.value(
-                workspace: root, path: path, comparison: enabled, expanded: expandsContext)
+                workspace: root, path: path, comparison: enabled, expanded: expandsContext,
+                sideBySide: enabled && sideBySideEnabled)
         }
         refresh(immediate: true)
     }
 
-    public func refresh(immediate: Bool = false) {
+    public func setSideBySideEnabled(_ enabled: Bool) {
+        guard sideBySideEnabled != enabled else { return }
+        sideBySideEnabled = enabled
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        isPreparingSideBySide = false
+        sideBySidePreparationError = nil
+        guard let current = presentation, showsDiff else { return }
+        if enabled {
+            if baseline != nil {
+                prepareSideBySideProjection()
+            } else {
+                isPreparingSideBySide = current.diff != nil
+            }
+        } else if let sideBySide = current.sideBySide {
+            presentation = CodePresentation(
+                text: current.text, syntax: current.syntax, diff: current.diff, rows: current.rows,
+                hunkStarts: current.hunkStarts, syntaxLimited: current.syntaxLimited,
+                estimatedCacheBytes: max(
+                    0, current.estimatedCacheBytes - sideBySide.estimatedAdditionalCacheBytes),
+                id: current.id)
+            if let root, let generation = previews.generation(for: root) {
+                cachePresentation(
+                    path: selected ?? "", version: gate.accepted?.contentVersion ?? 0,
+                    generation: generation)
+            }
+        }
+    }
+
+    private func prepareSideBySideProjection() {
+        guard sideBySideEnabled, showsDiff, let current = presentation, let result = current.diff,
+            let baseline, let root, let selected, let stamp = gate.accepted
+        else { return }
+        guard let cacheGeneration = previews.generation(for: root) else { return }
+        let request = sideBySideRequest
+        let intent = gate.intent
+        let generation = refreshGeneration
+        let presentationID = current.id
+        let snapshot = TextSnapshot(
+            url: root.appendingPathComponent(selected), version: stamp.contentVersion, text: current.text)
+        let oldSnapshot = TextSnapshot(
+            url: snapshot.url, version: stamp.contentVersion, text: baseline.text)
+        let syntax = syntax
+        let projectionWork = projectionWork
+        isPreparingSideBySide = true
+        sideBySidePreparationError = nil
+        sideBySideWorker = Task { [weak self, baseline] in
+            defer { withExtendedLifetime(baseline.lease) {} }
+            let beforeSpans = await syntax.transientHighlightsWithStatus(for: oldSnapshot)
+            guard !Task.isCancelled else { return }
+            let afterSpans = await syntax.highlightsWithStatus(for: snapshot)
+            guard !Task.isCancelled else { return }
+            do {
+                let cost =
+                    8 * 1_024 * 1_024 + (snapshot.byteCount + oldSnapshot.byteCount) * 4
+                    + result.lines.count * 192 + (beforeSpans.spans.count + afterSpans.spans.count) * 48
+                let projection = try await projectionWork.run(bytes: cost) {
+                    try SideBySideProjection.cancellable(
+                        result: result, beforeSyntax: beforeSpans.spans, afterSyntax: afterSpans.spans)
+                }
+                guard let self, !Task.isCancelled, self.sideBySideEnabled, self.showsDiff,
+                    self.sideBySideRequest == request, self.gate.intent == intent,
+                    self.refreshGeneration == generation, self.presentation?.id == presentationID
+                else { return }
+                self.presentation = CodePresentation(
+                    text: current.text, syntax: current.syntax, diff: result, rows: current.rows,
+                    hunkStarts: current.hunkStarts, sideBySide: projection,
+                    syntaxLimited: current.syntaxLimited || beforeSpans.isLimited || afterSpans.isLimited,
+                    estimatedCacheBytes: current.estimatedCacheBytes
+                        + projection.estimatedAdditionalCacheBytes,
+                    id: current.id)
+                self.isPreparingSideBySide = false
+                self.sideBySideWorker = nil
+                self.cachePresentation(
+                    path: selected, version: stamp.contentVersion, generation: cacheGeneration)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, !Task.isCancelled, self.sideBySideRequest == request,
+                    self.gate.intent == intent, self.presentation?.id == presentationID
+                else { return }
+                self.isPreparingSideBySide = false
+                self.sideBySideWorker = nil
+                self.sideBySidePreparationError = error.localizedDescription
+            }
+        }
+    }
+
+    public func refresh(immediate: Bool = false, selectedFileChanged: Bool = false) {
         guard selected != nil else { return }
+        if selectedFileChanged {
+            releaseVideoPreview()
+            filePreview = .none
+        }
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        isPreparingSideBySide =
+            sideBySideEnabled && showsDiff
+            && presentation?.diff != nil && presentation?.sideBySide == nil
+        sideBySidePreparationError = nil
         updateMonitoringStatus()
         refreshGeneration = UUID()
         refinementWorker?.cancel()
@@ -584,7 +743,7 @@ public enum ChangesIndicator: Equatable {
         let intent = gate.intent
         let generation = refreshGeneration
         let comparison = showsDiff
-        let cacheGeneration = previews.generation
+        guard let cacheGeneration = previews.generation(for: root) else { return }
         isUpdating = true
         do {
             if comparison && changesError != nil {
@@ -603,6 +762,52 @@ public enum ChangesIndicator: Equatable {
             }
             let isDeleted =
                 comparison && changedFiles.first(where: { $0.path == selected })?.changeKind == .deleted
+            if !isDeleted, let mediaKind = PreviewMediaKind.classify(path: selected) {
+                if mediaKind == .video, case .video = filePreview { return }
+                releaseVideoPreview()
+                // A cached image is only an immediate first frame. The file may have changed
+                // while another path was selected, so always re-read before accepting it as current.
+                let keepsCachedPreview: Bool
+                switch (mediaKind, filePreview) {
+                case (.image, .image), (.pdf, .pdf):
+                    keepsCachedPreview = true
+                default:
+                    keepsCachedPreview = false
+                }
+                if !keepsCachedPreview { filePreview = .loading(mediaKind) }
+                switch mediaKind {
+                case .image:
+                    let preview = try await workspace.imagePreview(
+                        in: root, path: selected, expectedRootIdentity: rootIdentity)
+                    guard gate.intent == intent, refreshGeneration == generation else { return }
+                    filePreview = .image(preview)
+                    previews.insertImage(
+                        preview, workspace: root, path: selected, generation: cacheGeneration)
+                case .pdf:
+                    let preview = try await workspace.pdfPreview(
+                        in: root, path: selected, expectedRootIdentity: rootIdentity)
+                    guard gate.intent == intent, refreshGeneration == generation else { return }
+                    filePreview = .pdf(preview)
+                    previews.insertPDF(
+                        preview, workspace: root, path: selected, generation: cacheGeneration)
+                case .video:
+                    guard let videoPreviewProvider else {
+                        throw VideoPreviewFailure.providerUnavailable
+                    }
+                    let playback = try await videoPreviewProvider.open(
+                        in: root, path: selected, expectedRootIdentity: rootIdentity)
+                    guard gate.intent == intent, refreshGeneration == generation else {
+                        playback.close()
+                        return
+                    }
+                    filePreview = .video(playback)
+                }
+                presentation = nil
+                error = nil
+                return
+            }
+            releaseVideoPreview()
+            filePreview = .none
             let snapshot = try await readSelectedSnapshot(
                 root: root, path: selected, allowMissing: isDeleted)
             guard gate.intent == intent, refreshGeneration == generation else { return }
@@ -663,17 +868,16 @@ public enum ChangesIndicator: Equatable {
                 let expandedContext = expandsContext
                 let initialProjection = try await projectionWork.run(bytes: projectionCost) {
                     try TextLimits.validatePresentationRows(result.lines.lazy.map(\.text))
-                    return (
-                        try UnifiedProjection.cancellable(result: result, expanded: expandedContext),
-                        try SideBySideProjection.cancellable(result: result)
-                    )
+                    return try UnifiedProjection.cancellable(result: result, expanded: expandedContext)
                 }
                 guard gate.intent == intent, refreshGeneration == generation else { return }
                 error = nil
                 if gate.accept(stamp) {
                     presentation = CodePresentation(
-                        text: initialProjection.0.text, diff: result, rows: initialProjection.0.rows,
-                        hunkStarts: initialProjection.0.hunkStarts, sideBySide: initialProjection.1)
+                        text: initialProjection.text, diff: result, rows: initialProjection.rows,
+                        hunkStarts: initialProjection.hunkStarts,
+                        estimatedCacheBytes: initialProjection.estimatedCacheBytes)
+                    isPreparingSideBySide = sideBySideEnabled
                     baselineLabel = base.label
                     cachePresentation(path: selected, version: snapshot.version, generation: cacheGeneration)
                 } else if gate.accepted != stamp {
@@ -686,7 +890,8 @@ public enum ChangesIndicator: Equatable {
                 let stamp = PresentationStamp(intent: intent, contentVersion: snapshot.version)
                 error = nil
                 if gate.accept(stamp) {
-                    presentation = CodePresentation(text: snapshot.text)
+                    presentation = CodePresentation(
+                        text: snapshot.text, estimatedCacheBytes: snapshot.byteCount * 4)
                     cachePresentation(path: selected, version: snapshot.version, generation: cacheGeneration)
                     error = nil
                 }
@@ -706,8 +911,15 @@ public enum ChangesIndicator: Equatable {
             gate.reset()
             baseline = nil
             presentation = nil
+            releaseVideoPreview()
+            isPreparingSideBySide = false
             previews.remove(workspace: root, path: selected, comparison: comparison)
             self.error = error.localizedDescription
+            if let mediaKind = PreviewMediaKind.classify(path: selected) {
+                filePreview = .unavailable(mediaKind, error.localizedDescription)
+            } else {
+                filePreview = .none
+            }
         }
     }
 
@@ -724,9 +936,15 @@ public enum ChangesIndicator: Equatable {
             root: root, path: path, allowMissing: allowMissing, expectedRootIdentity: rootIdentity)
     }
 
+    private func releaseVideoPreview() {
+        guard case .video(let playback) = filePreview else { return }
+        filePreview = .none
+        playback.close()
+    }
+
     private func scheduleRefinement(
         snapshot: TextSnapshot, result: DiffResult?, baseline: BaselineSnapshot?, path: String,
-        intent: UUID, generation: UUID, cacheGeneration: UInt64
+        intent: UUID, generation: UUID, cacheGeneration: PreviewCacheGeneration
     ) {
         refinementWorker?.cancel()
         let syntax = syntax
@@ -745,19 +963,16 @@ public enum ChangesIndicator: Equatable {
                 guard !Task.isCancelled, self?.gate.intent == intent, self?.refreshGeneration == generation,
                     let expanded = self?.expandsContext
                 else { return }
-                let projections: (UnifiedProjection, SideBySideProjection)
+                let projection: UnifiedProjection
+                let cost =
+                    8 * 1_024 * 1_024 + (snapshot.byteCount + baseline.text.utf8.count) * 4
+                    + result.lines.count * 192 + (oldSpans.spans.count + newSpans.spans.count) * 48
                 do {
-                    let cost =
-                        8 * 1_024 * 1_024 + (snapshot.byteCount + baseline.text.utf8.count) * 4
-                        + result.lines.count * 192 + (oldSpans.spans.count + newSpans.spans.count) * 48
-                    projections = try await projectionWork.run(bytes: cost) {
+                    projection = try await projectionWork.run(bytes: cost) {
                         let spans = try DiffSyntaxProjection.cancellableSpans(
                             result: result, before: oldSpans.spans, after: newSpans.spans)
-                        let unified = try UnifiedProjection.cancellable(
+                        return try UnifiedProjection.cancellable(
                             result: result, syntax: spans, expanded: expanded)
-                        let sideBySide = try SideBySideProjection.cancellable(
-                            result: result, beforeSyntax: oldSpans.spans, afterSyntax: newSpans.spans)
-                        return (unified, sideBySide)
                     }
                 } catch is CancellationError {
                     return
@@ -768,23 +983,27 @@ public enum ChangesIndicator: Equatable {
                     self.presentation = CodePresentation(
                         text: current.text, syntax: current.syntax, diff: current.diff,
                         rows: current.rows, hunkStarts: current.hunkStarts,
-                        sideBySide: current.sideBySide, syntaxLimited: true)
+                        sideBySide: current.sideBySide, syntaxLimited: true,
+                        estimatedCacheBytes: current.estimatedCacheBytes)
                     self.cachePresentation(path: path, version: snapshot.version, generation: cacheGeneration)
                     return
                 }
-                let projection = projections.0
-                let sideBySide = projections.1
                 guard let self, !Task.isCancelled, self.gate.intent == intent,
                     self.refreshGeneration == generation,
                     self.gate.accept(
                         PresentationStamp(intent: intent, contentVersion: snapshot.version, refinement: 1))
                 else { return }
+                self.sideBySideWorker?.cancel()
+                self.sideBySideWorker = nil
+                self.sideBySideRequest = UUID()
                 self.presentation = CodePresentation(
                     text: projection.text, syntax: projection.syntax, diff: result, rows: projection.rows,
                     hunkStarts: projection.hunkStarts,
-                    sideBySide: sideBySide,
-                    syntaxLimited: oldSpans.isLimited || newSpans.isLimited)
+                    syntaxLimited: oldSpans.isLimited || newSpans.isLimited,
+                    estimatedCacheBytes: projection.estimatedCacheBytes)
+                self.isPreparingSideBySide = self.sideBySideEnabled
                 self.cachePresentation(path: path, version: snapshot.version, generation: cacheGeneration)
+                if self.sideBySideEnabled { self.prepareSideBySideProjection() }
             } else {
                 let spans = await syntax.highlightsWithStatus(for: snapshot)
                 guard let self, !Task.isCancelled, self.gate.intent == intent,
@@ -793,17 +1012,21 @@ public enum ChangesIndicator: Equatable {
                         PresentationStamp(intent: intent, contentVersion: snapshot.version, refinement: 1))
                 else { return }
                 self.presentation = CodePresentation(
-                    text: snapshot.text, syntax: spans.spans, syntaxLimited: spans.isLimited)
+                    text: snapshot.text, syntax: spans.spans, syntaxLimited: spans.isLimited,
+                    estimatedCacheBytes: snapshot.byteCount * 4 + spans.spans.count * 48)
                 self.cachePresentation(path: path, version: snapshot.version, generation: cacheGeneration)
             }
         }
     }
 
-    private func cachePresentation(path: String, version: UInt64, generation: UInt64) {
+    private func cachePresentation(
+        path: String, version: UInt64, generation: PreviewCacheGeneration
+    ) {
         guard let presentation, let root else { return }
         previews.insert(
             presentation, workspace: root, path: path, comparison: showsDiff,
-            expanded: expandsContext, version: version, generation: generation)
+            expanded: expandsContext, sideBySide: showsDiff && presentation.sideBySide != nil,
+            version: version, generation: generation)
     }
 
     private func bindPreviewWorkspace(_ workspace: URL) {
@@ -848,7 +1071,25 @@ public enum ChangesIndicator: Equatable {
     public func setVisible(_ value: Bool) {
         guard visible != value else { return }
         visible = value
-        if value { reload() }
+        if value {
+            reload()
+            return
+        }
+
+        guard let selected, let mediaKind = PreviewMediaKind.classify(path: selected) else { return }
+
+        // Invalidate any media open that is suspended across an async boundary. If it finishes
+        // later, updateSelected closes the returned playback instead of retaining it offscreen.
+        refreshGeneration = UUID()
+        refreshRequested = false
+        userRefreshRequested = false
+        supersedeWorker()
+        switch mediaKind {
+        case .image, .pdf:
+            filePreview = .none
+        case .video:
+            releaseVideoPreview()
+        }
     }
 
     public func refreshFiles(immediate: Bool = false) {
@@ -991,8 +1232,7 @@ public enum ChangesIndicator: Equatable {
                                 if initialListing == nil || self.showsDiff {
                                     self.refresh(immediate: userRequested)
                                 }
-                                self.fileListingWarning =
-                                    listing.isLimited ? L10n.text("The file listing is incomplete.") : nil
+                                self.fileListingWarning = self.warning(for: listing)
                                 continue
                             }
                             if let previous = self.changesRevision, previous != changes.revision,
@@ -1016,6 +1256,9 @@ public enum ChangesIndicator: Equatable {
                                 self.loadRepositoryHistory(reset: true)
                             }
                         } catch {
+                            guard self.listingWorkerID == workerID,
+                                self.projectEpoch == epoch, self.listingGeneration == generation
+                            else { continue }
                             if let failure = error as? WorkspaceFailure,
                                 case .workspaceRootTemporarilyUnavailable = failure
                             {
@@ -1038,9 +1281,11 @@ public enum ChangesIndicator: Equatable {
                     }
                     guard self.projectEpoch == epoch, self.listingGeneration == generation else { continue }
                     if initialListing == nil || self.showsDiff { self.refresh(immediate: userRequested) }
-                    self.fileListingWarning =
-                        listing.isLimited ? L10n.text("The file listing is incomplete.") : nil
+                    self.fileListingWarning = self.warning(for: listing)
                 } catch is CancellationError { break } catch {
+                    guard self.listingWorkerID == workerID,
+                        self.projectEpoch == epoch, self.listingGeneration == generation
+                    else { continue }
                     if let failure = error as? WorkspaceFailure,
                         case .workspaceRootTemporarilyUnavailable = failure
                     {
@@ -1158,11 +1403,16 @@ public enum ChangesIndicator: Equatable {
         refreshFiles(immediate: true)
         gate.reset()
         baseline = nil
-        refresh(immediate: true)
+        refresh(immediate: true, selectedFileChanged: true)
     }
     public func close() {
         monitoringRetry?.cancel()
         monitoringRetry = nil
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        isPreparingSideBySide = false
+        sideBySidePreparationError = nil
         comparisonWorker?.cancel()
         refinementWorker?.cancel()
         projectEpoch = UUID()
@@ -1177,6 +1427,8 @@ public enum ChangesIndicator: Equatable {
         changesError = nil
         resetRepositoryHistory()
         repositorySupportsChanges = false
+        releaseVideoPreview()
+        filePreview = .none
         fileTree = []
         fileTreeRevision = UUID()
         fileListingWarning = nil

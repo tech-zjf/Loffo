@@ -5,15 +5,16 @@ import Testing
 
 @testable import LoffoEditorUI
 
-@Test @MainActor func sharedScrollAppearanceUsesReadableOverlayScrollers() {
+@Test @MainActor func sharedScrollBehaviorUsesCompactNativeControls() {
     _ = NSApplication.shared
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
     scroll.hasHorizontalScroller = true
 
-    LoffoScrollAppearance.apply(to: scroll)
+    let behavior = LoffoScrollBehavior()
+    LoffoScrollAppearance.apply(to: scroll, behavior: behavior)
 
-    #expect(scroll.scrollerStyle == .overlay)
+    #expect(scroll.scrollerStyle == .legacy)
     #expect(scroll.borderType == .noBorder)
     #expect(!scroll.drawsBackground)
     #expect(scroll.scrollerInsets.top == 0)
@@ -22,9 +23,105 @@ import Testing
     #expect(scroll.scrollerInsets.right == 0)
     #expect(scroll.verticalScroller is LoffoScroller)
     #expect(scroll.horizontalScroller is LoffoScroller)
-    #expect(scroll.verticalScroller?.controlSize == .regular)
-    #expect(scroll.horizontalScroller?.controlSize == .regular)
-    #expect(LoffoScroller.thumbThickness == 9)
+    #expect(scroll.verticalScroller?.controlSize == .mini)
+    #expect(LoffoScroller.thumbThickness == 5)
+    behavior.detach()
+}
+
+@Test @MainActor func sharedScrollBehaviorUnifiesNativeStyleAcrossSystemPreferences() {
+    _ = NSApplication.shared
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.scrollerStyle = .legacy
+    let behavior = LoffoScrollBehavior()
+    LoffoScrollAppearance.apply(to: scroll, behavior: behavior)
+    #expect(scroll.scrollerStyle == .legacy)
+    behavior.detach()
+}
+
+@Test @MainActor func visibleScrollerThumbsReceiveMouseHitsOnBothAxes() throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 100, width: 400, height: 300),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let scroll = NSScrollView(frame: NSRect(origin: .zero, size: window.frame.size))
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 1800))
+    window.contentView = scroll
+    let behavior = LoffoScrollBehavior()
+    LoffoScrollAppearance.apply(to: scroll, behavior: behavior)
+    window.orderBack(nil)
+    scroll.tile()
+    for bar in [scroll.verticalScroller, scroll.horizontalScroller] {
+        let bar = try #require(bar)
+        #expect(bar is LoffoScroller)
+        #expect(!bar.isHidden && bar.isEnabled && bar.alphaValue == 1)
+        let knob = bar.rect(for: .knob)
+        #expect(!knob.isEmpty)
+        let center = bar.convert(NSPoint(x: knob.midX, y: knob.midY), to: nil)
+        #expect(scroll.hitTest(center) === bar)
+        #expect(bar.testPart(center) == .knob)
+    }
+    behavior.detach()
+}
+
+@Test @MainActor func sharedScrollerThumbFadesAfterOneSecondWithoutHidingItsHitLane() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 100, width: 400, height: 300),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let scroll = NSScrollView(frame: NSRect(origin: .zero, size: window.frame.size))
+    scroll.hasVerticalScroller = true
+    scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 1_200))
+    window.contentView = scroll
+    let behavior = LoffoScrollBehavior()
+    LoffoScrollAppearance.apply(to: scroll, behavior: behavior)
+    window.orderBack(nil)
+    scroll.tile()
+    scroll.layoutSubtreeIfNeeded()
+    let scroller = try #require(scroll.verticalScroller as? LoffoScroller)
+    #expect(scroller.isEnabled)
+
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: 240))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    #expect(scroller.alphaValue == 1)
+    try await Task.sleep(for: .milliseconds(1_150))
+    #expect(scroller.alphaValue == 0)
+    #expect(!scroller.isHidden, "The native hit lane must remain available when the thumb is faded")
+    behavior.detach()
+}
+
+@Test @MainActor func sharedScrollerThumbHidesAfterInitialIdleWithoutPriorScrolling() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 100, width: 400, height: 300),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let scroll = NSScrollView(frame: NSRect(origin: .zero, size: window.frame.size))
+    scroll.hasVerticalScroller = true
+    scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 1_200))
+    window.contentView = scroll
+    let behavior = LoffoScrollBehavior()
+    LoffoScrollAppearance.apply(to: scroll, behavior: behavior)
+    window.orderBack(nil)
+    scroll.tile()
+    scroll.layoutSubtreeIfNeeded()
+    LoffoScrollAppearance.apply(to: scroll, behavior: behavior)
+    let scroller = try #require(scroll.verticalScroller as? LoffoScroller)
+    #expect(scroller.isEnabled && scroller.alphaValue == 1)
+
+    try await Task.sleep(for: .milliseconds(1_150))
+
+    #expect(scroller.alphaValue == 0)
+    #expect(!scroller.isHidden, "The native hit lane must remain available after the initial fade")
+    behavior.detach()
 }
 
 @Test @MainActor func linkedDiffViewportsSyncVerticalPositionAndKeepHorizontalOffsets() {
@@ -285,8 +382,10 @@ import Testing
         #expect(scroll.contentView.layer?.mask == nil)
         let clip = scroll.contentView.convert(scroll.contentView.bounds, to: scroll)
         let scroller = try #require(scroll.verticalScroller)
-        #expect(clip.maxX <= scroller.frame.minX)
-        #expect(scroller.frame.maxX == scroll.bounds.maxX)
+        if !scroller.isHidden {
+            #expect(clip.maxX <= scroller.frame.minX)
+            #expect(scroller.frame.maxX == scroll.bounds.maxX)
+        }
         let rulerFrame = surface.gutter.frame
         scroll.contentView.scroll(to: NSPoint(x: 180, y: 0))
         scroll.reflectScrolledClipView(scroll.contentView)

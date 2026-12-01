@@ -156,7 +156,8 @@ public actor TreeSyntax: SyntaxProviding {
         }
         let reusableTree = canReuseTrees ? priorTree : nil
         let tree = Self.parse(bytes, with: parser, oldTree: reusableTree)
-        if let reusableTree { ts_tree_delete(reusableTree) }
+        TreeOwnership.finishParse(
+            tree, replacing: reusableTree, storedTree: &storage.tree)
         guard let tree else {
             previous = nil
             storage.clearTree()
@@ -448,6 +449,25 @@ public actor TreeSyntax: SyntaxProviding {
             start_byte: UInt32(prefix), old_end_byte: UInt32(old.count - suffix),
             new_end_byte: UInt32(new.count - suffix), start_point: point(old, prefix),
             old_end_point: point(old, old.count - suffix), new_end_point: point(new, new.count - suffix))
+    }
+}
+
+/// Transfers parser-tree ownership after an incremental parse. The old tree stays stored while
+/// Tree-sitter reads it; detach it before deletion so a cancelled parse cannot make clearTree free
+/// the same pointer again.
+enum TreeOwnership {
+    static func finishParse(
+        _ parsedTree: OpaquePointer?, replacing oldTree: OpaquePointer?,
+        storedTree: inout OpaquePointer?,
+        deleteTree: (OpaquePointer) -> Void = {
+            ts_tree_delete($0)
+        }
+    ) {
+        if let oldTree {
+            if storedTree == oldTree { storedTree = nil }
+            deleteTree(oldTree)
+        }
+        storedTree = parsedTree
     }
 }
 

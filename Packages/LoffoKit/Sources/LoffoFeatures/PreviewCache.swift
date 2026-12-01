@@ -1,6 +1,11 @@
 import Foundation
 import LoffoDomain
 
+public struct PreviewCacheGeneration: Equatable, Sendable {
+    fileprivate let cacheEpoch: UInt64
+    fileprivate let workspaceEpoch: UUID
+}
+
 /// App-owned LRU for immutable presentations shared by workspace windows.
 /// The byte count is an estimate for cached values, not a cap on active UI or AppKit allocations.
 @MainActor public final class PreviewCache {
@@ -9,18 +14,38 @@ import LoffoDomain
         let path: String
         let comparison: Bool
         let expanded: Bool
+        let sideBySide: Bool
     }
     private struct Entry {
         let presentation: CodePresentation
         let version: UInt64
         let cost: Int
     }
+    private struct ImageKey: Hashable {
+        let workspace: String
+        let path: String
+    }
+    private struct ImageEntry {
+        let preview: ImagePreview
+        let cost: Int
+    }
+    private struct PDFEntry {
+        let preview: PDFPreview
+        let cost: Int
+    }
 
     private var entries: [Key: Entry] = [:]
     private var order: [Key] = []
+    private var imageEntries: [ImageKey: ImageEntry] = [:]
+    private var imageOrder: [ImageKey] = []
+    private var pdfEntries: [ImageKey: PDFEntry] = [:]
+    private var pdfOrder: [ImageKey] = []
     private var workspaceLeases: [String: Int] = [:]
+    private var workspaceEpochs: [String: UUID] = [:]
+    private var cacheEpoch: UInt64 = 0
     public private(set) var bytes = 0
-    public private(set) var generation: UInt64 = 0
+    public private(set) var imageBytes = 0
+    public private(set) var pdfBytes = 0
     public let maximumEntries: Int
     public let maximumBytes: Int
 
@@ -34,6 +59,14 @@ import LoffoDomain
         workspaceLeases[key, default: 0] += 1
     }
 
+    public func generation(for workspace: URL) -> PreviewCacheGeneration? {
+        let key = Self.workspaceKey(workspace)
+        guard workspaceLeases[key] != nil else { return nil }
+        let workspaceEpoch = workspaceEpochs[key] ?? UUID()
+        workspaceEpochs[key] = workspaceEpoch
+        return PreviewCacheGeneration(cacheEpoch: cacheEpoch, workspaceEpoch: workspaceEpoch)
+    }
+
     public func release(workspace: URL) {
         let key = Self.workspaceKey(workspace)
         guard let leases = workspaceLeases[key] else { return }
@@ -42,29 +75,94 @@ import LoffoDomain
             return
         }
         workspaceLeases.removeValue(forKey: key)
+        workspaceEpochs.removeValue(forKey: key)
         removeEntries(where: { $0.workspace == key })
+        removeImages(where: { $0.workspace == key })
+        removePDFs(where: { $0.workspace == key })
     }
 
     public func value(
-        workspace: URL, path: String, comparison: Bool, expanded: Bool
+        workspace: URL, path: String, comparison: Bool, expanded: Bool, sideBySide: Bool = false
     ) -> CodePresentation? {
         let key = Key(
             workspace: Self.workspaceKey(workspace), path: path,
-            comparison: comparison, expanded: expanded)
+            comparison: comparison, expanded: expanded, sideBySide: sideBySide)
         guard let entry = entries[key] else { return nil }
         order.removeAll { $0 == key }
         order.append(key)
         return entry.presentation
     }
 
+    public func imageValue(workspace: URL, path: String) -> ImagePreview? {
+        let key = ImageKey(workspace: Self.workspaceKey(workspace), path: path)
+        guard let entry = imageEntries[key] else { return nil }
+        imageOrder.removeAll { $0 == key }
+        imageOrder.append(key)
+        return entry.preview
+    }
+
+    public func pdfValue(workspace: URL, path: String) -> PDFPreview? {
+        let key = ImageKey(workspace: Self.workspaceKey(workspace), path: path)
+        guard let entry = pdfEntries[key] else { return nil }
+        pdfOrder.removeAll { $0 == key }
+        pdfOrder.append(key)
+        return entry.preview
+    }
+
+    public func insertImage(
+        _ preview: ImagePreview, workspace: URL, path: String,
+        generation expectedGeneration: PreviewCacheGeneration
+    ) {
+        let workspaceKey = Self.workspaceKey(workspace)
+        guard isCurrent(expectedGeneration, workspace: workspaceKey) else { return }
+        let key = ImageKey(workspace: workspaceKey, path: path)
+        let cost = preview.thumbnailData.count
+        guard cost > 0, cost <= 8 * 1_024 * 1_024 else { return }
+        if let previous = imageEntries.removeValue(forKey: key) { imageBytes -= previous.cost }
+        imageOrder.removeAll { $0 == key }
+        while !imageOrder.isEmpty
+            && (imageOrder.count >= 8 || imageBytes + cost > 8 * 1_024 * 1_024)
+        {
+            let oldest = imageOrder.removeFirst()
+            if let removed = imageEntries.removeValue(forKey: oldest) { imageBytes -= removed.cost }
+        }
+        imageEntries[key] = ImageEntry(preview: preview, cost: cost)
+        imageOrder.append(key)
+        imageBytes += cost
+    }
+
+    public func insertPDF(
+        _ preview: PDFPreview, workspace: URL, path: String,
+        generation expectedGeneration: PreviewCacheGeneration
+    ) {
+        let workspaceKey = Self.workspaceKey(workspace)
+        guard isCurrent(expectedGeneration, workspace: workspaceKey) else { return }
+        let key = ImageKey(workspace: workspaceKey, path: path)
+        let cost = preview.pages.reduce(0) { $0 + $1.thumbnailData.count }
+        guard cost > 0, cost <= PDFPreviewLimits.maximumTotalThumbnailBytes else { return }
+        if let previous = pdfEntries.removeValue(forKey: key) { pdfBytes -= previous.cost }
+        pdfOrder.removeAll { $0 == key }
+        while !pdfOrder.isEmpty
+            && (pdfOrder.count >= 4 || pdfBytes + cost > PDFPreviewLimits.maximumTotalThumbnailBytes)
+        {
+            let oldest = pdfOrder.removeFirst()
+            if let removed = pdfEntries.removeValue(forKey: oldest) { pdfBytes -= removed.cost }
+        }
+        pdfEntries[key] = PDFEntry(preview: preview, cost: cost)
+        pdfOrder.append(key)
+        pdfBytes += cost
+    }
+
     public func insert(
         _ presentation: CodePresentation, workspace: URL, path: String, comparison: Bool,
-        expanded: Bool, version: UInt64, generation expectedGeneration: UInt64
+        expanded: Bool, sideBySide: Bool = false, version: UInt64,
+        generation expectedGeneration: PreviewCacheGeneration
     ) {
-        guard expectedGeneration == generation else { return }
+        let workspaceKey = Self.workspaceKey(workspace)
+        guard isCurrent(expectedGeneration, workspace: workspaceKey) else { return }
         let key = Key(
-            workspace: Self.workspaceKey(workspace), path: path,
-            comparison: comparison, expanded: expanded)
+            workspace: workspaceKey, path: path,
+            comparison: comparison, expanded: expanded, sideBySide: sideBySide)
         if let previous = entries[key],
             previous.version > version
                 || (previous.version == version && !previous.presentation.syntax.isEmpty
@@ -73,8 +171,16 @@ import LoffoDomain
         {
             return
         }
-        let cost = Self.estimatedCost(presentation)
+        let cost = presentation.estimatedCacheBytes
+        guard cost > 0 else { return }
         if let old = entries.removeValue(forKey: key) { bytes -= old.cost }
+        let otherLayout = Key(
+            workspace: key.workspace, path: key.path, comparison: key.comparison,
+            expanded: key.expanded, sideBySide: !key.sideBySide)
+        if let old = entries.removeValue(forKey: otherLayout) {
+            bytes -= old.cost
+            order.removeAll { $0 == otherLayout }
+        }
         order.removeAll { $0 == key }
         guard maximumEntries > 0, cost <= maximumBytes else { return }
         while !order.isEmpty && (order.count >= maximumEntries || bytes + cost > maximumBytes) {
@@ -87,22 +193,33 @@ import LoffoDomain
     }
 
     public func removeAll() {
-        generation &+= 1
+        cacheEpoch &+= 1
+        workspaceEpochs.removeAll()
         entries.removeAll()
         order.removeAll()
         bytes = 0
+        imageEntries.removeAll()
+        imageOrder.removeAll()
+        imageBytes = 0
+        pdfEntries.removeAll()
+        pdfOrder.removeAll()
+        pdfBytes = 0
     }
 
     public func remove(workspace: URL, path: String, comparison: Bool) {
-        generation &+= 1
         let workspace = Self.workspaceKey(workspace)
+        workspaceEpochs[workspace] = UUID()
         removeEntries { $0.workspace == workspace && $0.path == path && $0.comparison == comparison }
+        removeImages { $0.workspace == workspace && $0.path == path }
+        removePDFs { $0.workspace == workspace && $0.path == path }
     }
 
     func invalidate(workspace: URL) {
-        generation &+= 1
         let workspace = Self.workspaceKey(workspace)
+        workspaceEpochs[workspace] = UUID()
         removeEntries { $0.workspace == workspace }
+        removeImages { $0.workspace == workspace }
+        removePDFs { $0.workspace == workspace }
     }
 
     private func removeEntries(where predicate: (Key) -> Bool) {
@@ -113,13 +230,29 @@ import LoffoDomain
         order.removeAll(where: predicate)
     }
 
+    private func removeImages(where predicate: (ImageKey) -> Bool) {
+        let removed = imageEntries.keys.filter(predicate)
+        for key in removed {
+            if let entry = imageEntries.removeValue(forKey: key) { imageBytes -= entry.cost }
+        }
+        imageOrder.removeAll(where: predicate)
+    }
+
+    private func removePDFs(where predicate: (ImageKey) -> Bool) {
+        for key in pdfEntries.keys.filter(predicate) {
+            if let removed = pdfEntries.removeValue(forKey: key) { pdfBytes -= removed.cost }
+        }
+        pdfOrder.removeAll(where: predicate)
+    }
+
+    private func isCurrent(_ generation: PreviewCacheGeneration, workspace: String) -> Bool {
+        workspaceLeases[workspace] != nil
+            && generation.cacheEpoch == cacheEpoch
+            && generation.workspaceEpoch == workspaceEpochs[workspace]
+    }
+
     private static func workspaceKey(_ workspace: URL) -> String {
         workspace.standardizedFileURL.path
     }
 
-    private static func estimatedCost(_ presentation: CodePresentation) -> Int {
-        presentation.text.utf8.count * 4 + presentation.syntax.count * 48
-            + (presentation.diff?.lines.reduce(0) { $0 + $1.text.utf8.count * 4 + 96 } ?? 0)
-            + (presentation.rows?.count ?? 0) * 128
-    }
 }

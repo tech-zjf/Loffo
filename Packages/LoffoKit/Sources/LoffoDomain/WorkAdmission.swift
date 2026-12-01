@@ -1,6 +1,6 @@
 import Foundation
 
-/// App-owned admission for heavy CPU work. Queue entries retain input references, never parsed output.
+/// Shared admission for bounded application work. Queue entries retain inputs, not derived output.
 public actor WorkAdmission {
     private struct Waiter {
         let id: UUID

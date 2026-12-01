@@ -241,6 +241,26 @@
         }
       }
     },
+    "Current image. Visual comparison is not available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current image. Visual comparison is not available."
+          }
+        }
+      }
+    },
+    "Current video. Visual comparison is not available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current video. Visual comparison is not available."
+          }
+        }
+      }
+    },
     "Deleted": {
       "localizations": {
         "en": {
@@ -371,6 +391,16 @@
         }
       }
     },
+    "Git file listing failed. Showing a limited filesystem listing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git file listing failed. Showing a limited filesystem listing."
+          }
+        }
+      }
+    },
     "HEAD → Working tree": {
       "localizations": {
         "en": {
@@ -387,6 +417,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "History"
+          }
+        }
+      }
+    },
+    "Image preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image preview"
+          }
+        }
+      }
+    },
+    "Image preview unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image preview unavailable"
           }
         }
       }
@@ -441,6 +491,26 @@
         }
       }
     },
+    "Load more commits": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load more commits"
+          }
+        }
+      }
+    },
+    "Loading PDF preview…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading PDF preview…"
+          }
+        }
+      }
+    },
     "Loading file": {
       "localizations": {
         "en": {
@@ -451,12 +521,22 @@
         }
       }
     },
-    "Load more commits": {
+    "Loading image preview…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Load more commits"
+            "value": "Loading image preview…"
+          }
+        }
+      }
+    },
+    "Loading video preview…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading video preview…"
           }
         }
       }
@@ -531,6 +611,16 @@
         }
       }
     },
+    "No commits yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No commits yet"
+          }
+        }
+      }
+    },
     "No declarations in this file": {
       "localizations": {
         "en": {
@@ -557,16 +647,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No matching files"
-          }
-        }
-      }
-    },
-    "No commits yet": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No commits yet"
           }
         }
       }
@@ -657,6 +737,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Outline"
+          }
+        }
+      }
+    },
+    "PDF page %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF page %@"
+          }
+        }
+      }
+    },
+    "PDF preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF preview"
+          }
+        }
+      }
+    },
+    "PDF preview unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF preview unavailable"
+          }
+        }
+      }
+    },
+    "Pause video": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause video"
+          }
+        }
+      }
+    },
+    "Play video": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play video"
+          }
+        }
+      }
+    },
+    "Preparing side-by-side diff…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing side-by-side diff…"
           }
         }
       }
@@ -821,12 +961,22 @@
         }
       }
     },
-    "Side-by-side diff": {
+    "Showing only the first frame.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Side-by-side diff"
+            "value": "Showing only the first frame."
+          }
+        }
+      }
+    },
+    "Showing the first 12 pages. Scroll to review them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the first 12 pages. Scroll to review them."
           }
         }
       }
@@ -837,6 +987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Showing the top 200 matches. Refine your search."
+          }
+        }
+      }
+    },
+    "Side-by-side diff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Side-by-side diff"
           }
         }
       }
@@ -857,6 +1017,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Split diff is not available yet"
+          }
+        }
+      }
+    },
+    "Switch to side-by-side diff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to side-by-side diff"
+          }
+        }
+      }
+    },
+    "Switch to unified diff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to unified diff"
           }
         }
       }
@@ -911,6 +1091,26 @@
         }
       }
     },
+    "The side-by-side diff could not be prepared.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The side-by-side diff could not be prepared."
+          }
+        }
+      }
+    },
+    "Toggle diff layout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle diff layout"
+          }
+        }
+      }
+    },
     "Toggle sidebar": {
       "localizations": {
         "en": {
@@ -951,36 +1151,6 @@
         }
       }
     },
-    "Switch to side-by-side diff": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch to side-by-side diff"
-          }
-        }
-      }
-    },
-    "Switch to unified diff": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch to unified diff"
-          }
-        }
-      }
-    },
-    "Toggle diff layout": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle diff layout"
-          }
-        }
-      }
-    },
     "Untracked": {
       "localizations": {
         "en": {
@@ -1007,6 +1177,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use Default Syntax Theme"
+          }
+        }
+      }
+    },
+    "Video preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video preview"
+          }
+        }
+      }
+    },
+    "Video preview unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video preview unavailable"
           }
         }
       }

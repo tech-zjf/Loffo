@@ -8,15 +8,18 @@ root = Path(__file__).resolve().parents[1]
 allowed = {
     'LoffoDomain': {'Foundation'},
     'LoffoDocument': {
-        'Foundation', 'OSLog', 'os', 'LoffoDomain', 'TreeSitter', 'TreeSitterTypeScript', 'TreeSitterTSX',
+        'Darwin', 'Foundation', 'OSLog', 'os', 'LoffoDomain', 'TreeSitter', 'TreeSitterTypeScript', 'TreeSitterTSX',
         'TreeSitterRust', 'TreeSitterJava', 'TreeSitterSwift', 'TreeSitterJSON', 'TreeSitterMarkdown',
     },
     'LoffoDiff': {'Foundation', 'OSLog', 'LoffoDomain'},
-    'LoffoInfrastructure': {'Foundation', 'CoreServices', 'Darwin', 'os', 'LoffoDomain', 'LoffoDocument'},
+    'LoffoInfrastructure': {
+        'Foundation', 'CoreGraphics', 'CoreServices', 'Darwin', 'AVFoundation', 'ImageIO', 'os',
+        'UniformTypeIdentifiers', 'LoffoDomain', 'LoffoDocument',
+    },
     'LoffoDesignSystem': {'SwiftUI'},
     'LoffoEditorUI': {'AppKit', 'OSLog', 'SwiftUI', 'Foundation', 'LoffoDomain', 'LoffoDesignSystem'},
     'LoffoFeatures': {
-        'Foundation', 'Combine', 'SwiftUI', 'AppKit', 'OSLog', 'UniformTypeIdentifiers', 'LoffoDomain',
+        'Foundation', 'Combine', 'SwiftUI', 'AppKit', 'AVKit', 'OSLog', 'UniformTypeIdentifiers', 'LoffoDomain',
         'LoffoEditorUI', 'LoffoDesignSystem',
     },
 }

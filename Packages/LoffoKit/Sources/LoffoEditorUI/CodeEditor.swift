@@ -66,10 +66,9 @@ public struct CodeEditor: NSViewRepresentable {
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
     public func makeNSView(context: Context) -> NSView {
-        let scroll = EditorScrollView()
+        let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
-        LoffoScrollAppearance.apply(to: scroll)
         scroll.wantsLayer = true
         scroll.layer?.masksToBounds = true
         let text = TrackingTextView(usingTextLayoutManager: true)
@@ -383,6 +382,7 @@ public struct CodeEditor: NSViewRepresentable {
             text.hasSuffix("\n") ? text : text + "\n"
         }
         func disconnect() {
+            surface?.scrollBehavior.detach()
             if let observer { NotificationCenter.default.removeObserver(observer) }
             if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
             observer = nil

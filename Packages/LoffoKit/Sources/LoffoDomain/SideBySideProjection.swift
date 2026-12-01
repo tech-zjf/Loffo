@@ -29,6 +29,9 @@ public struct SideBySideProjection: Sendable {
     public let before: SideBySideColumn
     public let after: SideBySideColumn
     public let hunkStarts: [Int]
+    /// Cost attributable to the aligned rows, two column strings, and projected syntax.
+    /// DiffLine text is shared with DiffResult and counted by UnifiedProjection.
+    public let estimatedAdditionalCacheBytes: Int
 
     public init(result: DiffResult) {
         self.init(result: result, beforeSyntax: [], afterSyntax: [], check: {})
@@ -59,6 +62,8 @@ public struct SideBySideProjection: Sendable {
         var beforeRows: [PresentedLine] = []
         var afterRows: [PresentedLine] = []
         var hunkStarts: [Int] = []
+        var beforeTextBytes = 0
+        var afterTextBytes = 0
         var lastHunkEnd = -1
         var index = 0
         while index < lines.count {
@@ -68,6 +73,9 @@ public struct SideBySideProjection: Sendable {
                 rows.append(AlignedDiffRow(before: line, after: line))
                 beforeRows.append(PresentedLine(line: line))
                 afterRows.append(PresentedLine(line: line))
+                let byteCount = line.text.utf8.count + (line.text.hasSuffix("\n") ? 0 : 1)
+                beforeTextBytes += byteCount
+                afterTextBytes += byteCount
                 index += 1
                 continue
             }
@@ -101,6 +109,14 @@ public struct SideBySideProjection: Sendable {
                     added.indices.contains(offset)
                         ? PresentedLine(line: added[offset])
                         : PresentedLine(line: nil, isPlaceholder: true))
+                beforeTextBytes +=
+                    removed.indices.contains(offset)
+                    ? removed[offset].text.utf8.count + (removed[offset].text.hasSuffix("\n") ? 0 : 1)
+                    : 1
+                afterTextBytes +=
+                    added.indices.contains(offset)
+                    ? added[offset].text.utf8.count + (added[offset].text.hasSuffix("\n") ? 0 : 1)
+                    : 1
             }
         }
         try check()
@@ -112,6 +128,10 @@ public struct SideBySideProjection: Sendable {
         self.before = beforeColumn
         self.after = afterColumn
         self.hunkStarts = hunkStarts
+        estimatedAdditionalCacheBytes =
+            rows.count * 96 + (beforeRows.count + afterRows.count) * 48
+            + (beforeTextBytes + afterTextBytes) * 4
+            + (beforeColumn.syntax.count + afterColumn.syntax.count) * 48 + hunkStarts.count * 8
     }
 
     private static func project<E: Error>(

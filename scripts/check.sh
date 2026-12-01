@@ -7,4 +7,5 @@ swift format lint --strict Apps/Loffo/Package.swift Packages/LoffoKit/Package.sw
 python3 scripts/check-module-boundaries.py
 python3 scripts/export-localizations.py --check
 python3 scripts/check-localization-coverage.py
-swift test --package-path Packages/LoffoKit
+# Keep time-sensitive cancellation and publication tests isolated from unrelated test workers.
+swift test --package-path Packages/LoffoKit --no-parallel

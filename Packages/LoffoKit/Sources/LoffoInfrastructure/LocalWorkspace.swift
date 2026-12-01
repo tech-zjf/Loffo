@@ -6,6 +6,8 @@ import os
 
 public actor LocalWorkspace: WorkspaceReading {
     private enum ScanKind: Hashable { case files, changes, observationFiles }
+    private enum GitMetadataPresence: Equatable { case present, absent, indeterminate }
+    private enum GitListingFallback { case plainFolder, limitedFilesystem }
     private struct ScanKey: Hashable {
         let root: String
         let generation: UInt64
@@ -46,16 +48,24 @@ public actor LocalWorkspace: WorkspaceReading {
     private var pendingRevalidations: [ScanKey: UUID] = [:]
     private var revalidations: [UUID: RevalidationScan] = [:]
     private var revalidationOwners: [UUID: UUID] = [:]
+    private var videoLoaders: [UUID: VerifiedVideoAssetLoader] = [:]
+    private var videoAssetReservations = 0
     var activeScanSubscribers: Int { scans.values.reduce(0) { $0 + $1.subscribers.count } }
     var activeObservationSubscribers: Int { observationScans.values.reduce(0) { $0 + $1.subscribers.count } }
     var activeRevalidationSubscribers: Int { revalidationOwners.count }
     private let io = BoundedIO()
     private let documents: DocumentStore
+    private let previewAdmission: WorkAdmission
     private let git: GitRunner?
     private let environmentOverride: [String: String]?
     private let revalidationDelayNanoseconds: UInt64
-    public init(gitExecutable: URL?) {
+    public init(
+        gitExecutable: URL?,
+        previewAdmission: WorkAdmission = WorkAdmission(
+            maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
+    ) {
         documents = DocumentStore(io: BoundedIO())
+        self.previewAdmission = previewAdmission
         git = gitExecutable.map(GitRunner.init)
         environmentOverride = nil
         revalidationDelayNanoseconds = 10_000_000
@@ -63,9 +73,12 @@ public actor LocalWorkspace: WorkspaceReading {
     init(
         gitExecutable: URL?, environment: [String: String],
         gitTimeoutNanoseconds: UInt64 = IsolatedGitProcess.defaultTimeoutNanoseconds,
-        revalidationDelayNanoseconds: UInt64 = 10_000_000
+        revalidationDelayNanoseconds: UInt64 = 10_000_000,
+        previewAdmission: WorkAdmission = WorkAdmission(
+            maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
     ) {
         documents = DocumentStore(io: BoundedIO())
+        self.previewAdmission = previewAdmission
         git = gitExecutable.map {
             GitRunner(executable: $0, environment: environment, timeoutNanoseconds: gitTimeoutNanoseconds)
         }
@@ -127,6 +140,99 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     public func read(_ url: URL) async throws -> TextSnapshot { try await documents.read(url) }
+    public func imagePreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> ImagePreview {
+        let reservedBytes = ImagePreviewLimits.maximumFileBytes
+        try await previewAdmission.acquire(bytes: reservedBytes)
+        do {
+            try Task.checkCancellation()
+            let data: Data
+            do {
+                data = try await documents.readPreviewData(
+                    in: root, path: path, limit: ImagePreviewLimits.maximumFileBytes,
+                    expectedRootIdentity: expectedRootIdentity)
+            } catch let failure as WorkspaceFailure {
+                if case .tooLarge = failure { throw ImagePreviewFailure.fileTooLarge }
+                throw failure
+            }
+            try Task.checkCancellation()
+            // Keep the admission lease until synchronous decoding really exits. Cancelling the
+            // window task must not release capacity while a queued decoder still retains `data`.
+            let decode = Task.detached(priority: .userInitiated) { [io] in
+                try await io.run { try ImagePreviewDecoder.decode(data) }
+            }
+            let preview = try await decode.value
+            await previewAdmission.release(bytes: reservedBytes)
+            return preview
+        } catch {
+            await previewAdmission.release(bytes: reservedBytes)
+            throw error
+        }
+    }
+
+    public func pdfPreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> PDFPreview {
+        let reservedBytes = PDFPreviewLimits.maximumWorkingBytes
+        try await previewAdmission.acquire(bytes: reservedBytes)
+        do {
+            try Task.checkCancellation()
+            let data: Data
+            do {
+                data = try await documents.readPreviewData(
+                    in: root, path: path, limit: PDFPreviewLimits.maximumFileBytes,
+                    expectedRootIdentity: expectedRootIdentity)
+            } catch let failure as WorkspaceFailure {
+                if case .tooLarge = failure { throw PDFPreviewFailure.fileTooLarge }
+                throw failure
+            }
+            try Task.checkCancellation()
+            let decode = Task.detached(priority: .userInitiated) {
+                try PDFPreviewDecoder.decode(data)
+            }
+            let preview = try await decode.value
+            await previewAdmission.release(bytes: reservedBytes)
+            return preview
+        } catch {
+            await previewAdmission.release(bytes: reservedBytes)
+            throw error
+        }
+    }
+
+    public func openVideoAsset(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> VerifiedVideoAsset {
+        let fileExtension = URL(fileURLWithPath: path).pathExtension.lowercased()
+        guard VerifiedVideoAssetLoader.supportedExtensions.contains(fileExtension) else {
+            throw VideoPreviewFailure.unsupportedFormat
+        }
+        guard videoLoaders.count + videoAssetReservations < VideoPreviewLimits.maximumActiveSessions
+        else { throw VideoPreviewFailure.tooManySessions }
+        videoAssetReservations += 1
+        defer { videoAssetReservations -= 1 }
+
+        let lease = try await io.run {
+            try VerifiedFileReadLease.open(
+                in: root, path: path, expectedRootIdentity: expectedRootIdentity)
+        }
+        do {
+            try Task.checkCancellation()
+            let loader = try VerifiedVideoAssetLoader(
+                lease: lease, fileExtension: fileExtension, io: io)
+            videoLoaders[loader.id] = loader
+            return VerifiedVideoAsset(id: loader.id, asset: loader.asset)
+        } catch {
+            lease.close()
+            throw error
+        }
+    }
+
+    public func releaseVideoAsset(_ id: UUID) async {
+        guard let loader = videoLoaders.removeValue(forKey: id) else { return }
+        await loader.invalidate()
+    }
+
     public func discardCachedSnapshots() async { await documents.discardCachedSnapshots() }
     #if DEBUG
         public var diagnosticCachedBytes: Int { get async { await documents.diagnosticCachedBytes } }
@@ -453,15 +559,76 @@ public actor LocalWorkspace: WorkspaceReading {
                 result = try await git.run(
                     ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."], at: root)
             } catch is CancellationError { throw CancellationError() } catch {
-                let listing = try await io.run { try Self.enumerate(root) }
-                return FileListing(files: listing.files, isLimited: true, usesGitIgnore: false)
+                return try await fallbackAfterGitListingFailure(in: root, git: git)
             }
             if result.status == 0 {
                 return GitPathListing.decode(result.data)
             }
+            return try await fallbackAfterGitListingFailure(in: root, git: git)
         }
         // Git missing, unsupported, or folder is not a repository: browsing still works.
         return try await io.run { try Self.enumerate(root) }
+    }
+
+    private func fallbackAfterGitListingFailure(in root: URL, git: GitRunner) async throws
+        -> FileListing
+    {
+        let fallback: GitListingFallback
+        do {
+            let repository = try await git.run(["rev-parse", "--is-inside-work-tree"], at: root)
+            if repository.status == 0 {
+                switch String(decoding: repository.data, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                {
+                case "true":
+                    fallback = .limitedFilesystem
+                case "false":
+                    fallback =
+                        Self.gitMetadataPresence(inAncestorsOf: root) == .absent
+                        ? .plainFolder : .limitedFilesystem
+                default:
+                    fallback = .limitedFilesystem
+                }
+            } else {
+                fallback =
+                    Self.gitMetadataPresence(inAncestorsOf: root) == .absent
+                    ? .plainFolder : .limitedFilesystem
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            fallback = .limitedFilesystem
+        }
+        switch fallback {
+        case .plainFolder:
+            return try await io.run { try Self.enumerate(root) }
+        case .limitedFilesystem:
+            return try await limitedFilesystemListing(in: root)
+        }
+    }
+
+    private func limitedFilesystemListing(in root: URL) async throws -> FileListing {
+        let listing = try await io.run { try Self.enumerate(root) }
+        return FileListing(
+            files: listing.files, isLimited: true, usesGitIgnore: false, issue: .gitListingFailed)
+    }
+
+    private static func gitMetadataPresence(inAncestorsOf root: URL) -> GitMetadataPresence {
+        let components = root.standardizedFileURL.pathComponents
+        guard components.first == "/" else { return .indeterminate }
+        for count in stride(from: components.count - 1, through: 0, by: -1) {
+            let directory =
+                count == 0
+                ? "/"
+                : "/"
+                    + components.dropFirst().prefix(count).joined(
+                        separator: "/")
+            let metadataPath = directory == "/" ? "/.git" : directory + "/.git"
+            var metadata = stat()
+            if lstat(metadataPath, &metadata) == 0 { return .present }
+            guard errno == ENOENT || errno == ENOTDIR else { return .indeterminate }
+        }
+        return .absent
     }
 
     public func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput {

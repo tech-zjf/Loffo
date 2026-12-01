@@ -405,6 +405,53 @@ private actor SlowFirstDiff: DiffComputing {
     }
 }
 
+private actor CountingDiff: DiffComputing {
+    private var calls = 0
+    func compare(before: String, after: String) async throws -> DiffResult {
+        calls += 1
+        return try await LineDiff().compare(before: before, after: after)
+    }
+    func callCount() -> Int { calls }
+}
+
+@Test @MainActor func unifiedDiffDefersAndThenReusesSideBySideProjectionWithoutRecomparison() async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("sample.swift")
+    try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "sample.swift"])
+    try fixture.run(["commit", "-m", "base"])
+    try "let value = 2\n".write(to: file, atomically: true, encoding: .utf8)
+    let diff = CountingDiff()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: diff,
+        observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(fixture.folder.url)
+    model.setDiff(true)
+    model.select("sample.swift")
+    for _ in 0..<500 where model.isUpdating || model.presentation?.syntax.isEmpty == true {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.presentation?.diff != nil)
+    #expect(model.presentation?.sideBySide == nil)
+    var comparisons = await diff.callCount()
+    #expect(comparisons > 0)
+
+    model.setSideBySideEnabled(true)
+    for _ in 0..<500 where model.presentation?.sideBySide == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.presentation?.sideBySide != nil)
+    #expect(model.presentation?.diff?.added == 1)
+    let comparisonsAfterLayoutChange = await diff.callCount()
+    #expect(comparisonsAfterLayoutChange == comparisons)
+
+    model.setSideBySideEnabled(false)
+    #expect(model.presentation?.sideBySide == nil)
+    comparisons = await diff.callCount()
+    #expect(comparisons == comparisonsAfterLayoutChange)
+}
+
 private actor TwoWindowDiff: DiffComputing {
     private let real = LineDiff()
     private(set) var firstStarted = false
@@ -782,6 +829,94 @@ private struct LimitedSyntax: SyntaxProviding {
     #expect(
         !FileManager.default.fileExists(
             atPath: fixture.folder.url.appendingPathComponent("filter-was-run").path))
+}
+
+@Test @MainActor func corruptGitIndexKeepsFilesVisibleAndReportsLimitedListing() async throws {
+    let fixture = try GitFixture()
+    try "tracked\n".write(
+        to: fixture.folder.url.appendingPathComponent("tracked.txt"), atomically: true, encoding: .utf8)
+    try fixture.run(["add", "tracked.txt"])
+    try fixture.run(["commit", "-m", "tracked file"])
+    try Data("invalid index".utf8).write(
+        to: fixture.folder.url.appendingPathComponent(".git/index"))
+
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let listing = try await workspace.files(in: fixture.folder.url)
+    #expect(listing.files.contains { $0.path == "tracked.txt" })
+    #expect(listing.isLimited)
+    #expect(!listing.usesGitIgnore)
+    #expect(listing.issue == .gitListingFailed)
+
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(fixture.folder.url)
+    #expect(model.files.contains { $0.path == "tracked.txt" })
+    #expect(!model.repositorySupportsChanges)
+    #expect(model.fileListingWarning == "Git file listing failed. Showing a limited filesystem listing.")
+}
+
+@Test func brokenGitMetadataIsNotSilentlyTreatedAsANonRepository() async throws {
+    let folder = try TemporaryFolder()
+    try "gitdir: missing-worktree-metadata\n".write(
+        to: folder.url.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+    try "readable\n".write(
+        to: folder.url.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
+    let git = try #require(
+        [
+            ProcessInfo.processInfo.environment["LOFFO_GIT_EXECUTABLE"],
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+            "/Library/Developer/CommandLineTools/usr/bin/git", "/opt/homebrew/bin/git",
+        ].compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    )
+
+    let listing = try await LocalWorkspace(gitExecutable: URL(fileURLWithPath: git)).files(in: folder.url)
+    #expect(listing.files.contains { $0.path == "readme.txt" })
+    #expect(listing.isLimited)
+    #expect(!listing.usesGitIgnore)
+    #expect(listing.issue == .gitListingFailed)
+}
+
+@Test func brokenGitMetadataIsDetectedFromNestedWorkspacePath() async throws {
+    let folder = try TemporaryFolder()
+    try "gitdir: missing-worktree-metadata\n".write(
+        to: folder.url.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+    let nested = folder.url.appendingPathComponent("one/two/three", isDirectory: true)
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    try "readable\n".write(
+        to: nested.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
+    let git = try #require(
+        [
+            ProcessInfo.processInfo.environment["LOFFO_GIT_EXECUTABLE"],
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+            "/Library/Developer/CommandLineTools/usr/bin/git", "/opt/homebrew/bin/git",
+        ].compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    )
+
+    let listing = try await LocalWorkspace(gitExecutable: URL(fileURLWithPath: git)).files(in: nested)
+    #expect(listing.files.contains { $0.path == "readme.txt" })
+    #expect(listing.isLimited)
+    #expect(!listing.usesGitIgnore)
+    #expect(listing.issue == .gitListingFailed)
+}
+
+@Test func ordinaryFolderUsesFilesystemListingAfterGitRejectsIt() async throws {
+    let folder = try TemporaryFolder()
+    try "readable\n".write(
+        to: folder.url.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
+    let git = try #require(
+        [
+            ProcessInfo.processInfo.environment["LOFFO_GIT_EXECUTABLE"],
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+            "/Library/Developer/CommandLineTools/usr/bin/git", "/opt/homebrew/bin/git",
+        ].compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    )
+
+    let listing = try await LocalWorkspace(gitExecutable: URL(fileURLWithPath: git)).files(in: folder.url)
+    #expect(listing.files.contains { $0.path == "readme.txt" })
+    #expect(!listing.isLimited)
+    #expect(!listing.usesGitIgnore)
+    #expect(listing.issue == nil)
 }
 
 @Test func gitSpecialPathsKeepDistinctBaselinesAndHistory() async throws {
@@ -2035,6 +2170,209 @@ private actor RootReplacedDuringHistoryWorkspace: WorkspaceReading {
     #expect(model.selected == nil)
     #expect(model.history.isEmpty, "History from the replaced directory must not be published")
     #expect(!model.monitoringAvailable)
+}
+
+private actor StaleHistoryIdentityFailureWorkspace: WorkspaceReading {
+    private let identity = WorkspaceRootIdentity(device: 1, inode: 32)
+    private var shouldHoldIdentityProbe = false
+    private var identityProbeStarted = false
+    private var releaseIdentityProbe: CheckedContinuation<Void, Never>?
+
+    func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? {
+        guard shouldHoldIdentityProbe else { return identity }
+        shouldHoldIdentityProbe = false
+        identityProbeStarted = true
+        await withCheckedContinuation { releaseIdentityProbe = $0 }
+        throw WorkspaceFailure.workspaceRootTemporarilyUnavailable
+    }
+
+    func holdNextIdentityProbe() { shouldHoldIdentityProbe = true }
+    func hasStartedIdentityProbe() -> Bool { identityProbeStarted }
+    func releaseHeldIdentityProbe() {
+        releaseIdentityProbe?.resume()
+        releaseIdentityProbe = nil
+    }
+    func files(in root: URL) async throws -> FileListing {
+        FileListing(
+            files: [ProjectFile(path: "first.swift"), ProjectFile(path: "second.swift")],
+            isLimited: false, usesGitIgnore: false)
+    }
+    func history(in root: URL, path: String) async throws -> [FileCommit] {
+        [FileCommit(id: path, subject: path)]
+    }
+    func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot {
+        TextSnapshot(url: root.appendingPathComponent(path), version: 1, text: path)
+    }
+    func read(_ url: URL) async throws -> TextSnapshot {
+        TextSnapshot(url: url, version: 1, text: url.lastPathComponent)
+    }
+    func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput {
+        ComparisonInput(before: "", after: workingText, label: "HEAD")
+    }
+}
+
+@Test @MainActor func staleHistoryIdentityFailureCannotDisableCurrentMonitoring() async throws {
+    let folder = try TemporaryFolder()
+    let workspace = StaleHistoryIdentityFailureWorkspace()
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(folder.url)
+    #expect(model.monitoringAvailable)
+
+    await workspace.holdNextIdentityProbe()
+    model.select("first.swift")
+    for _ in 0..<500 where !(await workspace.hasStartedIdentityProbe()) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(await workspace.hasStartedIdentityProbe())
+
+    model.select("second.swift")
+    for _ in 0..<500 where model.history.first?.subject != "second.swift" {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.history.first?.subject == "second.swift")
+    await workspace.releaseHeldIdentityProbe()
+    try await Task.sleep(for: .milliseconds(100))
+
+    #expect(model.monitoringAvailable)
+    #expect(model.history.first?.subject == "second.swift")
+}
+
+private actor StaleRepositoryHistoryIdentityFailureWorkspace: WorkspaceReading {
+    private let identity = WorkspaceRootIdentity(device: 1, inode: 33)
+    private var shouldHoldIdentityProbe = false
+    private var identityProbeStarted = false
+    private var releaseIdentityProbe: CheckedContinuation<Void, Never>?
+
+    func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? {
+        guard shouldHoldIdentityProbe else { return identity }
+        shouldHoldIdentityProbe = false
+        identityProbeStarted = true
+        await withCheckedContinuation { releaseIdentityProbe = $0 }
+        throw WorkspaceFailure.workspaceRootTemporarilyUnavailable
+    }
+
+    func holdNextIdentityProbe() { shouldHoldIdentityProbe = true }
+    func hasStartedIdentityProbe() -> Bool { identityProbeStarted }
+    func releaseHeldIdentityProbe() {
+        releaseIdentityProbe?.resume()
+        releaseIdentityProbe = nil
+    }
+    func files(in root: URL) async throws -> FileListing {
+        FileListing(files: [], isLimited: false, usesGitIgnore: true, revision: "fixed")
+    }
+    func changes(in root: URL) async throws -> FileListing {
+        FileListing(files: [], isLimited: false, usesGitIgnore: true, revision: "fixed")
+    }
+    func branch(in root: URL) async throws -> String { "main" }
+    func repositoryHistory(
+        in root: URL, revision: String?, offset: Int, limit: Int
+    ) async throws -> RepositoryHistoryPage {
+        let commit = FileCommit(id: "page-\(offset)", subject: offset == 0 ? "current" : "stale")
+        return RepositoryHistoryPage(
+            revision: "fixed", commits: [commit], nextOffset: offset + 1, hasMore: offset == 0)
+    }
+    func read(_ url: URL) async throws -> TextSnapshot {
+        TextSnapshot(url: url, version: 1, text: "contents")
+    }
+    func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot {
+        TextSnapshot(url: root.appendingPathComponent(path), version: 1, text: "contents")
+    }
+    func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput {
+        ComparisonInput(before: "", after: workingText, label: "HEAD", revision: "fixed")
+    }
+}
+
+@Test @MainActor func staleRepositoryHistoryIdentityFailureCannotDisableCurrentMonitoring() async throws {
+    let folder = try TemporaryFolder()
+    let workspace = StaleRepositoryHistoryIdentityFailureWorkspace()
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(folder.url)
+    model.setDiff(true)
+    for _ in 0..<500 where !model.repositoryHistoryHasMore {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.repositoryHistoryHasMore)
+    #expect(model.monitoringAvailable)
+
+    await workspace.holdNextIdentityProbe()
+    model.loadMoreRepositoryHistory()
+    for _ in 0..<500 where !(await workspace.hasStartedIdentityProbe()) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(await workspace.hasStartedIdentityProbe())
+
+    model.setDiff(false)
+    model.setDiff(true)
+    for _ in 0..<500 where model.repositoryHistory.first?.subject != "current" {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.repositoryHistory.first?.subject == "current")
+    await workspace.releaseHeldIdentityProbe()
+    try await Task.sleep(for: .milliseconds(100))
+
+    #expect(model.monitoringAvailable)
+    #expect(model.repositoryHistory.first?.subject == "current")
+}
+
+private actor StaleListingIdentityFailureWorkspace: WorkspaceReading {
+    private let identity = WorkspaceRootIdentity(device: 1, inode: 34)
+    private var listingCount = 0
+    private var secondListingStarted = false
+    private var releaseSecondListing: CheckedContinuation<Void, Never>?
+
+    func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? { identity }
+    func files(in root: URL) async throws -> FileListing {
+        listingCount += 1
+        if listingCount == 2 {
+            secondListingStarted = true
+            await withCheckedContinuation { releaseSecondListing = $0 }
+            throw WorkspaceFailure.workspaceRootTemporarilyUnavailable
+        }
+        return FileListing(files: [], isLimited: false, usesGitIgnore: false)
+    }
+    func hasStartedSecondListing() -> Bool { secondListingStarted }
+    func releaseHeldListing() {
+        releaseSecondListing?.resume()
+        releaseSecondListing = nil
+    }
+    func completedListings() -> Int { listingCount }
+    func read(_ url: URL) async throws -> TextSnapshot {
+        TextSnapshot(url: url, version: 1, text: "contents")
+    }
+    func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot {
+        TextSnapshot(url: root.appendingPathComponent(path), version: 1, text: "contents")
+    }
+    func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput {
+        ComparisonInput(before: "", after: workingText, label: "HEAD")
+    }
+}
+
+@Test @MainActor func staleListingIdentityFailureCannotDisableCurrentMonitoring() async throws {
+    let folder = try TemporaryFolder()
+    let workspace = StaleListingIdentityFailureWorkspace()
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(folder.url)
+    #expect(model.monitoringAvailable)
+
+    model.refreshFiles(immediate: true)
+    for _ in 0..<500 where !(await workspace.hasStartedSecondListing()) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(await workspace.hasStartedSecondListing())
+    model.refreshFiles(immediate: true)
+    await workspace.releaseHeldListing()
+    for _ in 0..<500 where await workspace.completedListings() < 3 || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    #expect(await workspace.completedListings() >= 3)
+    #expect(model.monitoringAvailable)
 }
 
 private actor RootReplacedDuringRepositoryHistoryWorkspace: WorkspaceReading {

@@ -37,6 +37,16 @@ public actor DocumentStore {
         try await io.run { try StableFileReader.rootIdentity(at: root) }
     }
 
+    public func readPreviewData(
+        in root: URL, path: String, limit: Int,
+        expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> Data {
+        try await io.run {
+            try StableFileReader.read(
+                in: root, path: path, limit: limit, expectedRootIdentity: expectedRootIdentity)
+        }
+    }
+
     public func discardCachedSnapshots() {
         cacheGeneration &+= 1
         cached.removeAll()

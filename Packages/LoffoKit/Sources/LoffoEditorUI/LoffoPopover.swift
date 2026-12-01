@@ -190,7 +190,11 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                     return
                 }
             }
-            let bounds = screen.visibleFrame
+            let bounds = screen.visibleFrame.intersection(window.frame)
+            guard !bounds.isEmpty, bounds.intersects(anchorRect) else {
+                dismiss()
+                return
+            }
             var edge: Edge
             switch arrowEdge {
             case .top: edge = .top
@@ -198,8 +202,8 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
             case .leading: edge = .trailing
             case .trailing: edge = .leading
             }
-            let visibleSize = screen.visibleFrame.size
-            let maximumSize = Self.maximumPopoverSize(in: screen.visibleFrame)
+            let visibleSize = bounds.size
+            let maximumSize = Self.maximumPopoverSize(in: bounds)
             host.rootView = LoffoPopoverSurface(
                 edge: edge, maximumSize: maximumSize, content: content)
             var size = host.fittingSize
@@ -256,7 +260,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
 }
 
 extension View {
-    /// Anchors an application-styled panel to the source view and constrains it to the visible screen.
+    /// Anchors an application-styled panel to the source view and keeps it within the visible part of the parent window.
     public func loffoPopover<Content: View>(
         isPresented: Binding<Bool>, arrowEdge: Edge = .top, @ViewBuilder content: @escaping () -> Content
     ) -> some View {

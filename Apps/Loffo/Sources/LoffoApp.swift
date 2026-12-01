@@ -1,3 +1,4 @@
+import AVKit
 import AppKit
 import LoffoDiff
 import LoffoDocument
@@ -21,10 +22,13 @@ import SwiftUI
 
 @MainActor private final class Services {
     let workspace: LocalWorkspace
+    let videoPreview: WorkspaceVideoPreviewProvider
     let syntax: SyntaxPool
     let diff: LineDiff
     let watcher = FileWatchHub()
     let readAdmission = WorkAdmission(maximumJobs: 4, maximumBytes: 4)
+    let previewAdmission = WorkAdmission(
+        maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
     let baselineAdmission = WorkAdmission(maximumJobs: 8, maximumBytes: 64 * 1_024 * 1_024)
     let processingAdmission: WorkAdmission
     let previews = PreviewCache(maximumEntries: 32, maximumBytes: 32 * 1_024 * 1_024)
@@ -44,7 +48,10 @@ import SwiftUI
                 "/opt/homebrew/bin/git", "/usr/local/bin/git",
             ]
         let path = candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-        workspace = LocalWorkspace(gitExecutable: path.map { URL(fileURLWithPath: $0) })
+        workspace = LocalWorkspace(
+            gitExecutable: path.map { URL(fileURLWithPath: $0) },
+            previewAdmission: previewAdmission)
+        videoPreview = WorkspaceVideoPreviewProvider(workspace: workspace)
         let pressure = DispatchSource.makeMemoryPressureSource(
             eventMask: [.warning, .critical], queue: .main)
         pressure.setEventHandler { [weak self] in
@@ -66,10 +73,45 @@ import SwiftUI
             let snapshotBytes = await workspace.diagnosticCachedBytes
             let treeCount = await syntax.diagnosticCachedTreeCount
             return [
-                "previewBytes": previews.bytes, "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
+                "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes,
+                "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
             ]
         }
     #endif
+}
+
+@MainActor private final class WorkspaceVideoPreviewProvider: VideoPreviewProviding {
+    private let workspace: LocalWorkspace
+
+    init(workspace: LocalWorkspace) { self.workspace = workspace }
+
+    func open(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> VideoPreviewPlayback {
+        let resource = try await workspace.openVideoAsset(
+            in: root, path: path, expectedRootIdentity: expectedRootIdentity)
+        do {
+            let tracks = try await resource.asset.load(.tracks)
+            guard let videoTrack = tracks.first(where: { $0.mediaType == .video }) else {
+                throw VideoPreviewFailure.noVideoTrack
+            }
+            let naturalSize = try await videoTrack.load(.naturalSize)
+            let transform = try await videoTrack.load(.preferredTransform)
+            let frame = CGRect(origin: .zero, size: naturalSize).applying(transform).standardized
+            guard
+                VideoPreviewLimits.supportsFrame(
+                    width: Double(abs(frame.width)), height: Double(abs(frame.height)))
+            else { throw VideoPreviewFailure.dimensionsExceeded }
+
+            let player = AVPlayer(playerItem: AVPlayerItem(asset: resource.asset))
+            return VideoPreviewPlayback(player: player) { [workspace] in
+                Task { await workspace.releaseVideoAsset(resource.id) }
+            }
+        } catch {
+            await workspace.releaseVideoAsset(resource.id)
+            throw error
+        }
+    }
 }
 
 private struct WindowRoot: View {
@@ -82,13 +124,14 @@ private struct WindowRoot: View {
             wrappedValue: WorkspaceModel(
                 workspace: services.workspace, syntax: services.syntax, diff: services.diff,
                 observer: services.watcher, previews: services.previews,
+                videoPreviewProvider: services.videoPreview,
                 appReadAdmission: services.readAdmission, baselineAdmission: services.baselineAdmission,
                 processingAdmission: services.processingAdmission))
     }
     var body: some View {
         WorkspaceView(model: model).background {
             if BenchmarkProbe.enabled { BenchmarkWindowBinding(model: model) }
-        }.task {
+        }.task { [services] in
             let args = ProcessInfo.processInfo.arguments
             if !services.benchmarkWindowsOpened, let count = BenchmarkProbe.requestedWindowCount {
                 services.benchmarkWindowsOpened = true

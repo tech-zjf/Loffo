@@ -21,6 +21,8 @@ public struct UnifiedProjection: Sendable {
     public let text: String
     public let syntax: [SyntaxSpan]
     public let hunkStarts: [Int]
+    /// Estimated immutable cache cost, calculated while the projection already visits its rows.
+    public let estimatedCacheBytes: Int
 
     public init(result: DiffResult, syntax: [SyntaxSpan] = [], context: Int = 3, expanded: Bool = false) {
         self.init(result: result, syntax: syntax, context: context, expanded: expanded, check: {})
@@ -44,8 +46,10 @@ public struct UnifiedProjection: Sendable {
         var included = Set<Int>()
         var rawHunkStarts: [Int] = []
         var lastHunkEnd = -1
+        var diffLineBytes = 0
         for index in lines.indices {
             if index.isMultiple(of: 1_024) { try check() }
+            diffLineBytes += lines[index].text.utf8.count * 4 + 96
             guard lines[index].kind != .context else { continue }
             hasChanges = true
             let lower = max(0, index - context)
@@ -73,6 +77,7 @@ public struct UnifiedProjection: Sendable {
         try check()
         var cursor = 0
         var text = ""
+        var textBytes = 0
         for index in lines.indices {
             if index.isMultiple(of: 1_024) { try check() }
             let line = lines[index]
@@ -86,11 +91,13 @@ public struct UnifiedProjection: Sendable {
                     PresentedLine(line: nil, heading: "@@ −\(line.oldNumber ?? 0) +\(line.newNumber ?? 0) @@")
                 )
                 text += "\n"
+                textBytes += 1
                 displayOffset += 1
             }
             if expanded && rawHunkStartSet.contains(index) { hunkStarts.append(rows.count) }
             rows.append(PresentedLine(line: line))
             text += display
+            textBytes += display.utf8.count
             while cursor < ordered.count && NSMaxRange(ordered[cursor].range) <= rawOffset {
                 if cursor.isMultiple(of: 1_024) { try check() }
                 cursor += 1
@@ -116,6 +123,7 @@ public struct UnifiedProjection: Sendable {
         self.text = text
         self.syntax = spans
         self.hunkStarts = hunkStarts
+        estimatedCacheBytes = diffLineBytes + textBytes * 4 + rows.count * 128 + spans.count * 48
     }
 
     public static func copy(range: NSRange, rows: [PresentedLine]) -> String {

@@ -12,11 +12,22 @@ struct QuickOpenPanel: View {
 
     @FocusState private var searchFocused: Bool
     @State private var selectedIndex = 0
+    @State private var hoveredIndex: Int?
 
     @State private var index: QuickOpenIndex?
-    @State private var indexRevision: UUID?
+    @State private var indexedFiles: [ProjectFile]?
     @State private var matches: [ProjectFile] = []
     @State private var hasMoreMatches = false
+    @State private var completedSearch: QuickOpenSearchRequest?
+
+    private var indexRequest: QuickOpenIndexRequest {
+        QuickOpenIndexRequest(files: files, filesRevision: filesRevision)
+    }
+
+    private var searchRequest: QuickOpenSearchRequest {
+        QuickOpenSearchRequest(
+            query: query, index: indexRequest, indexReady: indexedFiles == files && index != nil)
+    }
 
     private var selectedPath: String? {
         matches.indices.contains(selectedIndex) ? matches[selectedIndex].path : nil
@@ -45,41 +56,42 @@ struct QuickOpenPanel: View {
             await Task.yield()
             searchFocused = true
         }
-        .task(id: filesRevision) {
-            let files = self.files
-            let revision = filesRevision
-            let build = Task.detached(priority: .userInitiated) { QuickOpenIndex(files: files) }
+        .task(id: indexRequest) {
+            let request = indexRequest
+            let build = Task.detached(priority: .userInitiated) { QuickOpenIndex(files: request.files) }
             let result = await withTaskCancellationHandler {
                 await build.value
             } onCancel: {
                 build.cancel()
             }
-            guard !Task.isCancelled, filesRevision == revision else { return }
+            guard !Task.isCancelled, indexRequest == request else { return }
             index = result
-            indexRevision = revision
+            indexedFiles = request.files
         }
-        .task(
-            id: QuickOpenSearchRequest(
-                query: query, filesRevision: filesRevision, indexRevision: indexRevision)
-        ) {
-            guard let index, indexRevision == filesRevision, !query.isEmpty else {
+        .task(id: searchRequest) {
+            let request = searchRequest
+            guard request.indexReady, let index, !request.query.isEmpty else {
                 matches = []
                 hasMoreMatches = false
+                completedSearch = nil
                 return
             }
-            let request = query
-            let revision = filesRevision
-            let search = Task.detached(priority: .userInitiated) { index.search(request) }
+            completedSearch = nil
+            let search = Task.detached(priority: .userInitiated) { index.search(request.query) }
             let result = await withTaskCancellationHandler {
                 await search.value
             } onCancel: {
                 search.cancel()
             }
-            guard !Task.isCancelled, query == request, filesRevision == revision else { return }
+            guard !Task.isCancelled, searchRequest == request else { return }
             matches = result.files
             hasMoreMatches = result.hasMore
+            completedSearch = request
         }
-        .onChange(of: query) { selectedIndex = 0 }
+        .onChange(of: searchRequest) {
+            selectedIndex = 0
+            completedSearch = nil
+        }
         .onExitCommand(perform: onDismiss)
         .accessibilityLabel(L10n.text("Quick Open"))
     }
@@ -179,13 +191,21 @@ struct QuickOpenPanel: View {
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(
-                index == selectedIndex ? LoffoPalette.selection : .clear,
+                index == selectedIndex
+                    ? LoffoPalette.selection
+                    : index == hoveredIndex ? LoffoPalette.selection.opacity(0.35) : .clear,
                 in: RoundedRectangle(cornerRadius: 6)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { if $0 { selectedIndex = index } }
+        .onHover { isHovering in
+            if isHovering {
+                hoveredIndex = index
+            } else if hoveredIndex == index {
+                hoveredIndex = nil
+            }
+        }
         .accessibilityLabel(path)
         .accessibilityValue(index == selectedIndex ? L10n.text("Selected") : L10n.text("Not selected"))
     }
@@ -196,13 +216,18 @@ struct QuickOpenPanel: View {
     }
 
     private func openSelected() {
-        guard matches.indices.contains(selectedIndex) else { return }
+        guard completedSearch == searchRequest, matches.indices.contains(selectedIndex) else { return }
         onOpen(matches[selectedIndex].path)
     }
 }
 
+private struct QuickOpenIndexRequest: Equatable {
+    let files: [ProjectFile]
+    let filesRevision: UUID
+}
+
 private struct QuickOpenSearchRequest: Equatable {
     let query: String
-    let filesRevision: UUID
-    let indexRevision: UUID?
+    let index: QuickOpenIndexRequest
+    let indexReady: Bool
 }

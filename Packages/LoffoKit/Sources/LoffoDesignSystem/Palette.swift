@@ -3,6 +3,8 @@ import SwiftUI
 /// sRGB tokens measured against the approved workspace screens at 1280 × 720 points.
 public enum LoffoPalette {
     public static let canvas = Color.white
+    public static let navigationSurface = Color(red: 0.955, green: 0.955, blue: 0.960)
+    public static let sidebarSurface = Color(red: 0.978, green: 0.978, blue: 0.982)
     public static let surface = Color.white
     public static let comparisonSurface = Color.white
     public static let accent = Color(red: 1.0, green: 0.38, blue: 0.06)

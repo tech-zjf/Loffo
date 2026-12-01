@@ -49,6 +49,7 @@ let package = Package(
             dependencies: [
                 "LoffoDomain", "LoffoDocument", "LoffoDiff", "LoffoInfrastructure", "LoffoFeatures",
                 "LoffoEditorUI",
-            ]),
+            ],
+            resources: [.process("Fixtures")]),
     ]
 )

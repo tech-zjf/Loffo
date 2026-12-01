@@ -253,6 +253,24 @@ import os
     await budget.release(bytes: 1)
 }
 
+@Test func failedIncrementalParseReleasesReusedTreeOnlyOnce() {
+    let allocation = UnsafeMutableRawPointer.allocate(
+        byteCount: MemoryLayout<UInt8>.size, alignment: MemoryLayout<UInt8>.alignment)
+    let oldTree = OpaquePointer(allocation)
+    var storedTree: OpaquePointer? = oldTree
+    var releasedTrees: [OpaquePointer] = []
+
+    TreeOwnership.finishParse(
+        nil, replacing: oldTree, storedTree: &storedTree
+    ) { tree in
+        releasedTrees.append(tree)
+        UnsafeMutableRawPointer(tree).deallocate()
+    }
+
+    #expect(storedTree == nil)
+    #expect(releasedTrees == [oldTree])
+}
+
 @Test func typescriptHighlightsDirectCallsAndConstructors() async {
     let text = "const c = new EmailClient();\nconst html = renderTemplate(input);\nclient.send(html);\n"
     let snapshot = TextSnapshot(url: URL(fileURLWithPath: "/sample.ts"), version: 1, text: text)
@@ -762,8 +780,10 @@ final class TemporaryFolder: Sendable {
     for _ in 0..<300 where !started.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
     #expect(started.withLock { $0 })
     let pending = Task { try await store.read(file) }
-    for _ in 0..<300 where io.operationCount < 2 { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(io.operationCount >= 2)
+    for _ in 0..<300 where await io.queuedOperationCount == 0 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await io.queuedOperationCount == 1)
     await store.discardCachedSnapshots()
     gate.signal()
     try await blocker.value
@@ -826,6 +846,37 @@ final class TemporaryFolder: Sendable {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
         }
     }
+}
+
+@Test func verifiedFileReadLeaseReadsBoundedRangesAndRejectsPathReplacement() throws {
+    let folder = try TemporaryFolder()
+    let root = folder.url.appendingPathComponent("project", isDirectory: true)
+    let sourceDirectory = root.appendingPathComponent("media", isDirectory: true)
+    try FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)
+    let source = sourceDirectory.appendingPathComponent("clip.mp4")
+    let moved = sourceDirectory.appendingPathComponent("original.mp4")
+    try Data((0..<1_000_000).map { UInt8($0 % 251) }).write(to: source)
+    let rootIdentity = try StableFileReader.rootIdentity(at: root)
+    let lease = try VerifiedFileReadLease.open(
+        in: root, path: "media/clip.mp4", expectedRootIdentity: rootIdentity)
+
+    #expect(lease.size == 1_000_000)
+    #expect(try lease.read(offset: 0, length: 32) == Data((0..<32).map(UInt8.init)))
+    #expect(try lease.read(offset: 999_990, length: 32).count == 10)
+    #expect(try lease.read(offset: lease.size, length: 32).isEmpty)
+    #expect(throws: WorkspaceFailure.self) {
+        try lease.read(offset: 0, length: VerifiedFileReadLease.maximumReadSize + 1)
+    }
+
+    try FileManager.default.moveItem(at: source, to: moved)
+    try Data("replacement".utf8).write(to: source)
+    #expect(throws: WorkspaceFailure.self) { try lease.read(offset: 0, length: 32) }
+
+    let releasableLease = try VerifiedFileReadLease.open(
+        in: root, path: "media/clip.mp4", expectedRootIdentity: rootIdentity)
+    releasableLease.close()
+    releasableLease.close()
+    #expect(throws: WorkspaceFailure.self) { try releasableLease.read(offset: 0, length: 32) }
 }
 
 @Test func workspaceReadRejectsRootReplacementDuringRead() throws {
@@ -1006,6 +1057,85 @@ final class TemporaryFolder: Sendable {
     _ = try await blocker.value
     await #expect(throws: CancellationError.self) { try await waiting.value }
     #expect(!ran.withLock { $0 })
+}
+
+@Test func cancelledQueuedIOWaiterResumesBeforeBusyWorkCompletes() async throws {
+    let io = BoundedIO(concurrency: 1)
+    let (entered, signalEntered) = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let blocker = Task {
+        try await io.run {
+            signalEntered.yield()
+            release.wait()
+            return 1
+        }
+    }
+    var iterator = entered.makeAsyncIterator()
+    _ = await iterator.next()
+
+    let waiting = Task {
+        return try await io.run { 2 }
+    }
+    for _ in 0..<300 where await io.queuedOperationCount == 0 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await io.queuedOperationCount == 1)
+
+    waiting.cancel()
+    let (completion, signalCompletion) = AsyncStream<Bool>.makeStream()
+    let monitor = Task {
+        let result = await waiting.result
+        if case .failure(let error) = result {
+            signalCompletion.yield(error is CancellationError)
+        } else {
+            signalCompletion.yield(false)
+        }
+    }
+    let timeout = Task {
+        try? await Task.sleep(for: .milliseconds(100))
+        signalCompletion.yield(false)
+    }
+    var completionIterator = completion.makeAsyncIterator()
+    let resumedBeforeRelease = await completionIterator.next() ?? false
+    timeout.cancel()
+    release.signal()
+    #expect(try await blocker.value == 1)
+    await #expect(throws: CancellationError.self) { try await waiting.value }
+    _ = await monitor.value
+    signalCompletion.finish()
+    #expect(resumedBeforeRelease)
+}
+
+@Test func boundedIOCapsQueuedWorkAndReportsOverflow() async throws {
+    let io = BoundedIO(concurrency: 1)
+    let (entered, signalEntered) = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let blocker = Task {
+        try await io.run {
+            signalEntered.yield()
+            release.wait()
+        }
+    }
+    var iterator = entered.makeAsyncIterator()
+    _ = await iterator.next()
+
+    let waiting = (0..<32).map { _ in Task { try await io.run {} } }
+    for _ in 0..<300 where await io.queuedOperationCount < waiting.count {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await io.queuedOperationCount == waiting.count)
+    #expect(io.operationCount == 1)
+    await #expect(throws: WorkspaceFailure.self) { try await io.run {} }
+
+    for task in waiting { task.cancel() }
+    for task in waiting {
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+    release.signal()
+    try await blocker.value
+    #expect(await io.queuedOperationCount == 0)
 }
 
 @Test func canonicallyEquivalentEditsPreserveExactBytes() async throws {

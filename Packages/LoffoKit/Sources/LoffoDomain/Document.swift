@@ -14,6 +14,141 @@ public struct TextSnapshot: Sendable, Equatable {
     }
 }
 
+/// A bounded, immutable still-image preview. `thumbnailData` is a PNG thumbnail, never source bytes.
+public struct ImagePreview: Sendable, Equatable {
+    public let thumbnailData: Data
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+    public let frameCount: Int
+
+    public init(thumbnailData: Data, pixelWidth: Int, pixelHeight: Int, frameCount: Int = 1) {
+        self.thumbnailData = thumbnailData
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.frameCount = frameCount
+    }
+}
+
+public struct PDFPagePreview: Sendable, Equatable {
+    public let pageNumber: Int
+    public let thumbnailData: Data
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+
+    public init(pageNumber: Int, thumbnailData: Data, pixelWidth: Int, pixelHeight: Int) {
+        self.pageNumber = pageNumber
+        self.thumbnailData = thumbnailData
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+    }
+}
+
+public struct PDFPreview: Sendable, Equatable {
+    public let pages: [PDFPagePreview]
+    public let pageCount: Int
+
+    public init(pages: [PDFPagePreview], pageCount: Int) {
+        self.pages = pages
+        self.pageCount = pageCount
+    }
+}
+
+public enum ImagePreviewLimits {
+    public static let maximumFileBytes = 16 * 1_024 * 1_024
+    public static let maximumSourcePixels = 100_000_000
+    public static let maximumThumbnailDimension = 1_600
+    public static let maximumThumbnailBytes = 8 * 1_024 * 1_024
+}
+
+public enum PDFPreviewLimits {
+    public static let maximumFileBytes = 32 * 1_024 * 1_024
+    public static let maximumPages = 1_000
+    public static let maximumRenderedPages = 12
+    public static let maximumPageDimension = 1_400
+    public static let maximumTotalThumbnailBytes = 16 * 1_024 * 1_024
+    public static let maximumWorkingBytes =
+        maximumFileBytes + maximumTotalThumbnailBytes
+        + maximumPageDimension * maximumPageDimension * 4
+}
+
+public enum VideoPreviewLimits {
+    public static let maximumActiveSessions = 4
+    public static let maximumPendingRequestsPerSession = 8
+    public static let maximumFrameDimension = 4_096.0
+    public static let maximumFramePixels = 8_294_400.0
+
+    public static func supportsFrame(width: Double, height: Double) -> Bool {
+        width.isFinite && height.isFinite && width > 0 && height > 0
+            && width <= maximumFrameDimension && height <= maximumFrameDimension
+            && width * height <= maximumFramePixels
+    }
+}
+
+public enum PreviewMediaKind: Sendable, Equatable {
+    case image, pdf, video
+
+    public static func classify(path: String) -> PreviewMediaKind? {
+        switch URL(fileURLWithPath: path).pathExtension.lowercased() {
+        case "png", "jpg", "jpeg", "gif", "tif", "tiff", "bmp", "heic", "heif", "webp": .image
+        case "pdf": .pdf
+        case "mp4", "m4v", "mov": .video
+        default: nil
+        }
+    }
+}
+
+public enum PDFPreviewFailure: Error, Sendable, Equatable, LocalizedError {
+    case unsupportedFormat, invalidDocument, encryptedDocument, tooManyPages
+    case pageDimensionsExceeded, previewTooLarge, fileTooLarge
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat: DomainStrings.text("This document format is not supported for preview.")
+        case .invalidDocument: DomainStrings.text("This PDF is damaged or has no readable pages.")
+        case .encryptedDocument: DomainStrings.text("Password-protected PDFs cannot be previewed.")
+        case .tooManyPages: DomainStrings.text("This PDF exceeds the 1,000-page preview limit.")
+        case .pageDimensionsExceeded: DomainStrings.text("A PDF page exceeds the preview dimensions limit.")
+        case .previewTooLarge: DomainStrings.text("The generated PDF preview exceeds its memory budget.")
+        case .fileTooLarge: DomainStrings.text("The PDF exceeds the 32 MB preview limit.")
+        }
+    }
+}
+
+public enum VideoPreviewFailure: Error, Sendable, Equatable, LocalizedError {
+    case unsupportedFormat, noVideoTrack, dimensionsExceeded, tooManySessions
+    case tooManyPendingRequests, sessionClosed
+    case invalidRange, sourceChanged
+    case providerUnavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat: DomainStrings.text("This video format is not supported for preview.")
+        case .noVideoTrack: DomainStrings.text("This file does not contain a video track.")
+        case .dimensionsExceeded: DomainStrings.text("The video resolution exceeds the preview limit.")
+        case .tooManySessions: DomainStrings.text("Too many video previews are already open.")
+        case .tooManyPendingRequests: DomainStrings.text("Too many video data requests are pending.")
+        case .sessionClosed: DomainStrings.text("The video preview session has ended.")
+        case .invalidRange: DomainStrings.text("The video requested an invalid range of file data.")
+        case .sourceChanged: DomainStrings.text("The video file changed during preview.")
+        case .providerUnavailable: DomainStrings.text("Video preview is unavailable.")
+        }
+    }
+}
+
+public enum ImagePreviewFailure: Error, Sendable, Equatable, LocalizedError {
+    case unsupportedFormat, invalidImage, dimensionsExceeded, thumbnailTooLarge, fileTooLarge
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat: DomainStrings.text("This image format is not supported for preview.")
+        case .invalidImage: DomainStrings.text("This image is damaged or has no decodable first frame.")
+        case .dimensionsExceeded: DomainStrings.text("The image dimensions exceed the preview limit.")
+        case .thumbnailTooLarge: DomainStrings.text("The generated image preview exceeds its memory budget.")
+        case .fileTooLarge: DomainStrings.text("The image file exceeds the 16 MB preview limit.")
+        }
+    }
+}
+
 public struct ProjectFile: Identifiable, Sendable, Hashable {
     public var id: String { path }
     public let path: String
@@ -62,17 +197,26 @@ public enum FileChangeKind: Sendable, Hashable {
     }
 }
 
+public enum FileListingIssue: Sendable, Equatable {
+    case gitListingFailed
+}
+
 public struct FileListing: Sendable {
     public let files: [ProjectFile]
     public let isLimited: Bool
     public let usesGitIgnore: Bool
     /// Full captured commit ID for a changes listing, when the provider supports Git revisions.
     public let revision: String?
-    public init(files: [ProjectFile], isLimited: Bool, usesGitIgnore: Bool, revision: String? = nil) {
+    public let issue: FileListingIssue?
+    public init(
+        files: [ProjectFile], isLimited: Bool, usesGitIgnore: Bool, revision: String? = nil,
+        issue: FileListingIssue? = nil
+    ) {
         self.files = files
         self.isLimited = isLimited
         self.usesGitIgnore = usesGitIgnore
         self.revision = revision
+        self.issue = issue
     }
 }
 
@@ -178,10 +322,28 @@ public protocol WorkspaceReading: Sendable {
         in root: URL, path: String, allowMissing: Bool,
         expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> TextSnapshot
+    func imagePreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> ImagePreview
+    func pdfPreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> PDFPreview
     func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput
 }
 
 extension WorkspaceReading {
+    public func imagePreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> ImagePreview {
+        throw ImagePreviewFailure.unsupportedFormat
+    }
+
+    public func pdfPreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> PDFPreview {
+        throw PDFPreviewFailure.unsupportedFormat
+    }
+
     public func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage {
