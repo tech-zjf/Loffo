@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Semantic editor colors. VS Code TextMate theme scopes are mapped into these stable categories.
 public struct EditorSyntaxTheme: Sendable, Equatable {
+    public static let maximumImportBytes = 2 * 1_024 * 1_024
     private var colors: [SyntaxKind: String]
     private var foregroundHex: String
 
@@ -32,13 +33,16 @@ public struct EditorSyntaxTheme: Sendable, Equatable {
 
     /// Imports syntax colors from VS Code/TextMate or Zed theme JSON without changing Loffo's UI.
     public init(importing data: Data) throws {
-        guard data.count <= 2 * 1_024 * 1_024,
+        guard data.count <= Self.maximumImportBytes,
             let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { throw ThemeImportError.invalidTheme }
 
         if let tokenColors = root["tokenColors"] as? [[String: Any]] {
+            let colors = root["colors"] as? [String: Any]
+            let settings = root["settings"] as? [String: Any]
             self = try Self.importingVSCode(
-                tokenColors: tokenColors, settings: root["settings"] as? [String: Any])
+                tokenColors: tokenColors,
+                foreground: colors?["editor.foreground"] as? String ?? settings?["foreground"] as? String)
             return
         }
 
@@ -69,11 +73,11 @@ public struct EditorSyntaxTheme: Sendable, Equatable {
     }
 
     private static func importingVSCode(
-        tokenColors: [[String: Any]], settings: [String: Any]?
+        tokenColors: [[String: Any]], foreground: String?
     ) throws -> EditorSyntaxTheme {
         var result = Self.standard.colors
         let defaultForeground: String
-        if let value = settings?["foreground"] as? String, Self.isHexColor(value) {
+        if let value = foreground, Self.isHexColor(value) {
             defaultForeground = value
         } else {
             defaultForeground = Self.standard.hexForeground

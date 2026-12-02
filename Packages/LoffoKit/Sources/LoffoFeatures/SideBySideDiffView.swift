@@ -19,7 +19,7 @@ struct SideBySideDiffView: View {
 
     private func column(_ value: SideBySideColumn) -> CodePresentation {
         CodePresentation(
-            text: value.text, syntax: value.syntax, diff: comparison, rows: value.rows,
+            column: value, diff: comparison,
             hunkStarts: projection?.hunkStarts ?? [],
             estimatedCacheBytes: presentation.estimatedCacheBytes / 2
                 + (projection?.estimatedAdditionalCacheBytes ?? 0) / 2,
@@ -43,17 +43,23 @@ struct SideBySideDiffView: View {
                     HStack(spacing: 0) {
                         CodeEditor(
                             presentation: column(projection.before),
-                            navigation: splitNavigation, accessibilityName: "Before \(accessibilityName)",
+                            navigation: splitNavigation,
+                            accessibilityName: L10n.format("Before %@", accessibilityName),
                             syntaxTheme: syntaxTheme, diffSide: .before, viewportLink: viewport,
                             processingAdmission: processingAdmission,
-                            editorContentIndexCache: editorContentIndexCache)
+                            editorContentIndexCache: editorContentIndexCache
+                        )
+                        .environment(\.loffoScrollTrackInsets, EdgeInsets())
                         Rectangle().fill(LoffoPalette.border).frame(width: 1)
                         CodeEditor(
                             presentation: column(projection.after),
-                            navigation: splitNavigation, accessibilityName: "After \(accessibilityName)",
+                            navigation: splitNavigation,
+                            accessibilityName: L10n.format("After %@", accessibilityName),
                             syntaxTheme: syntaxTheme, diffSide: .after, viewportLink: viewport,
                             processingAdmission: processingAdmission,
-                            editorContentIndexCache: editorContentIndexCache)
+                            editorContentIndexCache: editorContentIndexCache
+                        )
+                        .transformEnvironment(\.loffoScrollTrackInsets) { $0.top = 0 }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
@@ -69,7 +75,7 @@ struct SideBySideDiffView: View {
 
     private func heading(_ title: String) -> some View {
         Text(L10n.text(title))
-            .font(.system(size: 10, weight: .medium))
+            .font(LoffoTypography.section)
             .foregroundStyle(LoffoPalette.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.leading, 12)

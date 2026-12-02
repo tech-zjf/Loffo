@@ -6,7 +6,7 @@ public struct PresentedLine: Sendable, Equatable {
     public let isPlaceholder: Bool
     public var text: String {
         guard let line else { return "\n" }
-        return line.text.hasSuffix("\n") ? line.text : line.text + "\n"
+        return DiffDisplayLine(line.text).text
     }
     public init(line: DiffLine?, heading: String? = nil, isPlaceholder: Bool = false) {
         self.line = line
@@ -21,6 +21,7 @@ public struct UnifiedProjection: Sendable {
     public let text: String
     public let syntax: [SyntaxSpan]
     public let hunkStarts: [Int]
+    package let lineStarts: [Int]
     /// Estimated immutable cache cost, calculated while the projection already visits its rows.
     public let estimatedCacheBytes: Int
 
@@ -42,36 +43,27 @@ public struct UnifiedProjection: Sendable {
     ) throws(E) {
         try check()
         let lines = result.lines
-        var hasChanges = false
-        var included = Set<Int>()
-        var rawHunkStarts: [Int] = []
-        var lastHunkEnd = -1
+        let context = min(max(context, 0), lines.count)
+        var hunks: [Range<Int>] = []
         var diffLineBytes = 0
         for index in lines.indices {
             if index.isMultiple(of: 1_024) { try check() }
             diffLineBytes += lines[index].text.utf8.count * 4 + 96
             guard lines[index].kind != .context else { continue }
-            hasChanges = true
             let lower = max(0, index - context)
-            let upper = min(lines.count - 1, index + context)
-            if lower > lastHunkEnd + 1 { rawHunkStarts.append(lower) }
-            lastHunkEnd = max(lastHunkEnd, upper)
-        }
-        let rawHunkStartSet = Set(rawHunkStarts)
-        if expanded || !hasChanges {
-            included.formUnion(lines.indices)
-        } else {
-            for index in lines.indices {
-                if index.isMultiple(of: 1_024) { try check() }
-                guard lines[index].kind != .context else { continue }
-                included.formUnion(max(0, index - context)...min(lines.count - 1, index + context))
+            let upper = index + min(context, lines.count - 1 - index) + 1
+            if let last = hunks.last, lower <= last.upperBound {
+                hunks[hunks.count - 1] = last.lowerBound..<upper
+            } else {
+                hunks.append(lower..<upper)
             }
         }
         var rows: [PresentedLine] = []
         var spans: [SyntaxSpan] = []
         var rawOffset = 0
         var displayOffset = 0
-        var previous = -2
+        var lineStarts = [0]
+        var hunkIndex = 0
         var hunkStarts: [Int] = []
         let ordered = syntax.sorted { $0.range.location < $1.range.location }
         try check()
@@ -81,23 +73,26 @@ public struct UnifiedProjection: Sendable {
         for index in lines.indices {
             if index.isMultiple(of: 1_024) { try check() }
             let line = lines[index]
-            let display = line.text.hasSuffix("\n") ? line.text : line.text + "\n"
-            let length = display.utf16.count
+            let display = DiffDisplayLine(line.text)
+            let length = display.displayLength
             defer { rawOffset += length }
-            guard included.contains(index) else { continue }
-            if index != previous + 1 && !expanded && hasChanges {
+            if hunkIndex < hunks.count, index == hunks[hunkIndex].upperBound { hunkIndex += 1 }
+            let hunk = hunkIndex < hunks.count ? hunks[hunkIndex] : nil
+            guard expanded || hunks.isEmpty || hunk?.contains(index) == true else { continue }
+            if index == hunk?.lowerBound {
                 hunkStarts.append(rows.count)
-                rows.append(
-                    PresentedLine(line: nil, heading: "@@ −\(line.oldNumber ?? 0) +\(line.newNumber ?? 0) @@")
-                )
-                text += "\n"
-                textBytes += 1
-                displayOffset += 1
+                if !expanded {
+                    let heading = "@@ −\(line.oldNumber ?? 0) +\(line.newNumber ?? 0) @@"
+                    rows.append(PresentedLine(line: nil, heading: heading))
+                    text += "\n"
+                    textBytes += 1
+                    displayOffset += 1
+                    lineStarts.append(displayOffset)
+                }
             }
-            if expanded && rawHunkStartSet.contains(index) { hunkStarts.append(rows.count) }
             rows.append(PresentedLine(line: line))
-            text += display
-            textBytes += display.utf8.count
+            text += display.text
+            textBytes += display.byteCount
             while cursor < ordered.count && NSMaxRange(ordered[cursor].range) <= rawOffset {
                 if cursor.isMultiple(of: 1_024) { try check() }
                 cursor += 1
@@ -117,26 +112,56 @@ public struct UnifiedProjection: Sendable {
                 spanIndex += 1
             }
             displayOffset += length
-            previous = index
+            lineStarts.append(displayOffset)
         }
         self.rows = rows
         self.text = text
         self.syntax = spans
         self.hunkStarts = hunkStarts
-        estimatedCacheBytes = diffLineBytes + textBytes * 4 + rows.count * 128 + spans.count * 48
+        self.lineStarts = lineStarts
+        estimatedCacheBytes =
+            diffLineBytes + textBytes * 4 + rows.count * 128 + spans.count * 48
+            + lineStarts.count * MemoryLayout<Int>.stride
     }
 
     public static func copy(range: NSRange, rows: [PresentedLine]) -> String {
+        copy(range: range, rows: rows, lineStarts: rowOffsets(rows, check: {}))
+    }
+
+    package static func rowOffsets<E: Error>(_ rows: [PresentedLine], check: () throws(E) -> Void) throws(E)
+        -> [Int]
+    {
+        var starts = [0]
+        starts.reserveCapacity(rows.count + 1)
         var offset = 0
+        for (index, row) in rows.enumerated() {
+            if index.isMultiple(of: 1_024) { try check() }
+            offset += row.line.map { DiffDisplayLine($0.text).displayLength } ?? 1
+            starts.append(offset)
+        }
+        return starts
+    }
+
+    package static func copy(range: NSRange, rows: [PresentedLine], lineStarts: [Int]) -> String {
+        guard lineStarts.count == rows.count + 1, let last = lineStarts.last,
+            range.location >= 0, range.location < last, range.length > 0
+        else { return "" }
+        let end = range.location + min(range.length, last - range.location)
+        var first = 0
+        var limit = rows.count
+        while first < limit {
+            let middle = first + (limit - first) / 2
+            if lineStarts[middle + 1] <= range.location { first = middle + 1 } else { limit = middle }
+        }
         var output = ""
-        for row in rows {
-            let text = row.text as NSString
-            let intersection = NSIntersectionRange(range, NSRange(location: offset, length: text.length))
-            if row.line != nil, intersection.length > 0 {
-                output += text.substring(
-                    with: NSRange(location: intersection.location - offset, length: intersection.length))
-            }
-            offset += text.length
+        for index in first..<rows.count {
+            let start = lineStarts[index]
+            if start >= end { break }
+            guard let line = rows[index].line else { continue }
+            let lower = max(range.location, start)
+            let upper = min(end, lineStarts[index + 1])
+            output += DiffDisplayLine(line.text).copyDisplayRange(
+                NSRange(location: lower - start, length: upper - lower))
         }
         return output
     }

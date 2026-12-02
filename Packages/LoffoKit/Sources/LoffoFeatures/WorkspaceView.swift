@@ -8,7 +8,10 @@ import UniformTypeIdentifiers
 public struct WorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var model: WorkspaceModel
+    private let markdown: (any MarkdownPreviewing)?
     @AppStorage("Loffo.diffDisplayMode.sideBySide") private var usesSideBySideDiff = false
+    @State private var showsMarkdownPreview = false
+    @State private var isWindowVisible = true
     @State private var showsHistory = false
     @State private var showsOutline = false
     private enum OutlineState {
@@ -26,18 +29,15 @@ public struct WorkspaceView: View {
     @State private var isSidebarCollapsed = false
     @State private var sidebarWidth = LoffoMetrics.sidebar
     @State private var sidebarDragOrigin: CGFloat?
-    @State private var syntaxTheme = EditorSyntaxTheme.standard
+    @ObservedObject private var editorThemes: EditorThemeSettings
     @State private var themeImportFailed = false
     @State private var isFileNameHovered = false
     @StateObject private var copyPathFeedback = CopyPathFeedback()
     @FocusState private var copyPathFocused: Bool
-    public init(model: WorkspaceModel) {
+    public init(model: WorkspaceModel, markdown: (any MarkdownPreviewing)? = nil) {
         self.model = model
-        if let json = UserDefaults.standard.string(forKey: "Loffo.editorThemeJSON"),
-            let theme = try? EditorSyntaxTheme(importing: Data(json.utf8))
-        {
-            _syntaxTheme = State(initialValue: theme)
-        }
+        self.editorThemes = model.editorThemes
+        self.markdown = markdown
     }
 
     private var editorCornerRadius: CGFloat {
@@ -45,6 +45,13 @@ public struct WorkspaceView: View {
     }
 
     var projectDisplayName: String { model.displayedRoot?.lastPathComponent ?? L10n.text("Loffo") }
+
+    private var canPreviewMarkdown: Bool {
+        guard markdown != nil, !model.showsDiff, let path = model.selected else { return false }
+        return MarkdownPreview.supports(path: path)
+    }
+
+    private var isMarkdownPreviewSelected: Bool { canPreviewMarkdown && showsMarkdownPreview }
 
     public var body: some View {
         HStack(spacing: 0) {
@@ -70,14 +77,19 @@ public struct WorkspaceView: View {
                     onDismiss: dismissFilter)
             }
         }
-        .font(.system(size: 12))
+        .font(LoffoTypography.listRow)
         .foregroundStyle(LoffoPalette.text)
         .background(LoffoPalette.canvas)
         .tint(LoffoPalette.accent)
         .preferredColorScheme(.light)
         .frame(minWidth: 960, minHeight: 540)
         .ignoresSafeArea()
-        .background(WindowVisibility { model.setVisible($0) })
+        .background(
+            WindowVisibility {
+                isWindowVisible = $0
+                model.setVisible($0)
+            }
+        )
         .onChange(of: model.root) {
             expanded = FileTreeNode.ancestors(of: model.selected)
             rebuildVisibleFileRows()
@@ -209,7 +221,7 @@ public struct WorkspaceView: View {
 
     private var repositoryHeader: some View {
         HStack(spacing: 8) {
-            Text(projectDisplayName).fontWeight(.semibold).foregroundStyle(LoffoPalette.text)
+            Text(projectDisplayName).font(LoffoTypography.workspaceTitle).foregroundStyle(LoffoPalette.text)
                 .lineLimit(1).truncationMode(.middle).accessibilityLabel(projectDisplayName)
             Spacer(minLength: 0)
             if model.showsDiff {
@@ -286,17 +298,18 @@ public struct WorkspaceView: View {
                 if let fileExtension = model.selected.map({
                     URL(fileURLWithPath: $0).pathExtension.uppercased()
                 }), !fileExtension.isEmpty {
-                    Text(fileExtension).lineLimit(1).help(L10n.format("File type: %@", fileExtension))
+                    Text(fileExtension).font(LoffoTypography.section).lineLimit(1)
+                        .help(L10n.format("File type: %@", fileExtension))
                 }
                 if model.selected != nil {
-                    Text(L10n.text("UTF-8"))
+                    Text(L10n.text("UTF-8")).monospacedDigit()
                     if !model.showsDiff {
                         Image(systemName: "lock").help(L10n.text("Read only"))
                     }
                 }
             }
         }
-        .font(.system(size: 10))
+        .font(LoffoTypography.metadata)
         .foregroundStyle(LoffoPalette.secondary)
         .padding(.horizontal, 12)
         .frame(height: LoffoMetrics.statusBar)
@@ -351,18 +364,27 @@ public struct WorkspaceView: View {
                 if model.historyTab != .closed { GitGraphTabs(model: model) }
                 ZStack {
                     documentSurface
+                        .loffoScrollCornerClearance(
+                            editorCornerRadius,
+                            edges: model.historyTab == .closed
+                                ? [.top, .bottom, .trailing] : [.bottom, .trailing]
+                        )
                         .opacity(model.isGitLogPresented ? 0 : 1)
                         .accessibilityHidden(model.isGitLogPresented)
                         .allowsHitTesting(!model.isGitLogPresented)
-                    if model.isGitLogPresented { GitLogPanel(model: model) }
+                    if model.isGitLogPresented {
+                        GitLogPanel(model: model)
+                            .loffoScrollCornerClearance(
+                                editorCornerRadius, edges: [.leading, .bottom, .trailing])
+                    }
                 }
             }.frame(minWidth: 400)
                 .background(model.showsDiff ? LoffoPalette.comparisonSurface : LoffoPalette.surface)
                 .clipShape(
-                    RoundedRectangle(cornerRadius: editorCornerRadius)
+                    RoundedRectangle(cornerRadius: editorCornerRadius, style: .circular)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: editorCornerRadius).stroke(
+                    RoundedRectangle(cornerRadius: editorCornerRadius, style: .circular).stroke(
                         LoffoPalette.border.opacity(0.3), lineWidth: 0.5)
                 )
                 .padding(.trailing, model.showsDiff ? 4 : 0)
@@ -387,14 +409,7 @@ public struct WorkspaceView: View {
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12).background(LoffoPalette.selection)
             }
-            if model.syntaxLimited {
-                Label(
-                    L10n.text("Syntax highlighting is incomplete for this file."),
-                    systemImage: "exclamationmark.circle"
-                ).font(.system(size: 11)).foregroundStyle(LoffoPalette.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12).background(LoffoPalette.selection)
-            }
+            if model.syntaxLimited && !canPreviewMarkdown { syntaxWarning }
             if case .image(let imagePreview) = model.filePreview {
                 VStack(spacing: 12) {
                     ThumbnailSurface(
@@ -435,7 +450,7 @@ public struct WorkspaceView: View {
                             presentation: presentation, navigation: model.navigation,
                             hunkCursor: model.hunkCursor,
                             accessibilityName: model.selected ?? L10n.text("Code"),
-                            syntaxTheme: syntaxTheme, processingAdmission: model.processingAdmission,
+                            syntaxTheme: editorThemes.theme, processingAdmission: model.processingAdmission,
                             editorContentIndexCache: model.editorContentIndexCache)
                     } else if model.isPreparingSideBySide {
                         ProgressView(L10n.text("Preparing side-by-side diff…"))
@@ -450,12 +465,10 @@ public struct WorkspaceView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                } else if canPreviewMarkdown, let markdown {
+                    markdownDocument(presentation, parser: markdown)
                 } else {
-                    CodeEditor(
-                        presentation: presentation, navigation: model.navigation,
-                        accessibilityName: model.selected ?? L10n.text("Code"),
-                        syntaxTheme: syntaxTheme, processingAdmission: model.processingAdmission,
-                        editorContentIndexCache: model.editorContentIndexCache)
+                    sourceEditor(presentation)
                 }
             } else if model.showsDiff, let changesError = model.changesError {
                 ContentUnavailableView(
@@ -477,6 +490,63 @@ public struct WorkspaceView: View {
                                 : "The file could not be loaded."))
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var syntaxWarning: some View {
+        Label(
+            L10n.text("Syntax highlighting is incomplete for this file."),
+            systemImage: "exclamationmark.circle"
+        )
+        .font(.system(size: 11)).foregroundStyle(LoffoPalette.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).background(LoffoPalette.selection)
+    }
+
+    private func sourceEditor(_ presentation: CodePresentation) -> some View {
+        CodeEditor(
+            presentation: presentation, navigation: model.navigation,
+            accessibilityName: model.selected ?? L10n.text("Code"),
+            syntaxTheme: editorThemes.theme, processingAdmission: model.processingAdmission,
+            editorContentIndexCache: model.editorContentIndexCache)
+    }
+
+    private func markdownDocument(_ presentation: CodePresentation, parser: any MarkdownPreviewing)
+        -> some View
+    {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let sideBySide = isMarkdownPreviewSelected && width >= 700
+            let sourceWidth = sideBySide ? (width - 1) / 2 : width
+            HStack(spacing: 0) {
+                if !isMarkdownPreviewSelected || sideBySide {
+                    VStack(spacing: 0) {
+                        if model.syntaxLimited { syntaxWarning }
+                        sourceEditor(presentation)
+                    }
+                    .frame(width: sourceWidth)
+                    .transformEnvironment(\.loffoScrollTrackInsets) {
+                        if sideBySide {
+                            $0.top = 0
+                            $0.bottom = 0
+                            $0.trailing = 0
+                        }
+                    }
+                }
+                if isMarkdownPreviewSelected {
+                    if sideBySide {
+                        Rectangle().fill(LoffoPalette.border).frame(width: 1).accessibilityHidden(true)
+                    }
+                    MarkdownPreviewPanel(
+                        presentation: presentation, parser: parser, isWindowVisible: isWindowVisible
+                    )
+                    .id(model.selected)
+                    .frame(width: sideBySide ? width - sourceWidth - 1 : width)
+                }
+            }
+            .onChange(of: model.navigation?.id) { _, destination in
+                if destination != nil && !sideBySide { showsMarkdownPreview = false }
             }
         }
     }
@@ -551,7 +621,7 @@ public struct WorkspaceView: View {
         VStack(alignment: .leading, spacing: 0) {
             if model.showsDiff {
                 HStack {
-                    Text(L10n.text("Changes")).font(.system(size: 10, weight: .semibold))
+                    Text(L10n.text("Changes")).font(LoffoTypography.section)
                         .foregroundStyle(LoffoPalette.secondary)
                     Spacer()
                     gitLogButton
@@ -575,11 +645,11 @@ public struct WorkspaceView: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         Image(systemName: "doc").font(.system(size: 11))
-                                        Text(file.path).font(.system(size: 11)).lineLimit(1).truncationMode(
-                                            .middle)
+                                        Text(file.path).font(LoffoTypography.listRow).lineLimit(1)
+                                            .truncationMode(.middle)
                                         Spacer(minLength: 4)
                                         changeMarker(file.changeKind)
-                                    }.font(.system(size: 9)).padding(.horizontal, 8).frame(
+                                    }.padding(.horizontal, 8).frame(
                                         height: LoffoMetrics.changesRow
                                     )
                                     .background(
@@ -674,9 +744,9 @@ public struct WorkspaceView: View {
                     Image(systemName: isDirectory ? "folder" : "doc")
                         .font(.system(size: 11, weight: .light)).frame(width: 14).foregroundStyle(
                             LoffoPalette.secondary)
-                    Text(node.name).padding(.leading, isDirectory ? 4 : 0).font(
-                        .system(size: 13)
-                    ).lineLimit(1).truncationMode(.middle)
+                    Text(node.name).padding(.leading, isDirectory ? 4 : 0)
+                        .font(LoffoTypography.body).fontWeight(isDirectory ? .medium : .regular)
+                        .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }.padding(.leading, indentation + 3).padding(.trailing, 8)
                     .frame(height: LoffoMetrics.row)
@@ -751,11 +821,13 @@ public struct WorkspaceView: View {
 
     private var readerToolbarContent: some View {
         HStack(spacing: 8) {
+            if canPreviewMarkdown { markdownPreviewToggle.padding(.trailing, 4) }
+
             Button {
                 showsHistory.toggle()
             } label: {
                 Label(L10n.text("History"), systemImage: "clock.arrow.circlepath")
-                    .font(.system(size: 12))
+                    .font(LoffoTypography.control)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.text("History"))
@@ -771,7 +843,7 @@ public struct WorkspaceView: View {
                 showsOutline.toggle()
             } label: {
                 Label(L10n.text("Outline"), systemImage: "list.bullet.indent")
-                    .font(.system(size: 12))
+                    .font(LoffoTypography.control)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.text("Outline"))
@@ -782,6 +854,32 @@ public struct WorkspaceView: View {
 
             fileActionsMenu
         }
+    }
+
+    private var markdownPreviewToggle: some View {
+        let selected = isMarkdownPreviewSelected
+        let action = L10n.text(selected ? "Close Markdown preview" : "Show Markdown preview")
+        return Button {
+            showsOutline = false
+            showsMarkdownPreview.toggle()
+        } label: {
+            MarkdownPreviewIcon()
+                .stroke(style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+                .frame(width: 17, height: 14)
+                .foregroundStyle(selected ? LoffoPalette.accent : LoffoPalette.text)
+                .frame(width: 28, height: 28)
+                .background(
+                    selected ? LoffoPalette.selection.opacity(0.7) : .clear, in: .rect(cornerRadius: 6)
+                )
+                .contentShape(.rect(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.presentation == nil)
+        .keyboardShortcut("v", modifiers: [.command, .shift])
+        .accessibilityLabel(L10n.text("Markdown preview"))
+        .accessibilityAddTraits(selected ? [.isToggle, .isSelected] : [.isToggle])
+        .accessibilityIdentifier("markdown-preview-toggle")
+        .help(action)
     }
 
     private func documentToolbarContent(compact: Bool) -> some View {
@@ -796,6 +894,7 @@ public struct WorkspaceView: View {
                     .accessibilityLabel(L10n.text("Next change")).help(L10n.text("Next change"))
                     .keyboardShortcut(.downArrow, modifiers: [.option])
                     Text("\(model.hunkCount == 0 ? 0 : model.hunkCursor + 1) / \(model.hunkCount)")
+                        .monospacedDigit()
                     Button {
                         model.navigateHunk(-1)
                     } label: {
@@ -804,7 +903,7 @@ public struct WorkspaceView: View {
                     .accessibilityLabel(L10n.text("Previous change")).help(L10n.text("Previous change"))
                     .keyboardShortcut(.upArrow, modifiers: [.option])
                 }.fixedSize(horizontal: true, vertical: false).disabled(model.hunkCount == 0).font(
-                    .system(size: 11)
+                    LoffoTypography.metadata
                 ).buttonStyle(.plain).padding(
                     .horizontal, 10
                 ).padding(.vertical, 6)
@@ -861,8 +960,7 @@ public struct WorkspaceView: View {
             Button(L10n.text("Reload File and Baseline")) { model.reload() }
             Button(L10n.text("Import Editor Theme…"), action: chooseSyntaxTheme)
             Button(L10n.text("Use Default Syntax Theme")) {
-                syntaxTheme = .standard
-                UserDefaults.standard.removeObject(forKey: "Loffo.editorThemeJSON")
+                editorThemes.reset()
             }
             Button(L10n.text("Filter Files")) { focusFilter() }
             if model.showsDiff {
@@ -931,12 +1029,14 @@ public struct WorkspaceView: View {
 
     private var welcome: some View {
         VStack(spacing: 18) {
-            Text(L10n.text("A clear view of your code.")).font(.system(size: 27, weight: .medium))
-            Text(L10n.text("Open a local project to read files and follow changes.")).foregroundStyle(
-                LoffoPalette.secondary)
-            Button(L10n.text("Open Folder…"), action: chooseFolder).buttonStyle(.borderedProminent)
-            Text(L10n.text("Local. Read only. No account required.")).font(.caption).foregroundStyle(
-                LoffoPalette.secondary)
+            Text(L10n.text("A clear view of your code.")).font(LoffoTypography.welcomeTitle)
+            Text(L10n.text("Open a local project to read files and follow changes."))
+                .font(LoffoTypography.body).foregroundStyle(LoffoPalette.secondary)
+            Button(L10n.text("Open Folder…"), action: chooseFolder)
+                .font(LoffoTypography.control).buttonStyle(.borderedProminent)
+            Text(L10n.text("Local. Read only. No account required.")).font(LoffoTypography.metadata)
+                .foregroundStyle(
+                    LoffoPalette.secondary)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -995,19 +1095,14 @@ public struct WorkspaceView: View {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard let size = attributes[.size] as? NSNumber, size.uint64Value <= 2 * 1_024 * 1_024 else {
-                themeImportFailed = true
+        Task {
+            do {
+                try await editorThemes.importFile(url)
+            } catch is CancellationError {
                 return
+            } catch {
+                themeImportFailed = true
             }
-            let data = try Data(contentsOf: url)
-            let theme = try EditorSyntaxTheme(importing: data)
-            syntaxTheme = theme
-            UserDefaults.standard.set(
-                String(decoding: data, as: UTF8.self), forKey: "Loffo.editorThemeJSON")
-        } catch {
-            themeImportFailed = true
         }
     }
 }

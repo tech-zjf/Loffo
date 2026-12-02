@@ -42,6 +42,7 @@ public struct LoffoPopoverSurface<Content: View>: View {
 
     public var body: some View {
         content
+            .loffoScrollCornerClearance(LoffoMetrics.cardRadius)
             .frame(maxWidth: maximumSize.width, maxHeight: maximumSize.height, alignment: .topLeading)
             .background(LoffoPalette.surface, in: RoundedRectangle(cornerRadius: LoffoMetrics.cardRadius))
             .overlay {

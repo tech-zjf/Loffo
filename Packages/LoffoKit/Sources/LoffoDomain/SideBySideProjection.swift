@@ -15,11 +15,31 @@ public struct SideBySideColumn: Sendable {
     public let rows: [PresentedLine]
     public let text: String
     public let syntax: [SyntaxSpan]
+    package let lineStarts: [Int]
 
-    fileprivate init(rows: [PresentedLine], syntax: [SyntaxSpan]) {
+    fileprivate init<E: Error>(rows: [PresentedLine], source: [SyntaxSpan], check: () throws(E) -> Void)
+        throws(E)
+    {
+        var text = ""
+        var starts = [0]
+        starts.reserveCapacity(rows.count + 1)
+        var offset = 0
+        for (index, row) in rows.enumerated() {
+            if index.isMultiple(of: 1_024) { try check() }
+            if let line = row.line {
+                let display = DiffDisplayLine(line.text)
+                text += display.text
+                offset += display.displayLength
+            } else {
+                text += "\n"
+                offset += 1
+            }
+            starts.append(offset)
+        }
         self.rows = rows
-        text = rows.map(\.text).joined()
-        self.syntax = syntax
+        self.text = text
+        lineStarts = starts
+        syntax = try SideBySideProjection.project(source, through: rows, starts: starts, check: check)
     }
 }
 
@@ -62,8 +82,6 @@ public struct SideBySideProjection: Sendable {
         var beforeRows: [PresentedLine] = []
         var afterRows: [PresentedLine] = []
         var hunkStarts: [Int] = []
-        var beforeTextBytes = 0
-        var afterTextBytes = 0
         var lastHunkEnd = -1
         var index = 0
         while index < lines.count {
@@ -73,9 +91,6 @@ public struct SideBySideProjection: Sendable {
                 rows.append(AlignedDiffRow(before: line, after: line))
                 beforeRows.append(PresentedLine(line: line))
                 afterRows.append(PresentedLine(line: line))
-                let byteCount = line.text.utf8.count + (line.text.hasSuffix("\n") ? 0 : 1)
-                beforeTextBytes += byteCount
-                afterTextBytes += byteCount
                 index += 1
                 continue
             }
@@ -109,56 +124,45 @@ public struct SideBySideProjection: Sendable {
                     added.indices.contains(offset)
                         ? PresentedLine(line: added[offset])
                         : PresentedLine(line: nil, isPlaceholder: true))
-                beforeTextBytes +=
-                    removed.indices.contains(offset)
-                    ? removed[offset].text.utf8.count + (removed[offset].text.hasSuffix("\n") ? 0 : 1)
-                    : 1
-                afterTextBytes +=
-                    added.indices.contains(offset)
-                    ? added[offset].text.utf8.count + (added[offset].text.hasSuffix("\n") ? 0 : 1)
-                    : 1
             }
         }
         try check()
-        let beforeColumn = SideBySideColumn(
-            rows: beforeRows, syntax: try Self.project(beforeSyntax, through: beforeRows, check: check))
-        let afterColumn = SideBySideColumn(
-            rows: afterRows, syntax: try Self.project(afterSyntax, through: afterRows, check: check))
+        let beforeColumn = try SideBySideColumn(rows: beforeRows, source: beforeSyntax, check: check)
+        let afterColumn = try SideBySideColumn(rows: afterRows, source: afterSyntax, check: check)
         self.rows = rows
         self.before = beforeColumn
         self.after = afterColumn
         self.hunkStarts = hunkStarts
         estimatedAdditionalCacheBytes =
             rows.count * 96 + (beforeRows.count + afterRows.count) * 48
-            + (beforeTextBytes + afterTextBytes) * 4
+            + (beforeColumn.text.utf8.count + afterColumn.text.utf8.count) * 4
+            + (beforeColumn.lineStarts.count + afterColumn.lineStarts.count) * MemoryLayout<Int>.stride
             + (beforeColumn.syntax.count + afterColumn.syntax.count) * 48 + hunkStarts.count * 8
     }
 
-    private static func project<E: Error>(
-        _ source: [SyntaxSpan], through rows: [PresentedLine], check: () throws(E) -> Void
+    fileprivate static func project<E: Error>(
+        _ source: [SyntaxSpan], through rows: [PresentedLine], starts: [Int], check: () throws(E) -> Void
     ) throws(E) -> [SyntaxSpan] {
         let spans = source.sorted { $0.range.location < $1.range.location }
         var cursor = 0
         var continuing = [SyntaxSpan]()
         var sourceOffset = 0
-        var displayOffset = 0
         var output: [SyntaxSpan] = []
         for (rowIndex, row) in rows.enumerated() {
             if rowIndex.isMultiple(of: 1_024) { try check() }
-            guard let line = row.line else {
-                displayOffset += row.text.utf16.count
-                continue
-            }
-            let length = line.text.utf16.count
+            guard let line = row.line else { continue }
+            let display = DiffDisplayLine(line.text)
+            let length = display.sourceLength
             let sourceRange = NSRange(location: sourceOffset, length: length)
             let end = NSMaxRange(sourceRange)
             func appendIntersection(_ span: SyntaxSpan) {
                 let range = NSIntersectionRange(span.range, sourceRange)
                 guard range.length > 0 else { return }
+                let local = display.projectSourceRange(
+                    NSRange(location: range.location - sourceOffset, length: range.length))
                 output.append(
                     SyntaxSpan(
-                        range: NSRange(
-                            location: displayOffset + range.location - sourceOffset, length: range.length),
+                        range: NSRange(location: starts[rowIndex] + local.location, length: local.length),
                         kind: span.kind))
             }
             // Carry only spans that cross a real source line. A placeholder never consumes source.
@@ -175,7 +179,6 @@ public struct SideBySideProjection: Sendable {
                 cursor += 1
             }
             sourceOffset += length
-            displayOffset += row.text.utf16.count
         }
         return output
     }

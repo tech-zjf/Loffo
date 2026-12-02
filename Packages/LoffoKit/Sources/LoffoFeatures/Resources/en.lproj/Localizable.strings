@@ -4,16 +4,19 @@
 "A clear view of your code." = "A clear view of your code.";
 "Added" = "Added";
 "After" = "After";
+"After %@" = "After %@";
 "After: no final newline" = "After: no final newline";
 "Author" = "Author";
 "Baseline" = "Baseline";
 "Before" = "Before";
+"Before %@" = "Before %@";
 "Before: no final newline" = "Before: no final newline";
 "Changes" = "Changes";
 "Changes unavailable" = "Changes unavailable";
 "Checking for changes" = "Checking for changes";
 "Choose a valid VS Code or Zed theme JSON file." = "Choose a valid VS Code or Zed theme JSON file.";
 "Close Git Graph" = "Close Git Graph";
+"Close Markdown preview" = "Close Markdown preview";
 "Code" = "Code";
 "Collapse Context" = "Collapse Context";
 "Collapsed" = "Collapsed";
@@ -63,6 +66,9 @@
 "Local. Read only. No account required." = "Local. Read only. No account required.";
 "Loffo" = "Loffo";
 "Mark as reviewed" = "Mark as reviewed";
+"Markdown preview" = "Markdown preview";
+"Markdown preview limit reached" = "Markdown preview limit reached";
+"Markdown preview unavailable" = "Markdown preview unavailable";
 "Modified" = "Modified";
 "Next change" = "Next change";
 "No changes" = "No changes";
@@ -84,6 +90,7 @@
 "PDF preview unavailable" = "PDF preview unavailable";
 "Pause video" = "Pause video";
 "Play video" = "Play video";
+"Preparing Markdown preview…" = "Preparing Markdown preview…";
 "Preparing side-by-side diff…" = "Preparing side-by-side diff…";
 "Previous change" = "Previous change";
 "Project actions" = "Project actions";
@@ -100,6 +107,7 @@
 "Select a file" = "Select a file";
 "Selected" = "Selected";
 "Show Full File" = "Show Full File";
+"Show Markdown preview" = "Show Markdown preview";
 "Showing only the first frame." = "Showing only the first frame.";
 "Showing the first 12 pages. Scroll to review them." = "Showing the first 12 pages. Scroll to review them.";
 "Showing the last readable version." = "Showing the last readable version.";
@@ -114,6 +122,7 @@
 "The comparison could not be aligned within its work budget." = "The comparison could not be aligned within its work budget.";
 "The file could not be loaded." = "The file could not be loaded.";
 "The file listing is incomplete." = "The file listing is incomplete.";
+"The original Markdown source is still available." = "The original Markdown source is still available.";
 "The outline could not be prepared." = "The outline could not be prepared.";
 "The side-by-side diff could not be prepared." = "The side-by-side diff could not be prepared.";
 "Toggle diff layout" = "Toggle diff layout";

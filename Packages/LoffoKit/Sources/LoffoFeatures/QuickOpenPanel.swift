@@ -66,10 +66,11 @@ struct QuickOpenPanel: View {
             VStack(spacing: 0) {
                 searchField.padding(10)
                 results
+                    .loffoScrollCornerClearance(LoffoMetrics.cardRadius, edges: .bottom)
             }
             .frame(width: 560)
-            .background(LoffoPalette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .background(LoffoPalette.surface)
+            .clipShape(RoundedRectangle(cornerRadius: LoffoMetrics.cardRadius, style: .circular))
             .shadow(color: .black.opacity(0.18), radius: 22, y: 8)
             .padding(.top, 12)
             .onTapGesture {}
@@ -137,6 +138,7 @@ struct QuickOpenPanel: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(LoffoPalette.secondary)
             TextField(L10n.text("Search files by name"), text: $query)
+                .font(LoffoTypography.body)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
                 .onSubmit(openSelected)
@@ -170,7 +172,7 @@ struct QuickOpenPanel: View {
                 LazyVStack(spacing: 2) {
                     if matches.isEmpty {
                         Text(searchStatus)
-                            .font(.system(size: 11))
+                            .font(LoffoTypography.metadata)
                             .foregroundStyle(LoffoPalette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 10)
@@ -214,11 +216,11 @@ struct QuickOpenPanel: View {
                     .font(.system(size: 11))
                     .foregroundStyle(LoffoPalette.secondary)
                 Text((path as NSString).lastPathComponent)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(LoffoTypography.listEmphasis)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text((path as NSString).deletingLastPathComponent)
-                    .font(.system(size: 10))
+                    .font(LoffoTypography.metadata)
                     .foregroundStyle(LoffoPalette.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)

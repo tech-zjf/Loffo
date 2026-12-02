@@ -185,7 +185,9 @@ import SwiftUI
                 return nil
             }
             guard let text = model.presentation?.text else { return false }
-            return descendants(view).compactMap { $0 as? NSTextView }.contains { $0.string == text }
+            return descendants(view).compactMap { $0 as? NSTextView }.contains {
+                $0.string.utf8.elementsEqual(text.utf8)
+            }
         }
     #endif
 
@@ -205,9 +207,26 @@ import SwiftUI
                 } ?? []
             let editor = matches.first
             let viewportHeight = editor?.enclosingScrollView?.contentView.bounds.height ?? 0
+            let changesCount: Int?
+            switch model.changesIndicator {
+            case .count(let count): changesCount = count
+            case .clean: changesCount = 0
+            default: changesCount = nil
+            }
+            let git: [String: Any] = [
+                "branch": model.branchLabel,
+                "usesGitListing": model.repositorySupportsChanges,
+                "monitoring": model.monitoringAvailable,
+                "changesCount": changesCount.map { $0 as Any } ?? NSNull(),
+                "refreshing": model.isRefreshingFiles,
+                "listingWarning": model.fileListingWarning ?? "",
+                "changesError": model.changesError ?? "",
+            ]
+            let comparisonLayout = model.sideBySideEnabled ? "side-by-side" : "unified"
             return [
                 "project": model.root?.path ?? "", "listedFiles": model.files.count,
-                "selected": model.selected ?? "", "mode": model.showsDiff ? "unified" : "reading",
+                "git": git,
+                "selected": model.selected ?? "", "mode": model.showsDiff ? comparisonLayout : "reading",
                 "updating": model.isUpdating, "error": model.error ?? "",
                 "bytes": model.presentation?.text.utf8.count ?? 0,
                 "syntaxSpans": model.presentation?.syntax.count ?? 0,

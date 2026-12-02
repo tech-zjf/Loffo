@@ -22,6 +22,20 @@
                         {
                             performInput(command, text: destination)
                         }
+                        if command == "toggle-markdown-preview",
+                            let window = NSApp.windows.first(where: { $0.isVisible }),
+                            let event = NSEvent.keyEvent(
+                                with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                                timestamp: ProcessInfo.processInfo.systemUptime,
+                                windowNumber: window.windowNumber,
+                                context: nil, characters: "V", charactersIgnoringModifiers: "v",
+                                isARepeat: false,
+                                keyCode: 9)
+                        {
+                            print(
+                                "INPUT: Markdown preview shortcut handled=\(window.performKeyEquivalent(with: event))"
+                            )
+                        }
                         if command == "resize", let destination,
                             let window = NSApp.windows.first(where: { $0.isVisible })
                         {

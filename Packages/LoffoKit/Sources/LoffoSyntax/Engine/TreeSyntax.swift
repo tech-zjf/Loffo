@@ -2,66 +2,6 @@ import Foundation
 import LoffoDomain
 import OSLog
 import TreeSitter
-import TreeSitterJSON
-import TreeSitterJava
-import TreeSitterMarkdown
-import TreeSitterRust
-import TreeSitterSwift
-import TreeSitterTSX
-import TreeSitterTypeScript
-
-private enum SyntaxGrammar {
-    case typescript, tsx, json, markdown, swift, rust, java
-
-    var resourceName: String {
-        switch self {
-        case .typescript: "typescript"
-        case .tsx: "typescript"
-        case .json: "json"
-        case .markdown: "markdown"
-        case .swift: "swift"
-        case .rust: "rust"
-        case .java: "java"
-        }
-    }
-
-    var cacheKey: String {
-        switch self {
-        case .typescript: "typescript"
-        case .tsx: "tsx"
-        case .json: "json"
-        case .markdown: "markdown"
-        case .swift: "swift"
-        case .rust: "rust"
-        case .java: "java"
-        }
-    }
-
-    var language: OpaquePointer? {
-        switch self {
-        case .typescript: tree_sitter_typescript()
-        case .tsx: tree_sitter_tsx()
-        case .json: tree_sitter_json()
-        case .markdown: tree_sitter_markdown()
-        case .swift: tree_sitter_swift()
-        case .rust: tree_sitter_rust()
-        case .java: tree_sitter_java()
-        }
-    }
-
-    static func forExtension(_ ext: String) -> Self? {
-        switch ext {
-        case "ts", "js", "mjs", "cjs": .typescript
-        case "tsx", "jsx": .tsx
-        case "json", "jsonc": .json
-        case "md", "markdown", "mdown", "mkd": .markdown
-        case "swift": .swift
-        case "rs": .rust
-        case "java": .java
-        default: nil
-        }
-    }
-}
 
 /// One actor owns the parser and its editable tree. No C objects escape this boundary.
 public actor TreeSyntax: SyntaxProviding {
@@ -81,7 +21,7 @@ public actor TreeSyntax: SyntaxProviding {
     private var previous: TextSnapshot?
     var retainedSnapshot: TextSnapshot? { previous }
     var retainedQueryCount: Int { storage.queryCount }
-    private var languageExtension = ""
+    private var previousGrammar: SyntaxGrammar?
     private var cacheGeneration: UInt64 = 0
     private let admission: WorkAdmission
     fileprivate static let spanLimit = 120_000
@@ -127,26 +67,21 @@ public actor TreeSyntax: SyntaxProviding {
         let interval = signposter.beginInterval("syntaxComputed")
         defer { signposter.endInterval("syntaxComputed", interval) }
         defer { if !retainingTree { discardTree() } }
-        let ext = snapshot.url.pathExtension.lowercased()
         guard !Task.isCancelled else { return SyntaxHighlights(spans: [], isLimited: true) }
-        if ext == "py" || ext == "pyi" {
-            discardTree()
-            return Self.pythonSpans(in: snapshot.text)
-        }
-        guard let parser = storage.parser else { return SyntaxHighlights(spans: [], isLimited: true) }
-        ts_parser_reset(parser)
-        guard let grammar = SyntaxGrammar.forExtension(ext) else {
+        guard let grammar = SyntaxGrammar.forFile(snapshot.url) else {
             discardTree()
             return SyntaxHighlights(spans: [], isLimited: false)
         }
+        guard let parser = storage.parser else { return SyntaxHighlights(spans: [], isLimited: true) }
+        ts_parser_reset(parser)
         let language = grammar.language
         guard ts_parser_set_language(parser, language) else {
             return SyntaxHighlights(spans: [], isLimited: true)
         }
         let bytes = Array(snapshot.text.utf8)
         let priorTree = storage.tree
-        let canReuseTrees = previous?.url == snapshot.url && languageExtension == ext && priorTree != nil
-        if let previous, previous.url == snapshot.url, languageExtension == ext,
+        let canReuseTrees = previous?.url == snapshot.url && previousGrammar == grammar && priorTree != nil
+        if let previous, previous.url == snapshot.url, previousGrammar == grammar,
             let tree = priorTree
         {
             var edit = Self.edit(from: Array(previous.text.utf8), to: bytes)
@@ -155,7 +90,8 @@ public actor TreeSyntax: SyntaxProviding {
             storage.clearTree()
         }
         let reusableTree = canReuseTrees ? priorTree : nil
-        let tree = Self.parse(bytes, with: parser, oldTree: reusableTree)
+        let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+        let tree = Self.parse(bytes, with: parser, oldTree: reusableTree, deadline: deadline)
         TreeOwnership.finishParse(
             tree, replacing: reusableTree, storedTree: &storage.tree)
         guard let tree else {
@@ -166,7 +102,7 @@ public actor TreeSyntax: SyntaxProviding {
         }
         storage.tree = tree
         previous = snapshot
-        languageExtension = ext
+        previousGrammar = grammar
         guard let query = storage.query(for: grammar) else {
             return SyntaxHighlights(spans: [], isLimited: true)
         }
@@ -174,9 +110,14 @@ public actor TreeSyntax: SyntaxProviding {
         guard let cursor else { return SyntaxHighlights(spans: [], isLimited: true) }
         var pending: [PendingSpan] = []
         var capturedCount = 0
-        let isLimited = Self.appendCaptures(
-            query: query, cursor: cursor, tree: tree, extension: ext, bytes: bytes,
-            pending: &pending, capturedCount: &capturedCount)
+        var isLimited = Self.appendCaptures(
+            query: query, cursor: cursor, tree: tree, grammar: grammar, bytes: bytes,
+            pending: &pending, capturedCount: &capturedCount, deadline: grammar == .vue ? deadline : nil)
+        if grammar == .vue && !isLimited {
+            isLimited = Self.appendVueCaptures(
+                bytes: bytes, tree: tree, parser: parser, cursor: cursor, deadline: deadline,
+                pending: &pending, capturedCount: &capturedCount)
+        }
         pending.sort(by: Self.pendingSpanComesBefore)
         var nonOverlapping: [PendingSpan] = []
         nonOverlapping.reserveCapacity(pending.count)
@@ -201,26 +142,31 @@ public actor TreeSyntax: SyntaxProviding {
         storage.clearTree()
         storage.clearQuery()
         previous = nil
-        languageExtension = ""
+        previousGrammar = nil
     }
 
-    private static func kind(capture: String, node: TSNode, extension ext: String) -> SyntaxKind? {
-        if ["json", "jsonc"].contains(ext), capture == "property" || capture == "string.special.key" {
-            return .property
-        }
-        if ["json", "jsonc"].contains(ext), capture == "constant" || capture.hasPrefix("constant.") {
-            return .constant
-        }
-        if ["md", "markdown", "mdown", "mkd"].contains(ext) {
-            switch capture {
-            case "heading": return .heading
-            case "markup": return .markup
-            case "link": return .link
-            case "code": return .code
-            default: break
+    private static func kind(capture: String, node: TSNode, grammar: SyntaxGrammar) -> SyntaxKind? {
+        if capture == "property" || capture == "string.special.key" {
+            switch grammar {
+            case .json, .go, .yaml, .toml, .html, .css, .scss, .less, .vue, .tsx: return .property
+            default: return nil
             }
         }
-        if capture == "identifier", ["ts", "tsx", "js", "jsx", "mjs", "cjs"].contains(ext) {
+        if capture == "constant" || capture.hasPrefix("constant.") {
+            // Older upstream queries include predicates the raw C cursor does not evaluate.
+            switch grammar {
+            case .json, .go, .yaml, .toml, .html, .php: return .constant
+            default: return nil
+            }
+        }
+        switch capture {
+        case "heading": return .heading
+        case "markup": return .markup
+        case "link": return .link
+        case "code": return .code
+        default: break
+        }
+        if capture == "identifier", grammar == .typescript || grammar == .tsx {
             if isParameterBinding(node) { return .parameter }
             let parent = ts_node_parent(node)
             guard !ts_node_is_null(parent) else { return nil }
@@ -279,12 +225,12 @@ public actor TreeSyntax: SyntaxProviding {
     }
 
     private static func parse(
-        _ bytes: [UInt8], with parser: OpaquePointer, oldTree: OpaquePointer?
+        _ bytes: [UInt8], with parser: OpaquePointer, oldTree: OpaquePointer?, deadline: UInt64
     ) -> OpaquePointer? {
         bytes.withUnsafeBytes { raw in
             var input = ParseInput(
                 bytes: raw.baseAddress?.assumingMemoryBound(to: CChar.self), count: bytes.count,
-                deadline: DispatchTime.now().uptimeNanoseconds + 2_000_000_000)
+                deadline: deadline)
             return withUnsafeMutablePointer(to: &input) { context in
                 let source = TSInput(
                     payload: context,
@@ -314,8 +260,8 @@ public actor TreeSyntax: SyntaxProviding {
 
     private static func appendCaptures(
         query: OpaquePointer, cursor: OpaquePointer, tree: OpaquePointer,
-        extension ext: String, bytes: [UInt8], pending: inout [PendingSpan],
-        capturedCount: inout Int
+        grammar: SyntaxGrammar, bytes: [UInt8], pending: inout [PendingSpan],
+        capturedCount: inout Int, deadline: UInt64? = nil, within range: Range<Int>? = nil
     ) -> Bool {
         ts_query_cursor_exec(cursor, query, ts_tree_root_node(tree))
         var match = TSQueryMatch()
@@ -324,6 +270,11 @@ public actor TreeSyntax: SyntaxProviding {
         while ts_query_cursor_next_capture(cursor, &match, &captureIndex) {
             guard !Task.isCancelled else { return true }
             capturedCount += 1
+            if let deadline, capturedCount.isMultiple(of: 256),
+                DispatchTime.now().uptimeNanoseconds >= deadline
+            {
+                return true
+            }
             guard capturedCount <= spanLimit else {
                 limited = true
                 break
@@ -339,56 +290,69 @@ public actor TreeSyntax: SyntaxProviding {
                 start: UnsafeRawPointer(captureName).assumingMemoryBound(to: UInt8.self),
                 count: Int(captureNameLength))
             let name = String(decoding: nameBytes, as: UTF8.self)
-            guard let kind = Self.kind(capture: name, node: capture.node, extension: ext) else {
+            guard let kind = Self.kind(capture: name, node: capture.node, grammar: grammar) else {
                 continue
             }
             let start = Int(ts_node_start_byte(capture.node))
             let end = Int(ts_node_end_byte(capture.node))
+            guard start < end, end <= bytes.count,
+                range.map({ start >= $0.lowerBound && end <= $0.upperBound }) ?? true
+            else { continue }
             if kind == .string, Self.isImportPath(capture.node) {
                 pending.append(PendingSpan(startByte: start, endByte: end, kind: .importPath))
-            } else if end <= bytes.count, start <= end {
+            } else {
                 pending.append(PendingSpan(startByte: start, endByte: end, kind: kind))
             }
         }
         return limited || ts_query_cursor_did_exceed_match_limit(cursor)
     }
 
-    static func pythonSpans(in text: String, isCancelled: () -> Bool = { Task.isCancelled })
-        -> SyntaxHighlights
-    {
-        let pattern =
-            ##"(?m)(#[^\n]*)|((?i:[rubf]{0,2})(?:'''[\s\S]*?'''|\"\"\"[\s\S]*?\"\"\"|'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"))|(\b\d+(?:\.\d+)?\b)|(\b(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b)"##
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return SyntaxHighlights(spans: [], isLimited: true)
+    private static func appendVueCaptures(
+        bytes: [UInt8], tree: OpaquePointer, parser: OpaquePointer, cursor: OpaquePointer, deadline: UInt64,
+        pending: inout [PendingSpan], capturedCount: inout Int
+    ) -> Bool {
+        let result = VueSyntax.regions(in: tree, bytes: bytes, deadline: deadline)
+        var isLimited = result.isLimited
+        // Child ranges parse the original buffer. Only the outer tree and query remain cached.
+        defer {
+            _ = ts_parser_set_included_ranges(parser, nil, 0)
+            ts_parser_reset(parser)
         }
-        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        var spans: [SyntaxSpan] = []
-        var limited = false
-        regex.enumerateMatches(in: text, options: [.reportProgress], range: fullRange) { match, _, stop in
-            if isCancelled() {
-                limited = true
-                stop.pointee = true
-                return
+        let byGrammar = Dictionary(grouping: result.regions, by: \.grammar)
+        var handled: Set<SyntaxGrammar> = []
+        for outer in result.regions where handled.insert(outer.grammar).inserted {
+            guard let regions = byGrammar[outer.grammar],
+                let query = ParserStorage.makeQuery(for: outer.grammar)
+            else {
+                isLimited = true
+                continue
             }
-            guard let match else { return }
-            guard spans.count < spanLimit else {
-                limited = true
-                stop.pointee = true
-                return
+            defer { ts_query_delete(query) }
+            guard ts_parser_set_language(parser, outer.grammar.language) else {
+                isLimited = true
+                continue
             }
-            let kind: SyntaxKind
-            if match.range(at: 1).location != NSNotFound {
-                kind = .comment
-            } else if match.range(at: 2).location != NSNotFound {
-                kind = .string
-            } else if match.range(at: 3).location != NSNotFound {
-                kind = .number
-            } else {
-                kind = .keyword
+            for region in regions {
+                guard !Task.isCancelled, DispatchTime.now().uptimeNanoseconds < deadline else { return true }
+                ts_parser_reset(parser)
+                var range = region.range
+                guard ts_parser_set_included_ranges(parser, &range, 1),
+                    let child = Self.parse(bytes, with: parser, oldTree: nil, deadline: deadline)
+                else {
+                    isLimited = true
+                    continue
+                }
+                defer { ts_tree_delete(child) }
+                let bounds = Int(range.start_byte)..<Int(range.end_byte)
+                if Self.appendCaptures(
+                    query: query, cursor: cursor, tree: child, grammar: region.grammar, bytes: bytes,
+                    pending: &pending, capturedCount: &capturedCount, deadline: deadline, within: bounds)
+                {
+                    return true
+                }
             }
-            spans.append(SyntaxSpan(range: match.range, kind: kind))
         }
-        return SyntaxHighlights(spans: spans, isLimited: limited)
+        return isLimited
     }
 
     /// Convert only the syntax ranges Tree-sitter emitted. A byte-sized offset table costs 4× the
@@ -474,10 +438,12 @@ enum TreeOwnership {
 }
 
 private final class ParserStorage {
+    private static let resources = LoffoPackageResources.bundle(
+        named: "LoffoKit_LoffoSyntax", swiftPM: .module)
     let parser = ts_parser_new()
     let queryCursor = ts_query_cursor_new()
     var tree: OpaquePointer?
-    private var queryGrammar: String?
+    private var queryGrammar: SyntaxGrammar?
     private var query: OpaquePointer?
 
     init() {
@@ -485,23 +451,28 @@ private final class ParserStorage {
     }
 
     func query(for grammar: SyntaxGrammar) -> OpaquePointer? {
-        if queryGrammar == grammar.cacheKey { return query }
+        if queryGrammar == grammar { return query }
         clearQuery()
-        let queryName = grammar.resourceName
-        guard
-            let language = grammar.language,
-            let url = Bundle.module.url(forResource: queryName, withExtension: "scm"),
-            let source = try? String(contentsOf: url, encoding: .utf8),
-            source.utf8.count <= Int(UInt32.max)
-        else { return nil }
+        query = Self.makeQuery(for: grammar)
+        queryGrammar = query == nil ? nil : grammar
+        return query
+    }
+
+    static func makeQuery(for grammar: SyntaxGrammar) -> OpaquePointer? {
+        guard let language = grammar.language else { return nil }
+        var source = ""
+        for resource in grammar.queryResources {
+            guard let url = Self.resources.url(forResource: resource, withExtension: "scm"),
+                let fragment = try? String(contentsOf: url, encoding: .utf8)
+            else { return nil }
+            source += fragment + "\n"
+        }
+        guard source.utf8.count <= Int(UInt32.max) else { return nil }
         var errorOffset: UInt32 = 0
         var errorType = TSQueryErrorNone
-        let query = source.withCString {
+        return source.withCString {
             ts_query_new(language, $0, UInt32(source.utf8.count), &errorOffset, &errorType)
         }
-        self.query = query
-        queryGrammar = query == nil ? nil : grammar.cacheKey
-        return self.query
     }
 
     var queryCount: Int { query == nil ? 0 : 1 }

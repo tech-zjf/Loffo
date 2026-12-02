@@ -1,62 +1,78 @@
 <div align="center">
-  <img src="designs/brand/loffo-symbol-transparent.png" width="112" alt="Loffo logo">
+  <img src="designs/brand/loffo-symbol-transparent.png" width="88" alt="Loffo's orange mascot">
   <h1>Loffo</h1>
-  <p><strong>A quieter way to read code and review changes.</strong></p>
-  <p>A native, local-first macOS reader for exploring a project and following its Git changes.</p>
-  <p><a href="#getting-started">Getting started</a> · <a href="#what-you-can-do">Features</a> · <a href="#current-scope">Current scope</a> · <a href="#development">Development</a></p>
+  <p><strong>A read-only window on your working tree.</strong></p>
+  <p>macOS 14+ · <a href="#performance-in-numbers">19.72 MiB Release bundle</a> · <a href="#try-it-on-this-repository">Build from source</a> · <a href="LICENSE">MIT</a></p>
 </div>
 
----
+Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edits arrive from disk. When a change catches your eye, open its diff against Git HEAD and step through it before you stage anything in your editor. Loffo reads local folders and Git repositories without an account.
 
-## Read with focus
+![Loffo reading its own Swift diff engine, with LineDiff.swift selected in the file tree](assets/readme/reading.png)
 
-Open a local folder, browse its files, and read code in a native text view. Loffo watches the active file for external changes while keeping the reading experience centered on your code.
+## Performance in numbers
 
-![Loffo showing the current project's source code](assets/readme/reading.png)
+On the same Apple M5 Mac, the three installed arm64 apps occupied the following **logical file sizes** on 2 December 2026. Loffo is a locally built Release. VS Code and Zed are the installed editor distributions.
 
-## What you can do
+| Installed app | Bundle size | How much smaller Loffo is |
+| --- | ---: | ---: |
+| **Loffo 0.1.0** | **19.72 MiB** | — |
+| VS Code 1.148.0 | 1,000.43 MiB | 98.0% |
+| Zed 1.30.2 | 175.74 MiB | 88.8% |
 
-- **Explore a project** — browse the file tree, filter paths, and resize or collapse the sidebar.
-- **Read code** — select and copy text, scroll horizontally or vertically, and use syntax highlighting for supported languages.
-- **Review changes** — compare text against a captured Git HEAD or an empty initial baseline, switch between unified and side-by-side layouts, and navigate change blocks.
-- **Follow local work** — refresh content after external file changes and inspect recent commits for the selected file.
-- **Make it yours** — import supported color rules from a VS Code theme JSON file.
+We timed two operations on a **20,000-line TypeScript file** with 100 edited lines. Each row compares the Loffo implementation immediately before and after its optimization.
 
-![Loffo showing a unified diff](assets/readme/changes.png)
+| Loffo operation on data already in memory | Before | After | Time saved |
+| --- | ---: | ---: | ---: |
+| Validate UTF-8 and build the line index | 20.083 ms | **4.912 ms** | 75.5% |
+| Compute the full line diff | 26.268 ms | **5.768 ms** | 78.0% |
 
-## Getting started
+In two fresh launches of the same Loffo build, opening the benchmark repository and its 20,000-line file used **87.30 MiB** of whole-process-tree memory at the first unobstructed foreground sample. Both runs lost focus five seconds later. The three-editor tests have **0 complete matched sets** for 60-second foreground memory and idle CPU. Input-to-screen latency and five-window behavior also remain open measurements. The report includes raw samples, exact versions, the fixture generator and commands to repeat the work. [Performance report](performance/README.md)
 
-**Requirements:** macOS 14 or later, Xcode with Swift 6, and an installed Git for Git features. The first build downloads the pinned Swift package dependencies.
+## Try it on this repository
 
-```bash
+You'll need **macOS 14 or later**, Xcode with Swift 6, and Git. The first build downloads the pinned packages.
+
+```sh
 git clone https://github.com/tech-zjf/Loffo.git
 cd Loffo
-scripts/build-app.sh release
-open build/Loffo.app
+scripts/build-app.sh debug
+open build/Loffo-Debug.app
 ```
 
-Choose **File → Open Folder…** and select a local project. Use the icons on the left to switch between files and changes. Loffo is a local, read-only prototype and does not require an account.
+Press **⌘O** and choose the cloned folder. Press **⌘P**, type `LineDiff`, and press **Return**. Edit that file in your usual editor and save it. Loffo refreshes the open file. Select it under **Changes** to see your local diff.
 
-## Current scope
+## What works today
 
-Loffo is an early prototype, not a finished release. It reads UTF-8 regular files within a 2 MiB limit, fewer than 30,000 lines, and a 20,000 UTF-16-unit line limit. Syntax highlighting supports TypeScript/JavaScript, Swift, Rust, Java and Python with varying coverage; other supported text can be read without highlighting.
+- **Navigate a project.** Browse the file tree, search paths with fuzzy Quick Open, and use ↑, ↓ and Return to open a result. In supported source, Outline jumps to recognized declarations. History shows recent commits for the selected file.
+- **Review uncommitted work.** Switch between unified and side-by-side diffs. Use **⌥↓ / ⌥↑** to visit changed blocks. Changes compares the working tree with a captured HEAD. Added and untracked files use an empty baseline, including before the first commit. Deleted text files show their removed lines.
+- **Read related material.** Toggle native Markdown preview with **⇧⌘V**, inspect still images and the first frame of animated images, preview up to 12 PDF pages, or play supported local MP4, M4V and MOV files.
+- **Follow a project over time.** Git Graph shows commit history. Each project window owns its selection and reading position. Import supported syntax colors from a VS Code or Zed theme in **Import Editor Theme…**.
 
-The current comparison is **captured HEAD → working tree**, including added, untracked and deleted text files when a readable HEAD exists. Before the first commit, existing added and untracked text files are compared with an empty initial baseline. Some cases, including CRLF comparisons and files using unsupported Git attributes or filters, are limited or unavailable. Common still-image files can be viewed as bounded static thumbnails; animated images show the first frame. Local PDFs render up to 12 bounded page thumbnails, with longer documents explicitly marked as partial. Local MP4, M4V and MOV files have a bounded, explicitly started video preview. Image and PDF diffs are not available; media format coverage, resource use and real-app presentation are still being validated. Full-text search, editing and saving are not yet implemented. Performance, accessibility and visual fidelity are still being validated.
+![Loffo comparing changes to UnifiedProjection.swift in its own working tree](assets/readme/changes.png)
 
-## Development
+### Syntax highlighting
 
-The project uses SwiftUI for the shell, AppKit/TextKit 2 for the reading surface, Tree-sitter for syntax parsing, and a bounded Git command runner for repository data. The Swift packages separate domain models, document loading, diff computation, infrastructure, UI and features.
+| Files | Supported syntax |
+| --- | --- |
+| Application code | Swift, Rust, Java, Go, Python (including .pyi), PHP |
+| JavaScript and TypeScript | JS, JSX, TS, TSX, CommonJS and ES modules, including React and Next.js source files |
+| Web and styles | Vue single-file components, HTML, CSS, SCSS and Less. Vue also highlights supported embedded scripts and styles. |
+| Data and documentation | JSON, JSONC, YAML, TOML and Markdown |
 
-Run the project checks:
+The interface is available in English. Other UTF-8 source files open as plain text. The reader accepts files up to **2 MiB**, fewer than **30,000 lines** and up to **20,000 UTF-16 units per line**. Markdown preview accepts up to **512 KiB**. Files with CRLF or CR line endings are readable. Diff reports a limitation for those endings and for unsupported Git attributes or filters. Search currently matches file paths. Editing, saving and Git mutations stay in your editor.
 
-```bash
-scripts/check.sh
-```
+![Quick Open finding editor-related files by path in Loffo's own repository](assets/readme/quick-open.png)
 
-`scripts/build-app.sh release` uses the only valid Apple Development identity in the login keychain
-when exactly one is available, so macOS can recognize the app across local rebuilds. If multiple
-identities are installed, set `LOFFO_CODESIGN_IDENTITY="identity hash"`. Release builds stop before
-replacing `build/Loffo.app` when no stable identity is available; set
-`LOFFO_ALLOW_ADHOC_RELEASE=1` only for a disposable local build whose folder authorization may reset.
-Debug builds use a separate `build/Loffo-Debug.app`. Both configurations stage and verify the bundle
-before replacing their output. Distribution signing and notarization are not configured.
+## Help build Loffo
+
+The next milestone is reviewing a changing repository without losing your place, including when several projects are open. Here are three ways to contribute.
+
+- **Language coverage.** Bring a small real file with a miscolored token and the capture you expected. Use the [language support guide](Packages/LoffoKit/README.md#language-support) to find the registry, queries and syntax tests.
+- **Git fidelity.** Bring a minimal repository where Git and Loffo disagree. Include line endings, relevant attributes and the expected diff. CRLF comparisons are one open area.
+- **Runtime measurements.** Repeat the single-window reading workload on another Mac, or capture input-to-presented-frame timing. Include the fixture hashes, versions and all trial results. [Measurement protocol](performance/README.md)
+
+To report a problem, include the macOS version, Loffo revision and the smallest example you can share. For a code change, run `scripts/check.sh` and include a regression test for the behavior you fixed. [Open an issue](https://github.com/tech-zjf/Loffo/issues) · [Module guide](Packages/LoffoKit/README.md) · [App and Release build](Apps/Loffo/README.md)
+
+## License
+
+Loffo is distributed under the [MIT License](LICENSE). Bundled grammars and other dependencies retain their own [third-party notices](Packages/LoffoKit/THIRD_PARTY_NOTICES.md).

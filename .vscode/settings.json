@@ -1,3 +1,4 @@
 {
+    "swift.searchSubfoldersForPackages": true,
     "git.repositoryScanIgnoredFolders": ["node_modules", ".build"]
 }

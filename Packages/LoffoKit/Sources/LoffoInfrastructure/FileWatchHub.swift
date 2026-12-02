@@ -4,13 +4,38 @@ import LoffoDomain
 
 /// A window cancels its own lease. Native sources survive until their last subscriber leaves.
 @MainActor public final class FileWatchHub: FileObserving {
+    private struct FileIdentity: Equatable, Sendable {
+        let device: dev_t
+        let inode: ino_t
+        let mode: mode_t
+
+        init(_ value: stat) {
+            device = value.st_dev
+            inode = value.st_ino
+            mode = value.st_mode
+        }
+
+        var isRegularFile: Bool { mode & S_IFMT == S_IFREG }
+
+        func hasSameVnode(as other: Self) -> Bool {
+            device == other.device && inode == other.inode
+        }
+    }
+
     private enum Signature: Equatable, Sendable {
         case missing
-        case present(dev_t, ino_t, mode_t, off_t, Int, Int, Int, Int)
+        case present(FileIdentity, off_t, Int, Int, Int, Int)
+
+        var identity: FileIdentity? {
+            guard case .present(let identity, _, _, _, _, _) = self else { return nil }
+            return identity
+        }
     }
 
     private struct Entry {
+        let id = UUID()
         var file: WatchSource?
+        var descriptorIdentity: FileIdentity?
         var parent: WatchSource?
         var signature: Signature?
         var fileGeneration = UUID()
@@ -20,13 +45,14 @@ import LoffoDomain
     }
 
     private struct Listener {
-        let onChange: @MainActor @Sendable () -> Void
+        let onChange: @MainActor @Sendable (ObservedFileChange) -> Void
         let onStatusChange: @MainActor @Sendable () -> Void
     }
 
     private struct PreparedWatch: Sendable {
         let source: WatchSource?
         let signature: Signature?
+        let descriptorIdentity: FileIdentity?
     }
 
     nonisolated private static let eventQueue = DispatchQueue(
@@ -43,6 +69,13 @@ import LoffoDomain
 
     public func observe(
         _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease {
+        observeFileChanges(url, onChange: { _ in onChange() }, onStatusChange: onStatusChange)
+    }
+
+    public func observeFileChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (ObservedFileChange) -> Void,
         onStatusChange: @escaping @MainActor @Sendable () -> Void
     ) -> any ObservationLease {
         let key = url.standardizedFileURL
@@ -99,7 +132,7 @@ import LoffoDomain
         entries[url] = entry
         let parentURL = url.deletingLastPathComponent()
         let prepared = await Self.prepare(parentURL) { [weak self] flags in
-            await self?.parentChanged(url, flags: flags)
+            await self?.parentChanged(url, flags: flags, sourceGeneration: generation)
         }
         guard var current = entries[url], current.parentGeneration == generation else {
             prepared.source?.cancel()
@@ -111,8 +144,11 @@ import LoffoDomain
     }
 
     private func installInitialWatch(_ url: URL) async {
+        guard let id = entries[url]?.id else { return }
         await rebind(url)
+        guard entries[url]?.id == id else { return }
         await bindParent(url)
+        guard entries[url]?.id == id else { return }
         entries[url]?.setupTask = nil
         notifyStatus(url)
     }
@@ -121,14 +157,13 @@ import LoffoDomain
         await entries[url]?.setupTask?.value
     }
 
-    private func parentChanged(_ url: URL, flags: DispatchSource.FileSystemEvent) async {
-        guard var entry = entries[url] else { return }
-        let generation = UUID()
-        entry.parentGeneration = generation
-        entries[url] = entry
+    private func parentChanged(
+        _ url: URL, flags: DispatchSource.FileSystemEvent, sourceGeneration: UUID
+    ) async {
+        guard let entry = entries[url], entry.parentGeneration == sourceGeneration else { return }
         let previous = entry.signature
         let current = await Task.detached(priority: .utility) { Self.signature(url) }.value
-        guard entries[url]?.parentGeneration == generation else { return }
+        guard entries[url]?.parentGeneration == sourceGeneration else { return }
         let parentChanged = flags.contains(.delete) || flags.contains(.rename) || flags.contains(.attrib)
         if !parentChanged, let previous, let current, previous == current { return }
         if flags.contains(.delete) || flags.contains(.rename) {
@@ -136,8 +171,9 @@ import LoffoDomain
             entries[url]?.parent = nil
             await bindParent(url)
         }
+        guard entries[url]?.id == entry.id else { return }
         await rebind(url)
-        notify(url)
+        notify(url, change: .requiresValidation, entryID: entry.id)
     }
 
     private func retryFile(_ url: URL) async {
@@ -161,9 +197,10 @@ import LoffoDomain
         entry.fileGeneration = generation
         entry.file?.cancel()
         entry.file = nil
+        entry.descriptorIdentity = nil
         entries[url] = entry
         let prepared = await Self.prepare(url) { [weak self] flags in
-            await self?.fileChanged(url, flags: flags)
+            await self?.fileChanged(url, flags: flags, sourceGeneration: generation)
         }
         guard var current = entries[url], current.fileGeneration == generation else {
             prepared.source?.cancel()
@@ -171,22 +208,32 @@ import LoffoDomain
         }
         current.file = prepared.source
         current.signature = prepared.signature
+        current.descriptorIdentity = prepared.descriptorIdentity
         entries[url] = current
     }
 
-    private func fileChanged(_ url: URL, flags: DispatchSource.FileSystemEvent) async {
-        guard var entry = entries[url] else { return }
-        let generation = UUID()
-        entry.fileGeneration = generation
-        entries[url] = entry
+    private func fileChanged(_ url: URL, flags: DispatchSource.FileSystemEvent, sourceGeneration: UUID) async
+    {
+        guard let entry = entries[url], entry.fileGeneration == sourceGeneration else { return }
         if flags.contains(.delete) || flags.contains(.rename) {
             await rebind(url)
-        } else {
-            let signature = await Task.detached(priority: .utility) { Self.signature(url) }.value
-            guard entries[url]?.fileGeneration == generation else { return }
-            entries[url]?.signature = signature
+            notify(url, change: .requiresValidation, entryID: entry.id)
+            return
         }
-        notify(url)
+        let signature = await Task.detached(priority: .utility) { Self.signature(url) }.value
+        guard entries[url]?.fileGeneration == sourceGeneration else { return }
+        entries[url]?.signature = signature
+        let writeFlags: DispatchSource.FileSystemEvent = [.write, .extend]
+        let change: ObservedFileChange
+        if !flags.isEmpty, flags.subtracting(writeFlags).isEmpty,
+            let identity = signature?.identity, identity.isRegularFile, identity == entry.signature?.identity,
+            let descriptorIdentity = entry.descriptorIdentity, identity.hasSameVnode(as: descriptorIdentity)
+        {
+            change = .contents
+        } else {
+            change = .requiresValidation
+        }
+        notify(url, change: change, entryID: entry.id)
     }
 
     private static func prepare(
@@ -196,10 +243,14 @@ import LoffoDomain
         await Task.detached(priority: .utility) {
             let signature = Self.signature(url)
             guard !Self.isDirectorySymlink(url) else {
-                return PreparedWatch(source: nil, signature: signature)
+                return PreparedWatch(source: nil, signature: signature, descriptorIdentity: nil)
             }
             let descriptor = open(url.path, O_EVTONLY)
-            guard descriptor >= 0 else { return PreparedWatch(source: nil, signature: signature) }
+            guard descriptor >= 0 else {
+                return PreparedWatch(source: nil, signature: signature, descriptorIdentity: nil)
+            }
+            var descriptorStat = stat()
+            let identity = fstat(descriptor, &descriptorStat) == 0 ? FileIdentity(descriptorStat) : nil
             let source = DispatchSource.makeFileSystemObjectSource(
                 fileDescriptor: descriptor,
                 eventMask: [.write, .delete, .rename, .attrib, .extend],
@@ -211,7 +262,8 @@ import LoffoDomain
             }
             source.setCancelHandler { close(descriptor) }
             source.resume()
-            return PreparedWatch(source: WatchSource(source), signature: signature)
+            return PreparedWatch(
+                source: WatchSource(source), signature: signature, descriptorIdentity: identity)
         }.value
     }
 
@@ -228,14 +280,14 @@ import LoffoDomain
             return errno == ENOENT || errno == ENOTDIR ? .missing : nil
         }
         return .present(
-            value.st_dev, value.st_ino, value.st_mode, value.st_size,
+            FileIdentity(value), value.st_size,
             value.st_mtimespec.tv_sec, value.st_mtimespec.tv_nsec,
             value.st_ctimespec.tv_sec, value.st_ctimespec.tv_nsec)
     }
 
-    private func notify(_ url: URL) {
-        guard let listeners = entries[url]?.listeners else { return }
-        for listener in Array(listeners.values) { listener.onChange() }
+    private func notify(_ url: URL, change: ObservedFileChange, entryID: UUID) {
+        guard let entry = entries[url], entry.id == entryID else { return }
+        for listener in Array(entry.listeners.values) { listener.onChange(change) }
     }
 
     private func notifyStatus(_ url: URL) {
@@ -275,13 +327,16 @@ private final class WatchEventRelay: @unchecked Sendable {
     }
 
     @MainActor private func deliver() async {
-        let flags = lock.withLock {
-            let flags = pending
-            pending = []
-            isScheduled = false
-            return flags
+        while true {
+            let flags = lock.withLock {
+                let flags = pending
+                pending = []
+                if flags.isEmpty { isScheduled = false }
+                return flags
+            }
+            guard !flags.isEmpty else { return }
+            await event(flags)
         }
-        if !flags.isEmpty { await event(flags) }
     }
 }
 

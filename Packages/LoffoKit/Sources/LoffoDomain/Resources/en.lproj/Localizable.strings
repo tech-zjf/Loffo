@@ -19,6 +19,7 @@
 "Git returned an invalid baseline tree entry." = "Git returned an invalid baseline tree entry.";
 "Git returned an invalid history record." = "Git returned an invalid history record.";
 "Git returned an invalid revision." = "Git returned an invalid revision.";
+"Git returned incomplete comparison attributes." = "Git returned incomplete comparison attributes.";
 "HEAD changed during the scan. Reload to retry." = "HEAD changed during the scan. Reload to retry.";
 "Loading PDF preview…" = "Loading PDF preview…";
 "No readable HEAD commit." = "No readable HEAD commit.";
@@ -71,7 +72,7 @@
 "This folder does not have an available Git baseline." = "This folder does not have an available Git baseline.";
 "This image format is not supported for preview." = "This image format is not supported for preview.";
 "This image is damaged or has no decodable first frame." = "This image is damaged or has no decodable first frame.";
-"This is a binary file. Image and binary previews are not available yet." = "This is a binary file. Image and binary previews are not available yet.";
+"This operation requires a text file." = "This operation requires a text file.";
 "This video format is not supported for preview." = "This video format is not supported for preview.";
 "This workspace provider cannot verify folder identity." = "This workspace provider cannot verify folder identity.";
 "Too many video data requests are pending." = "Too many video data requests are pending.";

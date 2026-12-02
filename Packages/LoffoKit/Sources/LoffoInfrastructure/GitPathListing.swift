@@ -1,15 +1,50 @@
 import Foundation
 import LoffoDomain
 
-/// Git paths are byte strings. Invalid UTF-8 must make the listing explicitly incomplete.
+/// Git paths are byte strings. Only expose paths the reader can identify unambiguously.
 enum GitPathListing {
+    private struct Paths {
+        var files: [String: ProjectFile] = [:]
+        var ambiguous: Set<String> = []
+        var isLimited = false
+
+        mutating func record(_ file: ProjectFile) {
+            guard !ambiguous.contains(file.path) else { return }
+            guard let existing = files[file.path] else {
+                files[file.path] = file
+                return
+            }
+            // Selection uses Swift String identity. A canonically equivalent spelling can name a
+            // different Git blob, so neither entry can safely stand in for this pair.
+            guard existing.path.utf8.elementsEqual(file.path.utf8) else {
+                files.removeValue(forKey: file.path)
+                ambiguous.insert(file.path)
+                isLimited = true
+                return
+            }
+            files[file.path] = ProjectFile(
+                path: file.path, changeKind: file.changeKind,
+                hasModeChange: existing.hasModeChange || file.hasModeChange,
+                hasUnsupportedGitType: existing.hasUnsupportedGitType || file.hasUnsupportedGitType)
+        }
+
+        func listing() -> FileListing {
+            FileListing(
+                files: files.keys.sorted().prefix(20_000).compactMap { files[$0] },
+                isLimited: isLimited || files.count > 20_000, usesGitIgnore: true)
+        }
+    }
+
     static func decode(_ data: Data) -> FileListing {
-        let records = data.split(separator: 0)
-        let paths = records.compactMap { String(data: Data($0), encoding: .utf8) }
-        let unique = Set(paths).sorted()
-        return FileListing(
-            files: unique.prefix(20_000).map { ProjectFile(path: $0) },
-            isLimited: unique.count > 20_000 || paths.count != records.count, usesGitIgnore: true)
+        var paths = Paths()
+        for record in data.split(separator: 0) {
+            if let path = String(data: record, encoding: .utf8) {
+                paths.record(ProjectFile(path: path))
+            } else {
+                paths.isLimited = true
+            }
+        }
+        return paths.listing()
     }
 
     /// Before the first commit, index entries that still exist in the working tree are additions.
@@ -41,10 +76,7 @@ enum GitPathListing {
     /// Decode `git diff --raw --no-renames -z` plus the NUL-delimited untracked listing.
     static func changes(tracked: Data, untracked: Data, unmerged: Data = Data()) -> FileListing {
         let untrackedRecords = untracked.split(separator: 0)
-        var files: [String: FileChangeKind] = [:]
-        var modeChanges: Set<String> = []
-        var unsupportedTypes: Set<String> = []
-        var invalidPaths = 0
+        var paths = Paths()
         var index = 0
         let trackedRecords = tracked.split(separator: 0)
         while index + 1 < trackedRecords.count {
@@ -53,7 +85,7 @@ enum GitPathListing {
             guard metadata.count == 5, metadata[0].hasPrefix(":"),
                 let path = String(data: pathData, encoding: .utf8)
             else {
-                invalidPaths += 1
+                paths.isLimited = true
                 index += 2
                 continue
             }
@@ -63,40 +95,34 @@ enum GitPathListing {
             case "D": kind = .deleted
             default: kind = .modified
             }
-            files[path] = kind
-            if kind == .modified && metadata[0].dropFirst() != metadata[1] { modeChanges.insert(path) }
-            if ["120000", "160000"].contains(String(metadata[0].dropFirst()))
+            let oldMode = metadata[0].dropFirst()
+            let hasUnsupportedType =
+                ["120000", "160000"].contains(String(oldMode))
                 || ["120000", "160000"].contains(String(metadata[1]))
-            {
-                unsupportedTypes.insert(path)
-            }
+            paths.record(
+                ProjectFile(
+                    path: path, changeKind: kind, hasModeChange: kind == .modified && oldMode != metadata[1],
+                    hasUnsupportedGitType: hasUnsupportedType))
             index += 2
         }
         for record in untrackedRecords {
             guard let path = String(data: Data(record), encoding: .utf8) else {
-                invalidPaths += 1
+                paths.isLimited = true
                 continue
             }
-            files[path] = .untracked
+            paths.record(ProjectFile(path: path, changeKind: .untracked))
         }
         let unmergedRecords = unmerged.split(separator: 0)
         for record in unmergedRecords {
             guard let separator = record.firstIndex(of: 9),
                 let path = String(data: Data(record[record.index(after: separator)...]), encoding: .utf8)
             else {
-                invalidPaths += 1
+                paths.isLimited = true
                 continue
             }
-            files[path] = .conflicted
+            paths.record(ProjectFile(path: path, changeKind: .conflicted))
         }
-        let ordered = files.keys.sorted()
-        return FileListing(
-            files: ordered.prefix(20_000).map {
-                ProjectFile(
-                    path: $0, changeKind: files[$0], hasModeChange: modeChanges.contains($0),
-                    hasUnsupportedGitType: unsupportedTypes.contains($0))
-            },
-            isLimited: ordered.count > 20_000 || invalidPaths > 0 || index != trackedRecords.count,
-            usesGitIgnore: true)
+        if index != trackedRecords.count { paths.isLimited = true }
+        return paths.listing()
     }
 }

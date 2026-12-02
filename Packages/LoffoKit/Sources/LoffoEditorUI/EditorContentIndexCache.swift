@@ -29,9 +29,16 @@ public actor EditorContentIndexCache {
         currentReadingLineStarts: [Int]? = nil
     ) async throws -> EditorContentIndex {
         try await cache.value(for: key, memory: .bytes(max(64 * 1_024, estimatedBytes))) {
-            let starts =
-                try presentation.readingLineStarts ?? currentReadingLineStarts
-                ?? Self.lineStarts(in: presentation.text)
+            let starts: [Int]
+            if let source = presentation.readingLineStarts ?? currentReadingLineStarts
+                ?? presentation.diffLineStarts
+            {
+                starts = source
+            } else if let rows = presentation.rows {
+                starts = try UnifiedProjection.rowOffsets(rows) { try Task.checkCancellation() }
+            } else {
+                starts = try Self.lineStarts(in: presentation.text)
+            }
             let syntax = try SyntaxSpanIndex.cancellable(presentation.syntax)
             let indexBytes =
                 starts.count * MemoryLayout<Int>.stride

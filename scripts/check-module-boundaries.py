@@ -8,9 +8,12 @@ import sys
 root = Path(__file__).resolve().parents[1]
 allowed = {
     'LoffoDomain': {'Foundation'},
-    'LoffoDocument': {
-        'Darwin', 'Foundation', 'OSLog', 'os', 'LoffoDomain', 'TreeSitter', 'TreeSitterTypeScript', 'TreeSitterTSX',
-        'TreeSitterRust', 'TreeSitterJava', 'TreeSitterSwift', 'TreeSitterJSON', 'TreeSitterMarkdown',
+    'LoffoDocument': {'Darwin', 'Foundation', 'OSLog', 'os', 'LoffoDomain'},
+    'LoffoSyntax': {
+        'Dispatch', 'Foundation', 'OSLog', 'LoffoDomain', 'TreeSitter', 'TreeSitterCSS', 'TreeSitterGo',
+        'TreeSitterHTML', 'TreeSitterJSON', 'TreeSitterJava', 'TreeSitterLESS', 'TreeSitterMarkdown',
+        'TreeSitterPHP', 'TreeSitterPython', 'TreeSitterRust', 'TreeSitterSCSS', 'TreeSitterSwift',
+        'TreeSitterTOML', 'TreeSitterTSX', 'TreeSitterTypeScript', 'TreeSitterVue', 'TreeSitterYAML',
     },
     'LoffoDiff': {'Foundation', 'OSLog', 'LoffoDomain'},
     'LoffoInfrastructure': {

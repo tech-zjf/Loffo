@@ -37,10 +37,7 @@ public enum CodeDiffSide: Sendable, Hashable {
         defer { isSynchronizing = false }
         var origin = target.contentView.bounds.origin
         origin.y = source.contentView.bounds.minY
-        let clip = target.contentView
-        origin = clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin
-        clip.scroll(to: origin)
-        target.reflectScrolledClipView(clip)
+        EditorSurface.scrollDocument(in: target, to: origin)
     }
 }
 
@@ -79,6 +76,7 @@ public struct CodeEditor: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
         scroll.wantsLayer = true
         scroll.layer?.masksToBounds = true
         let text = TrackingTextView(usingTextLayoutManager: true)
@@ -110,6 +108,7 @@ public struct CodeEditor: NSViewRepresentable {
         coordinator.disconnect()
     }
     public func updateNSView(_ view: NSView, context: Context) {
+        (view as? EditorSurface)?.scrollBehavior.trackInsets = context.environment.loffoScrollTrackInsets
         context.coordinator.name(accessibilityName)
         context.coordinator.link(diffSide: diffSide, viewportLink: viewportLink)
         context.coordinator.submit(presentation, theme: syntaxTheme)
@@ -142,6 +141,7 @@ public struct CodeEditor: NSViewRepresentable {
         private var preparationID = UUID()
         private var decorating = false
         private var decoratedRange: NSRange?
+        private var pendingNavigation: CodeNavigation?
         private var lastNavigation: UUID?
         private let signposter = OSSignposter(subsystem: "app.loffo", category: "Editor")
         private var observer: NSObjectProtocol?
@@ -169,7 +169,10 @@ public struct CodeEditor: NSViewRepresentable {
             textView = text
             scrollView = scroll
             self.ruler = ruler
-            text.selectionEnded = { [weak self] in self?.drain() }
+            text.selectionEnded = { [weak self] in
+                self?.drain()
+                self?.applyNavigationIfReady()
+            }
             scroll.contentView.postsBoundsChangedNotifications = true
             scroll.contentView.postsFrameChangedNotifications = true
             observer = NotificationCenter.default.addObserver(
@@ -206,12 +209,20 @@ public struct CodeEditor: NSViewRepresentable {
         fileprivate func name(_ name: String) { textView?.setAccessibilityLabel(name) }
 
         fileprivate func navigate(_ request: CodeNavigation?) {
-            guard let request, request.id != lastNavigation, let textView, let scrollView else { return }
+            pendingNavigation = request
+            applyNavigationIfReady()
+        }
+
+        private func applyNavigationIfReady() {
+            guard let request = pendingNavigation, let current, current.id == latestRequestedID,
+                let textView, !textView.isTrackingSelection, let scrollView
+            else { return }
+            pendingNavigation = nil
+            guard request.id != lastNavigation else { return }
             lastNavigation = request.id
             var origin = scrollView.contentView.bounds.origin
-            origin.y = CGFloat(request.line) * LoffoMetrics.line
-            scrollView.contentView.scroll(to: origin)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
+            origin.y = CGFloat(min(request.line, lineStarts.count - 1)) * LoffoMetrics.line
+            EditorSurface.scrollDocument(in: scrollView, to: origin)
             textView.needsDisplay = true
             ruler?.needsDisplay = true
         }
@@ -282,6 +293,7 @@ public struct CodeEditor: NSViewRepresentable {
                         self.decoratedRange = nil
                         self.decorate()
                     }
+                    self.applyNavigationIfReady()
                     self.finishPreparation(requestID)
                 } catch is CancellationError {
                     guard let self, self.preparationID == requestID else { return }
@@ -329,7 +341,7 @@ public struct CodeEditor: NSViewRepresentable {
                         .paragraphStyle: paragraph,
                     ], range: NSRange(location: patch.range.location, length: patch.replacementUTF16Length))
             }
-            text.displayRows = next.rows
+            text.diffDisplay = next.rows.map { (rows: $0, lineStarts: starts) }
             let modeChanged = (current?.diff == nil) != (next.diff == nil)
             surface?.gutterWidth = diffSide == nil ? (next.diff == nil ? 48 : 118) : 70
             surface?.diffSide = diffSide
@@ -349,12 +361,7 @@ public struct CodeEditor: NSViewRepresentable {
                 NSRange(
                     location: min(newStart, storage.length),
                     length: max(0, min(newEnd, storage.length) - min(newStart, storage.length))))
-            if let clip = scrollView?.contentView {
-                scroll = clip.constrainBoundsRect(NSRect(origin: scroll, size: clip.bounds.size)).origin
-                scroll.y = max(0, min(scroll.y, text.frame.height - clip.bounds.height))
-                clip.scroll(to: scroll)
-            }
-            if let scrollView { scrollView.reflectScrolledClipView(scrollView.contentView) }
+            if let scrollView { EditorSurface.scrollDocument(in: scrollView, to: scroll) }
             ruler?.needsDisplay = true
             surface?.needsDisplay = true
             relocateViewport()
@@ -450,6 +457,8 @@ public struct CodeEditor: NSViewRepresentable {
             decoratedRange = nil
             relocatedLine = nil
             latestRequestedID = nil
+            pendingNavigation = nil
+            lastNavigation = nil
             textView?.selectionEnded = nil
             textView = nil
             scrollView = nil
@@ -467,16 +476,17 @@ public struct CodeEditor: NSViewRepresentable {
         NSPoint(x: textContainerInset.width, y: textContainerInset.height)
     }
     var isTrackingSelection = false
-    var displayRows: [PresentedLine]?
+    var diffDisplay: (rows: [PresentedLine], lineStarts: [Int])?
     override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard type == .string else { return super.writeSelection(to: pboard, type: type) }
         let range = selectedRange()
-        guard range.length > 0, NSMaxRange(range) <= string.utf16.count else { return false }
+        guard range.length > 0, let textStorage, NSMaxRange(range) <= textStorage.length else { return false }
         let copied: String
-        if let displayRows {
-            copied = UnifiedProjection.copy(range: range, rows: displayRows)
+        if let diffDisplay {
+            copied = UnifiedProjection.copy(
+                range: range, rows: diffDisplay.rows, lineStarts: diffDisplay.lineStarts)
         } else {
-            copied = (string as NSString).substring(with: range)
+            copied = textStorage.mutableString.substring(with: range)
         }
         return pboard.setString(copied, forType: .string)
     }

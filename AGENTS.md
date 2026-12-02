@@ -7,13 +7,13 @@ Loffo's product priorities are exceptionally low resource use, responsiveness an
 ## Product performance bar
 
 - Make file switching, opening another window, scrolling and syntax refinement feel immediate. Keep input handling and visible-row drawing on the main actor bounded; do not block first paint on full-file parsing or off-screen work.
-- Use the workload and latency budgets in `docs/reviews/performance-acceptance.md` for performance changes and release claims. Measure cold and warm paths, p50/p95/p99, single- and five-window use, memory, CPU and presented frames on the same documented fixture.
+- Use the public [performance protocol](performance/README.md) for performance changes and release claims. Maintainer checkouts also include the full gate matrix in `docs/reviews/performance-acceptance.md`. Measure cold and warm paths, p50/p95/p99, single- and five-window use, memory, CPU and presented frames on the same documented fixture.
 - A model callback, completed task, screenshot or microbenchmark is not evidence of a frame being presented. Record the capture method and environment; if the real app or required hardware cannot be measured, report the gate as unverified.
 - Optimize the end-to-end interaction and remove the source of missed targets. Avoid one-off delays, polling, eager work and caches without explicit ownership and budgets.
 
 ## Before a change
 
-- Read `docs/core-contracts.md` and `docs/implementation-status.md`. The architecture describes the target; the status document records the implemented subset and unpassed gates.
+- Start with the [implemented workflows](README.md), [module responsibilities](Packages/LoffoKit/README.md) and [measurement record](performance/README.md). In a maintainer checkout, also read `docs/core-contracts.md` and `docs/implementation-status.md` for the full contracts and open gates.
 - Fix the underlying design or correctness issue, not just its visible symptom. This project is early-stage: refactor the affected ownership, data flow, state model or shared component when needed, and remove obsolete paths instead of layering one-off workarounds, silent fallbacks or permanent compatibility shims. Apply this rule throughout the project, including UI, infrastructure, performance, tests and tooling.
 - For complex behavior, research relevant primary sources and implementations such as Zed or VS Code before choosing a design. Adapt their underlying ideas to Loffo's language, native platform and read-only contracts; do not copy filtering rules or behavior without verifying their assumptions and failure modes.
 - Validate the root-cause fix across the complete affected flow, including errors, cancellation, lifecycle and multi-window behavior where relevant. Add meaningful regressions and real-app evidence for user-visible changes; record actual limits and unfinished acceptance without declaring a workaround complete.
@@ -23,7 +23,8 @@ Loffo's product priorities are exceptionally low resource use, responsiveness an
 ## Modules
 
 - `LoffoDomain`: immutable models, versioning, errors and capability protocols. Foundation only; no UI, C parser or concrete service dependencies.
-- `LoffoDocument`: bounded snapshot loading and parser ownership. Tree-sitter pointers never cross this module.
+- `LoffoDocument` owns bounded document I/O, snapshot loading, text indexes and semantic Markdown parsing for preview.
+- `LoffoSyntax` owns language registration, Tree-sitter workers and queries, embedded-language handling and vendored grammars. The app injects its `SyntaxProviding` implementation. Syntax results cross the boundary as Domain values with UTF-16 ranges. Tree-sitter types stay inside the implementation.
 - `LoffoDiff`: deterministic comparison over immutable input. No filesystem, Git or UI imports.
 - `LoffoInfrastructure`: filesystem, observation and Git adapters. All Git execution goes through `GitRunner` with argument arrays, limits and cleanup.
 - `LoffoDesignSystem`: shared visual tokens and reusable presentation elements; no business services.
@@ -46,7 +47,7 @@ Loffo's product priorities are exceptionally low resource use, responsiveness an
 ## Scrolling and navigation
 
 - Route every scrollable surface through `LoffoScrollView` or `LoffoScrollAppearance`; do not create one-off scrollbar styles or hide indicators to work around layout issues.
-- Keep scrollers flush to the scrolling block's outer edge, with no border or outer padding. Use the shared narrow, rounded, neutral-color thumb and transparent track; reserve only the minimum inner content area needed to prevent an overlay scroller from obscuring text.
+- Keep scrollers flush to the scrolling block's outer edge, with no border or outer padding. Use the shared narrow, rectangular, neutral-color thumb and transparent track. End the track on the straight part of a rounded panel so the thumb remains fully visible and draggable. Reserve only the minimum inner content area needed to prevent an overlay scroller from obscuring text.
 - Keyboard selection must keep the selected row visible as it moves, including across both viewport edges. Preserve normal pointer scrolling and avoid jumping the selection to a fixed position when the row is already visible.
 - When adding or restructuring a scrollable region, check its edge alignment, track, thumb, clipping and keyboard-follow behavior in the real app.
 - Keep navigation chrome and the first content row in separate layout regions with a visible gap; verify window controls, brand mark, title and first row at the minimum supported window size.
@@ -57,5 +58,5 @@ Loffo's product priorities are exceptionally low resource use, responsiveness an
 - Prefer one primary responsibility per file. Split mixed algorithm, UI adapter and process lifecycle code. Name units and ownership explicitly; comments explain invariants and tradeoffs.
 - Run `scripts/check.sh` for source changes; it checks formatting, module import boundaries and behavior tests. Run `scripts/build-app.sh release` before handing over an app.
 - Validate visual changes with the real app. Debug `--smoke-screenshot` captures this application's view hierarchy; it is excluded from Release.
-- Record test environment, actual evidence and unresolved limitations in `docs/implementation-status.md`. Keep architecture contracts and implementation status consistent.
+- Include the test environment, evidence and unresolved limitations with the change. In maintainer checkouts, also record them in `docs/implementation-status.md`. Keep architecture contracts and implementation status consistent.
 - Do not commit generated builds, traces, dependency checkouts or the entire design library as runtime resources. Pin dependency versions and keep resolved files.

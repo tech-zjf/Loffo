@@ -26,7 +26,8 @@ public enum DiffSyntaxProjection {
         var output: [SyntaxSpan] = []
         for (lineIndex, line) in result.lines.enumerated() {
             if lineIndex.isMultiple(of: 1_024) { try check() }
-            let length = line.text.utf16.count
+            let display = DiffDisplayLine(line.text)
+            let length = display.sourceLength
             let sourceOffset = line.kind == .removed ? oldOffset : newOffset
             let source = line.kind == .removed ? old : new
             var index = line.kind == .removed ? oldIndex : newIndex
@@ -40,17 +41,19 @@ public enum DiffSyntaxProjection {
                 let intersection = NSIntersectionRange(
                     source[index].range, NSRange(location: sourceOffset, length: length))
                 if intersection.length > 0 {
+                    let local = display.projectSourceRange(
+                        NSRange(location: intersection.location - sourceOffset, length: intersection.length))
                     output.append(
                         SyntaxSpan(
                             range: NSRange(
-                                location: displayOffset + intersection.location - sourceOffset,
-                                length: intersection.length), kind: source[index].kind))
+                                location: displayOffset + local.location,
+                                length: local.length), kind: source[index].kind))
                 }
                 index += 1
             }
             if line.kind != .added { oldOffset += length }
             if line.kind != .removed { newOffset += length }
-            displayOffset += length + (line.text.hasSuffix("\n") ? 0 : 1)
+            displayOffset += display.displayLength
         }
         return output
     }

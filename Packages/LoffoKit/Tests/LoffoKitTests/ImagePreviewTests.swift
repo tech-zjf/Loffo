@@ -7,10 +7,10 @@ import ImageIO
 import LoffoDiff
 import LoffoDomain
 import LoffoFeatures
+import LoffoSyntax
 import PDFKit
 import Testing
 
-@testable import LoffoDocument
 @testable import LoffoEditorUI
 @testable import LoffoInfrastructure
 

@@ -8,6 +8,7 @@ import Testing
 import os
 
 @testable import LoffoDocument
+@testable import LoffoSyntax
 
 @Test func publicationOrdering() {
     var gate = PublicationGate()
@@ -414,26 +415,15 @@ import os
     #expect(!nextResult.spans.isEmpty)
 }
 
-@Test func cancelledPythonSyntaxStopsDuringEnumeration() async {
-    let text = String(repeating: "return ", count: 280_000)
-    let task = Task.detached {
-        var callbacks = 0
-        return TreeSyntax.pythonSpans(in: text) {
-            callbacks += 1
-            if callbacks == 64 { withUnsafeCurrentTask { $0?.cancel() } }
-            return Task.isCancelled
-        }
-    }
-    let result = await task.value
-    #expect(result.isLimited)
-    #expect(result.spans.count < 64)
-}
-
-@Test func cancelledTreeSitterParseAllowsAnotherFile() async throws {
+@Test(arguments: ["ts", "py"])
+func cancelledTreeSitterParseAllowsAnotherFile(fileExtension: String) async throws {
     let admission = WorkAdmission(maximumJobs: 1)
     let syntax = TreeSyntax(admission: admission)
-    let text = String(repeating: "export const value: string = 'example';\n", count: 45_000)
-    let snapshot = TextSnapshot(url: URL(fileURLWithPath: "/large.ts"), version: 1, text: text)
+    let line =
+        fileExtension == "py"
+        ? "value: str = 'example'  # sample\n" : "export const value: string = 'example';\n"
+    let text = String(repeating: line, count: 45_000)
+    let snapshot = TextSnapshot(url: URL(fileURLWithPath: "/large.\(fileExtension)"), version: 1, text: text)
     let task = Task.detached { await syntax.highlightsWithStatus(for: snapshot) }
     var observedRunning = false
     for _ in 0..<1_000 {
@@ -1652,6 +1642,26 @@ final class TemporaryFolder: Sendable {
     let separated = try await LineDiff().compare(before: separatedBefore, after: separatedAfter)
     #expect(UnifiedProjection(result: separated).hunkStarts.count == 2)
     #expect(UnifiedProjection(result: separated, expanded: true).hunkStarts.count == 2)
+}
+
+@Test func unifiedHunkNavigationIncludesChangesAtTheStartOfTheFile() async throws {
+    let before = (1...16).map { "line \($0)\n" }.joined()
+    let after =
+        before
+        .replacingOccurrences(of: "line 1\n", with: "first change\n")
+        .replacingOccurrences(of: "line 16\n", with: "last change\n")
+    let result = try await LineDiff().compare(before: before, after: after)
+    let folded = UnifiedProjection(result: result)
+    let expanded = UnifiedProjection(result: result, expanded: true)
+
+    #expect(folded.hunkStarts.count == 2)
+    #expect(expanded.hunkStarts == [0, 13])
+    #expect(SideBySideProjection(result: result).hunkStarts.count == expanded.hunkStarts.count)
+    let changedLines = result.lines.filter { $0.kind != .context }
+    #expect(UnifiedProjection(result: result, context: .min).rows.compactMap(\.line) == changedLines)
+    let allContext = UnifiedProjection(result: result, context: .max)
+    #expect(allContext.hunkStarts == [0])
+    #expect(allContext.rows.compactMap(\.line) == result.lines)
 }
 
 @Test func manyHunkProjectionPreservesNavigationAndCopy() throws {

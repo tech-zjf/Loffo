@@ -85,6 +85,7 @@ public struct CodePresentation: Sendable {
     public let text: String
     package private(set) var readingContentID: UUID?
     package private(set) var readingLineStarts: [Int]?
+    package private(set) var diffLineStarts: [Int]?
     public let syntax: [SyntaxSpan]
     public let syntaxLimited: Bool
     public let diff: DiffResult?
@@ -111,16 +112,26 @@ public struct CodePresentation: Sendable {
     }
 
     package init(
-        result: DiffResult, unified: UnifiedProjection, comparisonSyntax: ComparisonSyntax,
+        result: DiffResult, unified: UnifiedProjection, comparisonSyntax: ComparisonSyntax? = nil,
         projectionLimited: Bool = false
     ) {
         self.init(
             text: unified.text, syntax: unified.syntax, diff: result, rows: unified.rows,
             hunkStarts: unified.hunkStarts,
-            syntaxLimited: projectionLimited || comparisonSyntax.before.isLimited
-                || comparisonSyntax.after.isLimited,
-            estimatedCacheBytes: unified.estimatedCacheBytes + comparisonSyntax.estimatedSpanBytes)
+            syntaxLimited: projectionLimited || comparisonSyntax?.before.isLimited == true
+                || comparisonSyntax?.after.isLimited == true,
+            estimatedCacheBytes: unified.estimatedCacheBytes + (comparisonSyntax?.estimatedSpanBytes ?? 0))
+        diffLineStarts = unified.lineStarts
         self.comparisonSyntax = comparisonSyntax
+    }
+
+    package init(
+        column: SideBySideColumn, diff: DiffResult?, hunkStarts: [Int], estimatedCacheBytes: Int, id: UUID
+    ) {
+        self.init(
+            text: column.text, syntax: column.syntax, diff: diff, rows: column.rows,
+            hunkStarts: hunkStarts, estimatedCacheBytes: estimatedCacheBytes, id: id)
+        diffLineStarts = column.lineStarts
     }
 
     package func withSideBySide(_ projection: SideBySideProjection?) -> Self {

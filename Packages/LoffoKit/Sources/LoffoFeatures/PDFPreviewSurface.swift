@@ -45,6 +45,7 @@ struct PDFPreviewSurface: View {
                 .padding(20)
                 .frame(maxWidth: .infinity)
             }
+            .transformEnvironment(\.loffoScrollTrackInsets) { $0.top = 0 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LoffoPalette.canvas)

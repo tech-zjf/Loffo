@@ -61,6 +61,16 @@
         }
       }
     },
+    "After %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After %@"
+          }
+        }
+      }
+    },
     "After: no final newline": {
       "localizations": {
         "en": {
@@ -97,6 +107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Before"
+          }
+        }
+      }
+    },
+    "Before %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before %@"
           }
         }
       }
@@ -157,6 +177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close Git Graph"
+          }
+        }
+      }
+    },
+    "Close Markdown preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Markdown preview"
           }
         }
       }
@@ -651,6 +681,36 @@
         }
       }
     },
+    "Markdown preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown preview"
+          }
+        }
+      }
+    },
+    "Markdown preview limit reached": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown preview limit reached"
+          }
+        }
+      }
+    },
+    "Markdown preview unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown preview unavailable"
+          }
+        }
+      }
+    },
     "Modified": {
       "localizations": {
         "en": {
@@ -861,6 +921,16 @@
         }
       }
     },
+    "Preparing Markdown preview…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Markdown preview…"
+          }
+        }
+      }
+    },
     "Preparing side-by-side diff…": {
       "localizations": {
         "en": {
@@ -1021,6 +1091,16 @@
         }
       }
     },
+    "Show Markdown preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Markdown preview"
+          }
+        }
+      }
+    },
     "Showing only the first frame.": {
       "localizations": {
         "en": {
@@ -1157,6 +1237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The file listing is incomplete."
+          }
+        }
+      }
+    },
+    "The original Markdown source is still available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original Markdown source is still available."
           }
         }
       }

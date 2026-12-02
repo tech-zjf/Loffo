@@ -694,6 +694,54 @@ import Testing
     #expect(text.string == latest.text)
 }
 
+@Test @MainActor func editorNavigationWaitsForItsDocumentAndStopsAtTheLastViewport() async throws {
+    _ = NSApplication.shared
+    let admission = WorkAdmission(maximumJobs: 1)
+    let cache = EditorContentIndexCache(admission: admission)
+    let short = CodePresentation(text: "First document")
+    let long = CodePresentation(text: (0..<120).map { "line \($0)" }.joined(separator: "\n"))
+    func editor(_ value: CodePresentation, _ navigation: CodeNavigation? = nil) -> CodeEditor {
+        CodeEditor(
+            presentation: value, navigation: navigation, processingAdmission: admission,
+            editorContentIndexCache: cache)
+    }
+    let host = NSHostingView(rootView: editor(short))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func editorSurface(_ view: NSView) -> EditorSurface? {
+        if let surface = view as? EditorSurface { return surface }
+        return view.subviews.lazy.compactMap(editorSurface).first
+    }
+    host.layoutSubtreeIfNeeded()
+    let surface = try #require(editorSurface(host))
+    let clip = surface.scroll.contentView
+    let text = try #require(surface.scroll.documentView as? NSTextView)
+    for _ in 0..<200 where text.string != short.text { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(text.string == short.text)
+
+    try await admission.acquire(bytes: 1)
+    host.rootView = editor(long, CodeNavigation(line: 40))
+    for _ in 0..<200 where await cache.diagnosticSubscriberCount == 0 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let waitingOrigin = clip.bounds.minY
+    await admission.release(bytes: 1)
+    #expect(waitingOrigin == 0)
+    for _ in 0..<200 where text.string != long.text { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(text.string == long.text)
+    #expect(abs(clip.bounds.minY - 800) < 1)
+
+    host.rootView = editor(long, CodeNavigation(line: 119))
+    for _ in 0..<200 where clip.bounds.minY < 801 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(clip.bounds.contains(NSPoint(x: clip.bounds.midX, y: 119 * 20 + 8)))
+    #expect(abs(clip.bounds.maxY - text.frame.maxY) <= 0.5)
+}
+
 @Test @MainActor func repeatedEditorUpdatesAndClosingOneColumnPreserveOtherIndexSubscriber() async throws {
     _ = NSApplication.shared
     let admission = WorkAdmission(maximumJobs: 1)

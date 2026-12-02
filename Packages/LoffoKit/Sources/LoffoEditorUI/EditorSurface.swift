@@ -64,6 +64,19 @@ import LoffoDomain
         guard abs(text.frame.height - height) > 0.5 else { return }
         text.setFrameSize(NSSize(width: text.frame.width, height: height))
     }
+
+    static func scrollDocument(in scroll: NSScrollView, to proposedOrigin: NSPoint) {
+        let clip = scroll.contentView
+        let target = NSRect(origin: proposedOrigin, size: clip.bounds.size)
+        var origin = clip.constrainBoundsRect(target).origin
+        if let frame = scroll.documentView?.frame {
+            // Programmatic jumps end at the fixed-height document edge even if AppKit allows overscroll.
+            let lastOrigin = max(frame.minY, frame.maxY - clip.bounds.height)
+            origin.y = min(max(frame.minY, origin.y), lastOrigin)
+        }
+        clip.scroll(to: origin)
+        scroll.reflectScrolledClipView(clip)
+    }
 }
 
 @MainActor final class LineGutter: NSView {

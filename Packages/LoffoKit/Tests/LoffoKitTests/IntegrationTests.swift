@@ -6,6 +6,7 @@ import LoffoDiff
 import LoffoDocument
 import LoffoDomain
 import LoffoEditorUI
+import LoffoSyntax
 import SwiftUI
 import Testing
 import os
@@ -343,6 +344,17 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     let refoldedStarts = model.presentation?.hunkStarts ?? []
     model.navigateHunk(-1)
     #expect(model.navigation?.line == refoldedStarts.first)
+
+    model.navigateHunk(1)
+    #expect(model.hunkCursor == 1)
+    let singleChange = original.replacingOccurrences(of: "line 5\n", with: "changed 5\n")
+    try singleChange.write(to: file, atomically: true, encoding: .utf8)
+    model.refresh(immediate: true, selectedFileChanged: true)
+    for _ in 0..<400 where model.hunkCount != 1 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.hunkCount == 1)
+    #expect(model.hunkCursor == 0)
+    model.navigateHunk(-1)
+    #expect(model.navigation?.line == model.presentation?.hunkStarts.first)
 }
 
 @Test @MainActor func watcherReportsMissingRootsAndCancelsLeases() async throws {
@@ -619,7 +631,9 @@ private actor CountingTreeSyntax: SyntaxProviding {
     let sourceCalls = await syntax.calls
     let unified = try #require(model.presentation)
     #expect(!unified.text.contains("sentinel"))
+    #expect(!model.sideBySideEnabled)
     model.setSideBySideEnabled(true)
+    #expect(model.sideBySideEnabled)
     for _ in 0..<500 where model.presentation?.sideBySide == nil {
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -635,6 +649,7 @@ private actor CountingTreeSyntax: SyntaxProviding {
     #expect(comparisonsAfterLayoutChange == comparisons)
 
     model.setSideBySideEnabled(false)
+    #expect(!model.sideBySideEnabled)
     #expect(model.presentation?.sideBySide == nil)
     #expect(model.presentation?.estimatedCacheBytes == unified.estimatedCacheBytes)
     comparisons = await diff.callCount()
@@ -1033,6 +1048,29 @@ private struct LimitedSyntax: SyntaxProviding {
     #expect(
         !FileManager.default.fileExists(
             atPath: fixture.folder.url.appendingPathComponent("filter-was-run").path))
+}
+
+@Test func emptyGitAttributeValuesPreserveComparisonLimits() async throws {
+    let fixture = try GitFixture()
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let attributes = fixture.folder.url.appendingPathComponent(".gitattributes")
+    let path = "sample.txt"
+    try "sample.txt text= -diff\n".write(to: attributes, atomically: true, encoding: .utf8)
+    do {
+        try await workspace.validateComparison(in: fixture.folder.url, path: path)
+        Issue.record("A path marked -diff must report a binary comparison")
+    } catch WorkspaceFailure.binary {}
+
+    try "sample.txt text= filter=sample\n".write(to: attributes, atomically: true, encoding: .utf8)
+    do {
+        try await workspace.validateComparison(in: fixture.folder.url, path: path)
+        Issue.record("A configured filter must report an unsupported comparison")
+    } catch WorkspaceFailure.unsupportedAttribute(let attribute) {
+        #expect(attribute == "filter")
+    }
+
+    try "sample.txt text=\n".write(to: attributes, atomically: true, encoding: .utf8)
+    try await workspace.validateComparison(in: fixture.folder.url, path: path)
 }
 
 @Test @MainActor func corruptGitIndexKeepsFilesVisibleAndReportsLimitedListing() async throws {
@@ -1853,6 +1891,29 @@ private final class GitFixture {
     #expect(listing.isLimited)
 }
 
+@Test func gitListingsReportAmbiguousUnicodeSpellingsWithoutCombiningTheirChanges() throws {
+    let composed = "caf\u{e9}.txt"
+    let decomposed = "cafe\u{301}.txt"
+    let tracked = Data(":100644 000000 0 0 D\0\(composed)\0".utf8)
+    let untracked = Data("\(decomposed)\0readme.txt\0".utf8)
+    let unmerged = Data("100644 0 2\t\(composed)\0".utf8)
+    let cached = Data("100644 0 0\t\(composed)\0".utf8)
+
+    for listing in [
+        GitPathListing.decode(Data("\(composed)\0\(decomposed)\0\(composed)\0readme.txt\0".utf8)),
+        GitPathListing.changes(tracked: tracked, untracked: untracked, unmerged: unmerged),
+        GitPathListing.initial(cached: cached, missing: Data(), untracked: untracked, unmerged: unmerged),
+    ] {
+        #expect(listing.isLimited)
+        #expect(listing.files.map(\.path) == ["readme.txt"])
+    }
+    let repeated = GitPathListing.decode(Data("\(decomposed)\0\(decomposed)\0".utf8))
+    #expect(!repeated.isLimited)
+    let only = try #require(repeated.files.first)
+    #expect(repeated.files.count == 1)
+    #expect(only.path.utf8.elementsEqual(decomposed.utf8))
+}
+
 @Test func gitChangeListingMarksEveryUnmergedStageAsConflict() {
     let status = Data(":100644 100644 0 0 M\0conflict.swift\0".utf8)
     let untracked = Data()
@@ -2082,9 +2143,41 @@ private actor CountingInitialFilesWorkspace: WorkspaceReading {
 }
 
 @MainActor private final class ActiveTestObserver: FileObserving {
+    private(set) var observedFiles: [URL] = []
+
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
-        ActiveTestLease()
+        observedFiles.append(url)
+        return ActiveTestLease()
     }
+}
+
+@Test @MainActor func invalidFileSelectionIsRejectedBeforeInstallingAnObserver() async throws {
+    let folder = try TemporaryFolder()
+    let path = "source.swift"
+    try "let source = 1".write(to: folder.url.appendingPathComponent(path), atomically: true, encoding: .utf8)
+    let observer = ActiveTestObserver()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: nil), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: observer)
+    defer { model.close() }
+    await model.open(folder.url)
+    model.select(path)
+    for _ in 0..<200 where model.presentation == nil { try await Task.sleep(for: .milliseconds(5)) }
+    let original = try #require(model.presentation)
+    let observed = observer.observedFiles
+    for invalid in ["", "/source.swift", "./source.swift", "../source.swift", "dir//file", "a\0b"] {
+        model.select(invalid)
+        #expect(
+            model.error
+                == WorkspaceFailure.unavailable("The file path is outside the opened folder.")
+                .localizedDescription)
+        #expect(model.selected == path)
+        #expect(model.presentation?.id == original.id)
+        #expect(observer.observedFiles == observed)
+    }
+    model.select(path)
+    #expect(model.error == nil)
+    #expect(observer.observedFiles.count == observed.count + 1)
 }
 
 private actor ChangingObservationPathsWorkspace: WorkspaceReading {

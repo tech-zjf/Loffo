@@ -6,6 +6,7 @@ import LoffoDomain
 import LoffoEditorUI
 import LoffoFeatures
 import LoffoInfrastructure
+import LoffoSyntax
 import SwiftUI
 
 @main struct LoffoApp: App {
@@ -23,8 +24,10 @@ import SwiftUI
 
 @MainActor private final class Services {
     let workspace: LocalWorkspace
+    let editorThemes: EditorThemeSettings
     let videoPreview: WorkspaceVideoPreviewProvider
     let syntax: SyntaxPool
+    let markdown: MarkdownPreviewParser
     let diff: LineDiff
     let watcher = FileWatchHub()
     let readAdmission = WorkAdmission(maximumJobs: 4, maximumBytes: 4)
@@ -47,6 +50,7 @@ import SwiftUI
         editorContentIndexCache = EditorContentIndexCache(admission: admission)
         outlineProjectionCache = OutlineProjectionCache(admission: admission)
         syntax = SyntaxPool(admission: admission)
+        markdown = MarkdownPreviewParser(admission: admission)
         diff = LineDiff(admission: admission)
         // Use an installed executable directly; never invoke the CLT installer shim.
         let supplied = ProcessInfo.processInfo.environment["LOFFO_GIT_EXECUTABLE"]
@@ -61,6 +65,7 @@ import SwiftUI
             gitExecutable: path.map { URL(fileURLWithPath: $0) },
             previewAdmission: previewAdmission)
         videoPreview = WorkspaceVideoPreviewProvider(workspace: workspace)
+        editorThemes = EditorThemeSettings(workspace: workspace, admission: admission)
         let pressure = DispatchSource.makeMemoryPressureSource(
             eventMask: [.warning, .critical], queue: .main)
         pressure.setEventHandler { [weak self] in
@@ -151,10 +156,10 @@ private struct WindowRoot: View {
                 navigationIndices: services.navigationIndices,
                 editorContentIndexCache: services.editorContentIndexCache,
                 outlineProjectionCache: services.outlineProjectionCache,
-                thumbnailDisplay: services.thumbnailDisplay))
+                thumbnailDisplay: services.thumbnailDisplay, editorThemes: services.editorThemes))
     }
     var body: some View {
-        WorkspaceView(model: model).background {
+        WorkspaceView(model: model, markdown: services.markdown).background {
             if BenchmarkProbe.enabled { BenchmarkWindowBinding(model: model) }
         }.task { [services] in
             let args = ProcessInfo.processInfo.arguments

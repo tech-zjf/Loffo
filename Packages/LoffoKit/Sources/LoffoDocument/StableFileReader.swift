@@ -182,7 +182,7 @@ enum StableFileReader {
         in root: URL, path: String, limit: Int, expectedRootIdentity: WorkspaceRootIdentity?,
         afterTraversal: () throws -> Void = {}
     ) throws -> Data {
-        let parts = try validatedComponents(of: path)
+        let parts = try WorkspaceRelativePath.components(of: path)
         let rootDescriptor = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard rootDescriptor >= 0 else {
             if expectedRootIdentity != nil { throw rootIdentityLookupFailure(errno) }
@@ -251,20 +251,10 @@ enum StableFileReader {
         return WorkspaceRootIdentity(device: UInt64(opened.st_dev), inode: UInt64(opened.st_ino))
     }
 
-    private static func validatedComponents(of path: String) throws -> [String] {
-        // POSIX separates components at every slash, including before a combining mark.
-        let parts = path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
-            .map(String.init)
-        guard !parts.isEmpty, !path.utf8.contains(0),
-            parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
-        else { throw WorkspaceFailure.unavailable("The file path is outside the opened folder.") }
-        return parts
-    }
-
     static func openReadLease(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) throws -> VerifiedFileReadLease {
-        let parts = try validatedComponents(of: path)
+        let parts = try WorkspaceRelativePath.components(of: path)
 
         let rootDescriptor = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard rootDescriptor >= 0 else {

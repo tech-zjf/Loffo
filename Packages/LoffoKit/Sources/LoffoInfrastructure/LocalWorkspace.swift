@@ -143,6 +143,15 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     public func read(_ url: URL) async throws -> TextSnapshot { try await documents.read(url) }
+    public func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data {
+        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        guard (0...TextLimits.bytes).contains(maximumBytes) else { throw WorkspaceFailure.tooLarge }
+        let resolved = try await io.run { url.resolvingSymlinksInPath() }
+        return try await documents.readPreviewData(
+            in: resolved.deletingLastPathComponent(), path: resolved.lastPathComponent,
+            limit: maximumBytes, expectedRootIdentity: nil)
+    }
+
     public func imagePreview(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> ImagePreview {
@@ -883,18 +892,24 @@ public actor LocalWorkspace: WorkspaceReading {
 
     public func validateComparison(in root: URL, path: String) async throws {
         guard let git else { throw WorkspaceFailure.unavailable("Git is unavailable.") }
+        let names = ["text", "eol", "filter", "working-tree-encoding", "ident", "diff"]
         let attributes = try await git.run(
-            [
-                "check-attr", "-z", "text", "eol", "filter", "working-tree-encoding", "ident", "diff", "--",
-                path,
-            ], at: root)
+            ["check-attr", "-z"] + names + ["--", path], at: root)
         guard attributes.status == 0 else {
             throw WorkspaceFailure.unavailable("This folder does not have an available Git baseline.")
         }
-        let fields = attributes.data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        // Each record is path NUL name NUL value NUL. An explicitly empty value is still a field.
+        let fields = attributes.data.split(separator: 0, omittingEmptySubsequences: false)
+        guard fields.count == names.count * 3 + 1, fields.last?.isEmpty == true else {
+            throw WorkspaceFailure.unavailable("Git returned incomplete comparison attributes.")
+        }
         var attrs: [String: String] = [:]
-        for offset in stride(from: 0, to: fields.count - 2, by: 3) {
-            attrs[fields[offset + 1]] = fields[offset + 2]
+        for index in names.indices {
+            let name = String(decoding: fields[index * 3 + 1], as: UTF8.self)
+            attrs[name] = String(decoding: fields[index * 3 + 2], as: UTF8.self)
+        }
+        guard names.allSatisfy({ attrs[$0] != nil }) else {
+            throw WorkspaceFailure.unavailable("Git returned incomplete comparison attributes.")
         }
         for key in ["filter", "working-tree-encoding", "ident"] {
             if let value = attrs[key], value != "unspecified", value != "unset" {
@@ -902,6 +917,13 @@ public actor LocalWorkspace: WorkspaceReading {
             }
         }
         if attrs["diff"] == "unset" { throw WorkspaceFailure.binary }
+    }
+
+    public func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
+    {
+        guard let git else { return false }
+        try await validateComparison(in: root, path: path)
+        return try await Self.headRevision(git, in: root) == revision
     }
 
     static func enumerate(

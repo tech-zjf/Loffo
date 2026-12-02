@@ -1,0 +1,156 @@
+{
+  "loffoIdleStarts": [
+    {
+      "appSHA256": "9ebb974a2019b25d79482dfe36227704ca622de45649bfa1dfb94ac632231d80",
+      "timestampUTC": "2026-12-02T13:03:15Z",
+      "method": "proc_pid_rusage-v4",
+      "screenHz": 60,
+      "windowWidthHeight": [
+        1280,
+        720
+      ],
+      "listedFiles": 10000,
+      "gitChanges": 100,
+      "syntaxSpans": 80000,
+      "fixtureSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d",
+      "initialTreeFootprintBytes": 91538368,
+      "nextObservedUTC": "2026-12-02T13:03:20Z",
+      "nextObservedForeground": "automation-host",
+      "accepted60sInterval": false
+    },
+    {
+      "appSHA256": "9ebb974a2019b25d79482dfe36227704ca622de45649bfa1dfb94ac632231d80",
+      "timestampUTC": "2026-12-02T13:04:27Z",
+      "method": "proc_pid_rusage-v4",
+      "screenHz": 60,
+      "windowWidthHeight": [
+        1280,
+        720
+      ],
+      "listedFiles": 10000,
+      "gitChanges": 100,
+      "syntaxSpans": 80000,
+      "fixtureSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d",
+      "initialTreeFootprintBytes": 91538416,
+      "nextObservedUTC": "2026-12-02T13:04:32Z",
+      "nextObservedForeground": "automation-host",
+      "accepted60sInterval": false
+    },
+    {
+      "appSHA256": "ceef56cdeae44994a35491efbe64d64c402b2ebb6e6d4c48463b6b38523f7302",
+      "timestampUTC": "2026-12-02T13:06:45Z",
+      "method": "proc_pid_rusage-v4",
+      "screenHz": 60,
+      "windowWidthHeight": [
+        1280,
+        720
+      ],
+      "listedFiles": 10000,
+      "gitChanges": 100,
+      "syntaxSpans": 80000,
+      "fixtureSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d",
+      "initialTreeFootprintBytes": 92111856,
+      "nextObservedUTC": "2026-12-02T13:06:50Z",
+      "nextObservedForeground": "automation-host",
+      "accepted60sInterval": false
+    }
+  ],
+  "competitorPointChecks": [
+    {
+      "editor": "zed",
+      "version": "1.30.2",
+      "binarySHA256": "b16ca761572461f665b8544ff9f0005edfd378d19949c5a84188759511a1b9a7",
+      "status": "incomplete",
+      "osBuild": "25G241",
+      "expectedBounds": [
+        [
+          1832,
+          284
+        ],
+        [
+          1280,
+          720
+        ]
+      ],
+      "settledSeconds": 30.004826832999242,
+      "fixtureRechecked": true,
+      "reason": "Unexpected window, changed surface identity or external overlap",
+      "branch": "benchmark",
+      "trust": "trusted",
+      "highlightedSyntax": true,
+      "oneEditorWindow": true,
+      "changedFiles": 100,
+      "fixtureSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d",
+      "observedAtUTC": "2026-12-02T13:18:39Z",
+      "frontmost": true,
+      "nonTargetOverlaps": [
+        {
+          "area": [
+            [
+              1832,
+              284
+            ],
+            [
+              1280,
+              720
+            ]
+          ],
+          "layer": 2147483629,
+          "ownedByTarget": false
+        },
+        {
+          "area": [
+            [
+              2089,
+              346
+            ],
+            [
+              126,
+              126
+            ]
+          ],
+          "layer": 102,
+          "ownedByTarget": false
+        },
+        {
+          "area": [
+            [
+              1832,
+              284
+            ],
+            [
+              1280,
+              720
+            ]
+          ],
+          "layer": 0,
+          "ownedByTarget": false
+        },
+        {
+          "area": [
+            [
+              1832,
+              284
+            ],
+            [
+              1280,
+              720
+            ]
+          ],
+          "layer": 0,
+          "ownedByTarget": false
+        }
+      ]
+    },
+    {
+      "editor": "vscode",
+      "version": "1.148.0",
+      "binarySHA256": "38af459b440e3e57b983affc83ae48ced6fe820f642f771cf885ca5bee68a5c0",
+      "osBuild": "25G241",
+      "status": "incomplete",
+      "reason": "Trusted workspace, highlighted document and Git changes could not be verified in the isolated window",
+      "fixtureRechecked": true,
+      "fixtureSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d"
+    }
+  ]
+}

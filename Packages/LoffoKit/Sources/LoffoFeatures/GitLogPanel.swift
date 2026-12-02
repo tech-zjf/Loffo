@@ -19,10 +19,12 @@ struct GitLogPanel: View {
                                     GraphCell(row: row).frame(width: graphWidth)
                                 }
                                 Text(commit.subject).lineLimit(1).help(commit.subject)
+                                    .font(LoffoTypography.listRow)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(
                                     commit.committedAt?.formatted(date: .abbreviated, time: .shortened) ?? ""
                                 )
+                                .monospacedDigit().lineLimit(1)
                                 .frame(width: 120, alignment: .leading)
                                 Text(commit.author).lineLimit(1).help(commit.author)
                                     .frame(width: 84, alignment: .leading)
@@ -40,10 +42,10 @@ struct GitLogPanel: View {
                             Text(L10n.text("Author")).frame(width: 84, alignment: .leading)
                             Text(L10n.text("Commit")).frame(width: 64, alignment: .leading)
                         }.padding(.horizontal, 10).frame(height: 28)
-                            .fontWeight(.semibold).foregroundStyle(LoffoPalette.secondary)
+                            .font(LoffoTypography.section).foregroundStyle(LoffoPalette.secondary)
                             .background(LoffoPalette.canvas).overlay(alignment: .bottom) { Divider() }
                     }
-                }.font(.system(size: 11)).frame(width: tableWidth, alignment: .topLeading)
+                }.font(LoffoTypography.metadata).frame(width: tableWidth, alignment: .topLeading)
             }
         }.background(LoffoPalette.canvas)
     }

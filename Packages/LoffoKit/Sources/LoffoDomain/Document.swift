@@ -330,7 +330,7 @@ public enum WorkspaceFailure: Error, Sendable, LocalizedError {
         switch self {
         case .tooLarge: DomainStrings.text("This file exceeds the prototype's 2 MB reading limit.")
         case .binary:
-            DomainStrings.text("This is a binary file. Image and binary previews are not available yet.")
+            DomainStrings.text("This operation requires a text file.")
         case .invalidEncoding:
             DomainStrings.text("This file is not valid UTF-8. Its contents have not been modified.")
         case .workspaceRootChanged:
@@ -403,7 +403,10 @@ public protocol WorkspaceReading: Sendable {
     ) async throws -> RepositoryHistoryPage
     func branch(in root: URL) async throws -> String
     func validateComparison(in root: URL, path: String) async throws
+    func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
     func files(in root: URL) async throws -> FileListing
+    /// Read a file explicitly chosen in the system panel, without applying source-line decoding limits.
+    func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data
     func read(_ url: URL) async throws -> TextSnapshot
     func readDeletedOrCurrent(_ url: URL) async throws -> TextSnapshot
     func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot
@@ -421,6 +424,10 @@ public protocol WorkspaceReading: Sendable {
 }
 
 extension WorkspaceReading {
+    public func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data {
+        throw CocoaError(.featureUnsupported)
+    }
+
     public func imagePreview(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> ImagePreview {
@@ -470,6 +477,13 @@ public enum WorkspaceChange: Sendable {
     case fileContents([URL])
     case rescan
 }
+
+/// A content notification confirms a regular file was modified without replacing it.
+public enum ObservedFileChange: Sendable {
+    case contents
+    case requiresValidation
+}
+
 extension ObservationLease {
     public func waitUntilReady() async {}
     public func retry() async {}
@@ -480,6 +494,10 @@ extension ObservationLease {
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease
     func observe(
         _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease
+    func observeFileChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (ObservedFileChange) -> Void,
         onStatusChange: @escaping @MainActor @Sendable () -> Void
     ) -> any ObservationLease
     func observeWorkspaceChanges(
@@ -493,6 +511,13 @@ extension FileObserving {
         onStatusChange: @escaping @MainActor @Sendable () -> Void
     ) -> any ObservationLease {
         observe(url, onChange: onChange)
+    }
+
+    public func observeFileChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (ObservedFileChange) -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease {
+        observe(url, onChange: { onChange(.requiresValidation) }, onStatusChange: onStatusChange)
     }
 
     public func observeWorkspaceChanges(
@@ -538,4 +563,8 @@ extension WorkspaceReading {
     public func history(in root: URL, path: String) async throws -> [FileCommit] { [] }
     public func branch(in root: URL) async throws -> String { "HEAD" }
     public func validateComparison(in root: URL, path: String) async throws {}
+    public func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
+    {
+        false
+    }
 }

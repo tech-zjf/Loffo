@@ -46,12 +46,12 @@ public enum TextLimits {
         var total = 0
         for (index, row) in rows.enumerated() {
             if index.isMultiple(of: 1_024) { try Task.checkCancellation() }
-            let length = row.utf8.count + (row.hasSuffix("\n") ? 0 : 1)
+            let length = DiffDisplayLine(row).byteCount
             guard length <= byteLimit - total else { throw WorkspaceFailure.tooLarge }
             total += length
         }
         try validateLines(
-            in: rows.lazy.map { $0.hasSuffix("\n") ? $0 : $0 + "\n" }, lineLimit: 2 * lines + 1
+            in: rows.lazy.map { DiffDisplayLine($0).text }, lineLimit: 2 * lines + 1
         ) { _ in }
     }
 

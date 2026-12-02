@@ -1,9 +1,9 @@
 import AppKit
 import LoffoDesignSystem
 import LoffoDiff
-import LoffoDocument
 import LoffoDomain
 import LoffoInfrastructure
+import LoffoSyntax
 import SwiftUI
 import Testing
 
@@ -44,6 +44,42 @@ import Testing
     #expect(atMinimum.width == minimum && !atMinimum.isCollapsed)
     #expect(beforeThreshold.width == minimum && !beforeThreshold.isCollapsed)
     #expect(atThreshold.width == 0 && atThreshold.isCollapsed)
+}
+
+@Test @MainActor func horizontallyScrollingMarkdownTableKeepsEveryRowInItsViewport() async throws {
+    _ = NSApplication.shared
+    func cells(_ values: [String]) -> [[MarkdownInline]] {
+        values.map { [MarkdownInline(text: $0)] }
+    }
+    let table = MarkdownTable(
+        alignments: [.leading, .center, .trailing, .leading],
+        header: cells(["Item", "State", "Count", "Notes"]),
+        rows: [
+            cells(["Intake", "Active", "42", String(repeating: "中文 and English ", count: 12)]),
+            cells(["Setup", "Paused", "7", "Short note"]),
+            cells(["Checks", "Ready", "1031", "Sample count"]),
+        ])
+    let host = NSHostingView(rootView: LoffoScrollView { MarkdownTableView(table: table) })
+    let window = NSWindow(
+        contentRect: NSRect(x: 50, y: 50, width: 404, height: 720),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+
+    var horizontal: NSScrollView?
+    for _ in 0..<20 {
+        host.layoutSubtreeIfNeeded()
+        horizontal = viewDescendants(host).compactMap { $0 as? NSScrollView }
+            .first { $0.hasHorizontalScroller && $0.contentView.documentRect.height > 0 }
+        if horizontal != nil { break }
+        await Task.yield()
+    }
+    let scroll = try #require(horizontal)
+    let clip = scroll.contentView
+    #expect(clip.documentRect.width > clip.bounds.width)
+    #expect(clip.documentRect.height <= clip.bounds.height + 1)
 }
 
 @Test @MainActor func navigationAndFileSidebarHaveSeparateOpaqueSurfaces() async throws {
@@ -417,6 +453,90 @@ import Testing
     }
 }
 
+@Test @MainActor func readingScrollThumbsStayRectangularInsideCardAtBothEnds() async throws {
+    _ = NSApplication.shared
+    let folder = try TemporaryFolder()
+    let row = "// " + String(repeating: "word ", count: 100) + "\n"
+    let source = String(repeating: row, count: 200)
+    let workspace = LayoutWorkspace(path: "example.ts", text: source)
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: FileWatchHub())
+    await model.open(folder.url)
+    model.select(workspace.path)
+    let host = NSHostingView(rootView: WorkspaceView(model: model))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer {
+        model.close()
+        window.close()
+    }
+    var surface: EditorSurface?
+    for _ in 0..<200 {
+        host.layoutSubtreeIfNeeded()
+        surface = viewDescendants(host).compactMap { $0 as? EditorSurface }.first
+        if (surface?.scroll.documentView as? NSTextView)?.string == source { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let editor = try #require(surface)
+    let scroll = editor.scroll
+    let card = RoundedRectangle(cornerRadius: LoffoMetrics.radius, style: .circular).path(in: editor.bounds)
+    let bars = try [#require(scroll.verticalScroller), #require(scroll.horizontalScroller)]
+    let clip = scroll.contentView
+    for value in [0.0, 1.0] {
+        let end = NSPoint(x: clip.documentRect.maxX, y: clip.documentRect.maxY)
+        let origin = NSPoint(x: end.x * value, y: end.y * value)
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+        for bar in bars {
+            #expect(bar.isEnabled && !bar.isHidden)
+            #expect(abs(bar.doubleValue - value) < 0.001)
+            let ink = try rectangularInkBounds(of: bar)
+            #expect(min(ink.width, ink.height) == LoffoScroller.thumbThickness)
+            let thumb = ink.insetBy(dx: 0.5, dy: 0.5)
+            for x in [thumb.minX, thumb.maxX] {
+                for y in [thumb.minY, thumb.maxY] {
+                    let point = NSPoint(x: x, y: y)
+                    #expect(card.contains(bar.convert(point, to: editor)))
+                    #expect(
+                        bar.testPart(bar.convert(point, to: nil)) == .knob,
+                        "Painted pixel \(point) at \(value), native knob \(bar.rect(for: .knob))")
+                }
+            }
+        }
+    }
+}
+
+@MainActor private func rectangularInkBounds(of bar: NSScroller) throws -> NSRect {
+    let bitmap = try #require(
+        NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(bar.bounds.width), pixelsHigh: Int(bar.bounds.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32))
+    let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    context.cgContext.translateBy(x: 0, y: bar.bounds.height)
+    context.cgContext.scaleBy(x: 1, y: -1)
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context.cgContext, flipped: true)
+    context.cgContext.clear(bar.bounds)
+    bar.drawKnob()
+    var ink = NSRect.null
+    var pixels = 0
+    for y in 0..<bitmap.pixelsHigh {
+        // Ignore half-covered pixels whose centers can lie on NSRect's exclusive upper edge.
+        for x in 0..<bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.3 {
+            ink = ink.union(NSRect(x: x, y: y, width: 1, height: 1))
+            pixels += 1
+        }
+    }
+    try #require(pixels > 0)
+    #expect(CGFloat(pixels) == ink.width * ink.height, "The entire rectangle, including its ends, is filled")
+    return ink
+}
+
 @Test @MainActor func localWorkspaceChromeShowsProjectNameWithoutAccountOrParentFolder() async throws {
     _ = NSApplication.shared
     let model = WorkspaceModel(
@@ -532,11 +652,12 @@ import Testing
 
 private struct LayoutWorkspace: WorkspaceReading {
     let path: String
+    var text = "export const greeting = \"你好 👩🏽‍💻 مرحبا\";\n"
     func files(in root: URL) -> FileListing {
         .init(files: [ProjectFile(path: path)], isLimited: false, usesGitIgnore: true)
     }
     func read(_ url: URL) -> TextSnapshot {
-        .init(url: url, version: 1, text: "export const greeting = \"你好 👩🏽‍💻 مرحبا\";\n")
+        .init(url: url, version: 1, text: text)
     }
     func baseline(in root: URL, path: String, workingText: String) -> ComparisonInput {
         .init(before: "", after: workingText, label: "fixture")

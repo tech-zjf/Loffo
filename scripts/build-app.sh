@@ -32,43 +32,39 @@ if [ -z "$signing_identity" ]; then
     allow_adhoc=true
 fi
 
-swift build --package-path "$root/Apps/Loffo" -c "$configuration"
+swift build --package-path "$root/Apps/Loffo" -c "$configuration" --only-use-versions-from-resolved-file
 bin=$(swift build --package-path "$root/Apps/Loffo" -c "$configuration" --show-bin-path)
 mkdir -p "$root/build"
 staging_directory=$(mktemp -d "$root/build/.Loffo-build.XXXXXX")
 staging="$staging_directory/Loffo.app"
-backup="$root/build/.Loffo-previous-$$.app"
+backup="$staging_directory/previous.app"
+publish_lock="$root/build/.$app_name-publish.lock"
+owns_publish_lock=false
 mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
 cleanup() {
     if [ -d "$backup" ] && [ ! -e "$app" ]; then mv "$backup" "$app"; fi
+    if [ "$owns_publish_lock" = true ]; then rm -f "$publish_lock"; fi
     rm -rf "$staging_directory"
-    rm -rf "$backup"
 }
 trap cleanup EXIT
 
 cp "$bin/Loffo" "$staging/Contents/MacOS/Loffo"
-# Grammar packages may ship SwiftPM resource bundles beside their executable.
-for bundle in "$bin"/*.bundle; do
-    [ -d "$bundle" ] || continue
-    cp -R "$bundle" "$staging/Contents/Resources/"
+# Both SwiftPM backends emit these three product-owned bundles; a missing one is a broken app.
+for module in LoffoDomain LoffoSyntax LoffoFeatures; do
+    cp -R "$bin/LoffoKit_${module}.bundle" "$staging/Contents/Resources/"
 done
-if [ -f "$root/designs/brand/loffo-symbol-transparent.png" ]; then
-    transparent_icon="$root/designs/brand/loffo-symbol-transparent.png"
-    app_icon="$root/assets/brand/loffo-symbol-white-background.png"
-    if [ ! -f "$app_icon" ]; then
-        echo "Missing opaque app icon source: $app_icon" >&2
-        exit 1
-    fi
-    iconset="$root/build/Loffo.iconset"
-    mkdir -p "$iconset"
-    for size in 16 32 128 256 512; do
-        sips -z "$size" "$size" "$app_icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-        retina=$((size * 2))
-        sips -z "$retina" "$retina" "$app_icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-    done
-    iconutil -c icns "$iconset" -o "$staging/Contents/Resources/Loffo.icns"
-    sips -Z 256 "$transparent_icon" --out "$staging/Contents/Resources/LoffoMark.png" >/dev/null
-fi
+transparent_icon="$root/designs/brand/loffo-symbol-transparent.png"
+app_icon="$root/assets/brand/loffo-symbol-white-background.png"
+iconset="$staging_directory/Loffo.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" "$app_icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    retina=$((size * 2))
+    sips -z "$retina" "$retina" "$app_icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$staging/Contents/Resources/Loffo.icns"
+sips -Z 256 "$transparent_icon" --out "$staging/Contents/Resources/LoffoMark.png" >/dev/null
+cp "$root/LICENSE" "$staging/Contents/Resources/LICENSE"
 cp "$root/Apps/Loffo/Info.plist" "$staging/Contents/Info.plist"
 printf 'APPL????' > "$staging/Contents/PkgInfo"
 
@@ -88,6 +84,11 @@ else
 fi
 codesign --verify --deep --strict --verbose=2 "$staging" >/dev/null
 
+if ! /usr/bin/shlock -p "$$" -f "$publish_lock"; then
+    echo "Another build is installing $app_name.app." >&2
+    exit 1
+fi
+owns_publish_lock=true
 if [ -e "$app" ]; then
     mv "$app" "$backup"
 fi

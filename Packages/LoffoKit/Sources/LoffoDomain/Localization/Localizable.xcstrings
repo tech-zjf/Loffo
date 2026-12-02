@@ -211,6 +211,16 @@
         }
       }
     },
+    "Git returned incomplete comparison attributes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned incomplete comparison attributes."
+          }
+        }
+      }
+    },
     "HEAD changed during the scan. Reload to retry.": {
       "localizations": {
         "en": {
@@ -731,12 +741,12 @@
         }
       }
     },
-    "This is a binary file. Image and binary previews are not available yet.": {
+    "This operation requires a text file.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This is a binary file. Image and binary previews are not available yet."
+            "value": "This operation requires a text file."
           }
         }
       }
