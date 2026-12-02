@@ -33,6 +33,13 @@ public actor DocumentStore {
     private let byteLimit = 2 * 1024 * 1024
     public init(io: BoundedIO) { self.io = io }
 
+    public func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot {
+        try await io.run {
+            let root = url.resolvingSymlinksInPath()
+            return OpenedWorkspaceRoot(url: root, identity: try StableFileReader.rootIdentity(at: root))
+        }
+    }
+
     public func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity {
         try await io.run { try StableFileReader.rootIdentity(at: root) }
     }
@@ -54,7 +61,9 @@ public actor DocumentStore {
     }
 
     #if DEBUG
-        public var diagnosticCachedBytes: Int { cached.values.reduce(0) { $0 + $1.snapshot.byteCount } }
+        public var diagnosticCachedBytes: Int {
+            cached.values.reduce(0) { $0 + $1.snapshot.estimatedCacheBytes }
+        }
     #endif
 
     public func read(_ url: URL) async throws -> TextSnapshot {
@@ -137,7 +146,7 @@ public actor DocumentStore {
         defer { signposter.endInterval("snapshotRead", interval) }
         let limit = byteLimit
         let generation = cacheGeneration
-        let text: String? = try await io.run {
+        let text: SnapshotText? = try await io.run {
             do {
                 let data: Data
                 switch key {
@@ -147,7 +156,7 @@ public actor DocumentStore {
                         in: root, path: path, limit: limit,
                         expectedRootIdentity: expectedRootIdentity)
                 }
-                return try TextLimits.decode(data)
+                return try TextLimits.decodeIndexed(data)
             } catch {
                 let failure = error as NSError
                 if failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOENT) { return nil }
@@ -155,9 +164,9 @@ public actor DocumentStore {
             }
         }
         let missing = text == nil
-        let content = text ?? ""
+        let content = text ?? SnapshotText("")
         if generation == cacheGeneration, let previous = cached[key], previous.isMissing == missing,
-            previous.snapshot.text.utf8.elementsEqual(content.utf8)
+            previous.snapshot.text.utf8.elementsEqual(content.text.utf8)
         {
             recency.removeAll { $0 == key }
             recency.append(key)
@@ -165,12 +174,14 @@ public actor DocumentStore {
         }
         sequence += 1
         let observation = Observation(
-            snapshot: TextSnapshot(url: key.url, version: sequence, text: content), isMissing: missing)
+            snapshot: TextSnapshot(url: key.url, version: sequence, content: content), isMissing: missing)
         guard generation == cacheGeneration else { return observation }
         cached[key] = observation
         recency.removeAll { $0 == key }
         recency.append(key)
-        while cached.values.reduce(0, { $0 + $1.snapshot.byteCount }) > 8 * 1024 * 1024 || recency.count > 8 {
+        while cached.values.reduce(0, { $0 + $1.snapshot.estimatedCacheBytes }) > 8 * 1024 * 1024
+            || recency.count > 8
+        {
             cached.removeValue(forKey: recency.removeFirst())
         }
         return observation

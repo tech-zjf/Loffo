@@ -65,17 +65,35 @@ public protocol DiffComputing: Sendable {
     func compare(before: String, after: String) async throws -> DiffResult
 }
 
+/// The two arrays use their original input's UTF-16 coordinates in every display layout.
+package struct ComparisonSyntax: Sendable {
+    package let before: SyntaxHighlights
+    package let after: SyntaxHighlights
+    package let inputBytes: Int
+
+    package init(before: SyntaxHighlights, after: SyntaxHighlights, inputBytes: Int) {
+        self.before = before
+        self.after = after
+        self.inputBytes = inputBytes
+    }
+
+    package var estimatedSpanBytes: Int { (before.spans.count + after.spans.count) * 48 }
+}
+
 public struct CodePresentation: Sendable {
     public let id: UUID
     public let text: String
+    package private(set) var readingContentID: UUID?
+    package private(set) var readingLineStarts: [Int]?
     public let syntax: [SyntaxSpan]
     public let syntaxLimited: Bool
     public let diff: DiffResult?
     public let rows: [PresentedLine]?
     public let hunkStarts: [Int]
-    public let sideBySide: SideBySideProjection?
+    public private(set) var sideBySide: SideBySideProjection?
+    package private(set) var comparisonSyntax: ComparisonSyntax?
     /// Build-time estimate for the immutable data held by the preview cache.
-    public let estimatedCacheBytes: Int
+    public private(set) var estimatedCacheBytes: Int
     public init(
         text: String, syntax: [SyntaxSpan] = [], diff: DiffResult? = nil, rows: [PresentedLine]? = nil,
         hunkStarts: [Int] = [], sideBySide: SideBySideProjection? = nil, syntaxLimited: Bool = false,
@@ -90,5 +108,35 @@ public struct CodePresentation: Sendable {
         self.hunkStarts = hunkStarts
         self.sideBySide = sideBySide
         self.estimatedCacheBytes = max(0, estimatedCacheBytes)
+    }
+
+    package init(
+        result: DiffResult, unified: UnifiedProjection, comparisonSyntax: ComparisonSyntax,
+        projectionLimited: Bool = false
+    ) {
+        self.init(
+            text: unified.text, syntax: unified.syntax, diff: result, rows: unified.rows,
+            hunkStarts: unified.hunkStarts,
+            syntaxLimited: projectionLimited || comparisonSyntax.before.isLimited
+                || comparisonSyntax.after.isLimited,
+            estimatedCacheBytes: unified.estimatedCacheBytes + comparisonSyntax.estimatedSpanBytes)
+        self.comparisonSyntax = comparisonSyntax
+    }
+
+    package func withSideBySide(_ projection: SideBySideProjection?) -> Self {
+        var copy = self
+        copy.estimatedCacheBytes -= sideBySide?.estimatedAdditionalCacheBytes ?? 0
+        copy.sideBySide = projection
+        copy.estimatedCacheBytes += projection?.estimatedAdditionalCacheBytes ?? 0
+        return copy
+    }
+
+    package init(reading snapshot: TextSnapshot, syntax: [SyntaxSpan] = [], syntaxLimited: Bool = false) {
+        self.init(
+            text: snapshot.text, syntax: syntax, syntaxLimited: syntaxLimited,
+            estimatedCacheBytes: snapshot.byteCount * 4 + syntax.count * 48
+                + (snapshot.content.lineStarts?.count ?? 0) * MemoryLayout<Int>.stride)
+        readingContentID = snapshot.content.id
+        readingLineStarts = snapshot.content.lineStarts
     }
 }

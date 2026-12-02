@@ -4,14 +4,17 @@ import LoffoDomain
 
 /// Owns a recursive FSEvents stream for one repository root.
 @MainActor final class RepositoryObservation {
-    typealias StreamSetup = @Sendable (URL, RepositoryObservation) -> StartedStream
+    typealias StreamSetup = @Sendable (URL, RepositoryEventRelay) -> StartedStream
+    private nonisolated static let eventQueue = DispatchQueue(
+        label: "app.loffo.repository-events", qos: .utility)
 
     var listeners: [UUID: @MainActor @Sendable (WorkspaceChange) -> Void] = [:]
     private let root: URL
     private let streamSetup: StreamSetup
     private var stream: FSEventStreamRef?
+    private var eventRelay: RepositoryEventRelay?
     private var startTask: Task<Void, Never>?
-    private var startToken = UUID()
+    var startToken = UUID()
     private var rootChanged = false
     private var stopped = false
 
@@ -38,15 +41,20 @@ import LoffoDomain
         let token = UUID()
         startToken = token
         let root = root
-        let task = Task.detached(priority: .utility) { [self] in
-            let result = streamSetup(root, self)
-            await finishStarting(result, token: token)
+        let relay = RepositoryEventRelay(owner: self, token: token)
+        eventRelay = relay
+        let setup = streamSetup
+        let task = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .utility) { setup(root, relay) }.value
+            self?.finishStarting(result, token: token)
         }
         startTask = task
         // FSEventStreamCreate can block in the system while resolving parent directories.
         // Keep workspace opening independent from that setup; callers can render the initial
         // file tree while the lease remains inactive, and the model retries/refreshes once ready.
     }
+
+    func waitForPendingSetup() async { await startTask?.value }
 
     private func finishStarting(_ result: StartedStream, token: UUID) {
         guard token == startToken, !stopped else {
@@ -55,6 +63,7 @@ import LoffoDomain
         }
         guard result.started, let stream = result.stream else {
             startTask = nil
+            eventRelay = nil
             result.stop()
             return
         }
@@ -62,14 +71,10 @@ import LoffoDomain
         startTask = nil
     }
 
-    private func received(paths: NSArray, flags: UnsafePointer<FSEventStreamEventFlags>, count: Int) {
-        if (0..<count).contains(where: {
-            flags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged) != 0
-        }) {
-            rootChanged = true
-        }
-        let batch = Self.classify(paths: paths, flags: flags, count: count)
-        for listener in listeners.values { listener(batch) }
+    fileprivate func received(_ change: WorkspaceChange, rootChanged: Bool, token: UUID) {
+        guard !stopped, token == startToken else { return }
+        if rootChanged { self.rootChanged = true }
+        for listener in Array(listeners.values) { listener(change) }
     }
 
     func stop() {
@@ -84,10 +89,11 @@ import LoffoDomain
             FSEventStreamRelease(stream)
         }
         stream = nil
+        eventRelay = nil
     }
 
     private static nonisolated func createStream(
-        root: URL, owner: RepositoryObservation
+        root: URL, relay: RepositoryEventRelay
     ) -> StartedStream {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
@@ -96,15 +102,15 @@ import LoffoDomain
 
         var context = FSEventStreamContext(
             version: 0,
-            info: Unmanaged.passUnretained(owner).toOpaque(),
+            info: Unmanaged.passUnretained(relay).toOpaque(),
             retain: { info in
                 guard let info else { return nil }
                 return UnsafeRawPointer(
-                    Unmanaged<RepositoryObservation>.fromOpaque(info).retain().toOpaque())
+                    Unmanaged<RepositoryEventRelay>.fromOpaque(info).retain().toOpaque())
             },
             release: { info in
                 guard let info else { return }
-                Unmanaged<RepositoryObservation>.fromOpaque(info).release()
+                Unmanaged<RepositoryEventRelay>.fromOpaque(info).release()
             },
             copyDescription: nil)
         // Replay changes between choosing the cursor and registering the stream; the caller scans
@@ -115,27 +121,25 @@ import LoffoDomain
                 nil,
                 { _, context, count, eventPaths, flags, _ in
                     guard let context else { return }
-                    let payload = EventCallbackPayload(
-                        context: context, count: count, eventPaths: eventPaths, flags: flags)
-                    MainActor.assumeIsolated {
-                        let owner = Unmanaged<RepositoryObservation>.fromOpaque(payload.context)
-                            .takeUnretainedValue()
-                        let paths =
-                            Unmanaged<CFArray>.fromOpaque(payload.eventPaths)
-                            .takeUnretainedValue() as NSArray
-                        owner.received(paths: paths, flags: payload.flags, count: payload.count)
+                    let owner = Unmanaged<RepositoryEventRelay>.fromOpaque(context)
+                        .takeUnretainedValue()
+                    let paths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as NSArray
+                    let batch = RepositoryObservation.classify(paths: paths, flags: flags, count: count)
+                    let rootChanged = (0..<count).contains {
+                        flags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged) != 0
                     }
+                    owner.submit(batch, rootChanged: rootChanged)
                 }, &context, [root.path] as CFArray, sinceWhen, 0.25,
                 FSEventStreamCreateFlags(
                     kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagFileEvents
                         | kFSEventStreamCreateFlagUseCFTypes))
         else { return StartedStream(stream: nil, started: false) }
 
-        FSEventStreamSetDispatchQueue(stream, DispatchQueue.main)
+        FSEventStreamSetDispatchQueue(stream, Self.eventQueue)
         return StartedStream(stream: stream, started: FSEventStreamStart(stream))
     }
 
-    static func classify(
+    nonisolated static func classify(
         paths: NSArray, flags: UnsafePointer<FSEventStreamEventFlags>, count: Int
     ) -> WorkspaceChange {
         guard count > 0, count <= 512, paths.count == count else { return .rescan }
@@ -153,18 +157,61 @@ import LoffoDomain
         return .fileContents(urls)
     }
 }
+/// Coalesces event batches and bounds main-actor delivery to one pending task per repository root.
+final class RepositoryEventRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    @MainActor private weak var owner: RepositoryObservation?
+    private let token: UUID
+    private var paths: Set<URL> = []
+    private var requiresRescan = false
+    private var rootChanged = false
+    private var isScheduled = false
 
-/// FSEvents invokes this callback synchronously on the configured main queue. The raw pointers are
-/// borrowed only until the callback returns and are consumed inside `MainActor.assumeIsolated`.
-private struct EventCallbackPayload: @unchecked Sendable {
-    let context: UnsafeMutableRawPointer
-    let count: Int
-    let eventPaths: UnsafeMutableRawPointer
-    let flags: UnsafePointer<FSEventStreamEventFlags>
+    @MainActor init(owner: RepositoryObservation, token: UUID) {
+        self.owner = owner
+        self.token = token
+    }
+
+    func submit(_ change: WorkspaceChange, rootChanged: Bool) {
+        let shouldSchedule = lock.withLock {
+            if !requiresRescan {
+                switch change {
+                case .rescan:
+                    paths.removeAll(keepingCapacity: false)
+                    requiresRescan = true
+                case .fileContents(let changedPaths):
+                    paths.formUnion(changedPaths)
+                    if paths.count > 512 {
+                        paths.removeAll(keepingCapacity: false)
+                        requiresRescan = true
+                    }
+                }
+            }
+            self.rootChanged = self.rootChanged || rootChanged
+            guard !isScheduled else { return false }
+            isScheduled = true
+            return true
+        }
+        guard shouldSchedule else { return }
+        Task { @MainActor [weak self] in self?.deliver() }
+    }
+
+    @MainActor private func deliver() {
+        let (change, rootChanged) = lock.withLock { () -> (WorkspaceChange, Bool) in
+            let change: WorkspaceChange = requiresRescan ? .rescan : .fileContents(Array(paths))
+            let rootChanged = self.rootChanged
+            paths.removeAll(keepingCapacity: true)
+            requiresRescan = false
+            self.rootChanged = false
+            isScheduled = false
+            return (change, rootChanged)
+        }
+        owner?.received(change, rootChanged: rootChanged, token: token)
+    }
 }
 
-/// The opaque FSEvent reference moves once from the setup task to the main actor. All stream cleanup
-/// and callbacks are serialized through the main queue after that handoff.
+/// The opaque FSEvent reference moves once from the setup task to the main actor for cleanup. Native
+/// callbacks run on a utility queue and are reduced to one bounded main-actor delivery per root.
 final class StartedStream: @unchecked Sendable {
     let stream: FSEventStreamRef?
     let started: Bool

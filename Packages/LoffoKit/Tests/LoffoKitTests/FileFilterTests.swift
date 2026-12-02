@@ -4,24 +4,45 @@ import Testing
 
 @testable import LoffoFeatures
 
-@Test func fileFilterPrunesUnrelatedFoldersAndKeepsMatchingAncestors() {
+@Test func fileFilterPrunesUnrelatedFoldersAndKeepsMatchingAncestors() throws {
     let files = ["README.md", "src/email/send.ts", "src/email/types.ts", "src/ui/view.ts", "tests/mail.ts"]
         .map { ProjectFile(path: $0) }
-    let tree = FileTreeNode.build(files)
-    let matches = FileTreeNode.matching(tree, query: "SEND")
-    #expect(matches.count == 1)
-    #expect(matches.first?.path == "src")
-    #expect(matches.first?.children?.count == 1)
-    #expect(FileTreeNode.firstFile(in: matches) == "src/email/send.ts")
-    #expect(FileTreeNode.matching(tree, query: "missing").isEmpty)
+    let tree = try FileTreeNode.build(files)
+    let matches = try FileTreeNode.filteredRows(tree, query: "SEND")
+    #expect(matches.map(\.id) == ["src", "src/email", "src/email/send.ts"])
+    #expect(try FileTreeNode.filteredRows(tree, query: "missing").isEmpty)
     #expect(
-        FileTreeNode.firstFile(in: FileTreeNode.matching(tree, query: "src/email")) == "src/email/send.ts")
+        try FileTreeNode.filteredRows(tree, query: "src/email").map(\.id) == [
+            "src", "src/email", "src/email/send.ts", "src/email/types.ts",
+        ])
     #expect(
-        FileTreeNode.matching(files, query: "email").map(\.path) == [
+        try FileTreeNode.matching(files, query: "email").map(\.path) == [
             "src/email/send.ts", "src/email/types.ts",
         ])
-    #expect(FileTreeNode.matching(files, query: "").count == files.count)
-    #expect(FileTreeNode.matching(tree, query: "").count == tree.count)
+    #expect(try FileTreeNode.matching(files, query: "") == files)
+}
+
+@Test func navigationProjectionsWaitForSharedBytesEvenWithWorkersFree() async throws {
+    let capacity = 256 * 1_024
+    let admission = WorkAdmission(maximumJobs: 3, maximumBytes: capacity)
+    let store = NavigationIndexStore(admission: admission)
+    let listing = FileListing(
+        files: [ProjectFile(path: "目录/entry.swift"), ProjectFile(path: "README.md")],
+        isLimited: false, usesGitIgnore: true)
+    #expect(listing.pathUTF8Bytes == "目录/entry.swift".utf8.count + "README.md".utf8.count)
+    try await admission.acquire(bytes: capacity)
+    let tree = Task { try await store.snapshot(for: listing, previous: nil) }
+    let search = Task { try await store.quickOpenIndex(for: listing) }
+    for _ in 0..<500 where await admission.queuedJobs != 2 {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await admission.queuedJobs == 2)
+    #expect(await admission.activeJobs == 1)
+    await admission.release(bytes: capacity)
+    #expect(try await tree.value.completePaths == ["目录/entry.swift", "README.md"])
+    #expect(try await search.value.matching("目录entry").map(\.path) == ["目录/entry.swift"])
+    #expect(await admission.queuedJobs == 0)
+    #expect(await admission.admittedBytes == 0)
 }
 
 @Test func quickOpenUsesSubsequenceMatchingAndRanksCloseMatchesFirst() {
@@ -30,9 +51,60 @@ import Testing
         ProjectFile(path: "Packages/LoffoKit/Sources/LoffoPopover.swift"),
         ProjectFile(path: "README.md"),
     ]
-    let matches = FileTreeNode.quickOpenMatches(files, query: "lop")
+    let matches = QuickOpenIndex(files: files).matching("lop")
     #expect(matches.map(\.path) == ["Packages/LoffoKit/Sources/LoffoPopover.swift"])
-    #expect(FileTreeNode.quickOpenMatches(files, query: "xyz").isEmpty)
+    #expect(QuickOpenIndex(files: files).matching("xyz").isEmpty)
+}
+
+@Test func quickOpenKeepsUnicodeGraphemesAndASCIIRanking() {
+    let paths = [
+        "src/HTTPServer.swift", "src/http_server.swift", "src/otherHTTPServer.swift", "src/有效.swift",
+        "src/cafe\u{301}.txt", "src/👩🏽‍💻.txt", "src/line\r\nbreak.txt", "src/kelvin.txt",
+    ]
+    let index = QuickOpenIndex(files: paths.map { ProjectFile(path: $0) })
+    #expect(index.matching("HTTPSE").map(\.path) == [paths[1], paths[0], paths[2]])
+    #expect(index.matching("有效").map(\.path) == [paths[3]])
+    #expect(index.matching("CAFÉ").map(\.path) == [paths[4]])
+    #expect(index.matching("👩🏽‍💻").map(\.path) == [paths[5]])
+    #expect(index.matching("\r\n").map(\.path) == [paths[6]])
+    #expect(index.matching("\n").isEmpty)
+    #expect(index.matching("Kelvin").map(\.path) == [paths[7]])
+}
+
+@Test func quickOpenSymbolIdentityPreservesCanonicalASCIIAndWholeGraphemes() {
+    let paths = ["界/a\u{037E}b", "界/c\u{1FEF}d", "界/👩🏽‍💻/e", "界/e\r\nf", "界/g\nf"]
+    let index = QuickOpenIndex(files: paths.map { ProjectFile(path: $0) })
+    #expect(index.matching("界;a").isEmpty)
+    #expect(index.matching("a;b").map(\.path) == [paths[0]])
+    #expect(index.matching("c`d").map(\.path) == [paths[1]])
+    #expect(index.matching("👩").isEmpty)
+    #expect(index.matching("界👩🏽‍💻e").map(\.path) == [paths[2]])
+    #expect(index.matching("e\nf").isEmpty)
+    #expect(index.matching("g\nf").map(\.path) == [paths[4]])
+    #expect(index.matching("界未;a").isEmpty)
+}
+
+@Test func quickOpenKeepsWideSymbolsDistinctAndRanksByGraphemePosition() {
+    let alphabet = (0..<130).compactMap { UnicodeScalar(0x4E00 + $0).map(Character.init) }
+    let lastCompact = alphabet[126]
+    let firstWide = alphabet[127]
+    let secondWide = alphabet[128]
+    let paths = [
+        "seed/\(String(alphabet)).txt",
+        "z/\(firstWide)\(secondWide)/target.txt",
+        "a/\(secondWide)\(firstWide)-target.txt",
+        "b/\(firstWide)\(firstWide)target.txt",
+        "c/\(lastCompact)/target.txt",
+        "d/\(lastCompact)\(secondWide)\(lastCompact)tail.txt",
+    ]
+    let index = QuickOpenIndex(files: paths.map { ProjectFile(path: $0) })
+
+    #expect(index.matching("\(firstWide)\(secondWide)target").map(\.path) == [paths[1]])
+    #expect(index.matching("\(secondWide)\(firstWide)target").map(\.path) == [paths[2]])
+    #expect(index.matching("\(firstWide)\(firstWide)target").map(\.path) == [paths[3]])
+    #expect(index.matching("\(lastCompact)target").map(\.path) == [paths[4]])
+    #expect(index.matching("\(lastCompact)\(secondWide)\(lastCompact)tail").map(\.path) == [paths[5]])
+    #expect(index.matching("target").map(\.path) == [paths[2], paths[4], paths[1], paths[3]])
 }
 
 @Test func quickOpenBoundsBroadResultsAcrossStandardRepositorySize() {
@@ -43,6 +115,41 @@ import Testing
     #expect(result.hasMore)
     #expect(result.files.first?.path == "files/group/file00000.txt")
     #expect(!QuickOpenIndex(files: files).search("missing").hasMore)
+}
+
+@Test func quickOpenCollationOperandPreservesExactPathBytes() {
+    let directory = String(repeating: "段/", count: 48)
+    let paths = ["\u{FEFF}\(directory)Cafe\u{301}2.swift", "\(directory)Café10.swift", "\(directory)👩🏽‍💻.swift"]
+    let operands = paths.map { QuickOpenIndex.collationPath($0, graphemeCount: $0.count) }
+
+    #expect(operands.map { Array($0.utf8) } == paths.map { Array($0.utf8) })
+    for left in paths.indices {
+        for right in paths.indices {
+            #expect(
+                operands[left].localizedStandardCompare(operands[right])
+                    == paths[left].localizedStandardCompare(paths[right]))
+        }
+    }
+}
+
+@Test func quickOpenReusesOnlyProvenTiesFromTheSameIndex() {
+    let paths = (0..<500).map { index in
+        ProjectFile(path: String(format: "file%05d%@.swift", index, index.isMultiple(of: 2) ? "-g" : "g"))
+    }
+    let original = QuickOpenIndex(files: Array(paths[100..<500]))
+    var history = QuickOpenTieHistory()
+    for query in ["f", "fi", "fileg", "g", "f"] {
+        let expected = original.search(query)
+        let reused = original.search(query, reusing: &history)
+        #expect(reused.files == expected.files)
+        #expect(reused.hasMore == expected.hasMore)
+    }
+
+    let updated = QuickOpenIndex(files: Array(paths[100..<301]) + paths[0..<100] + paths[301..<400])
+    let refreshed = updated.search("f", reusing: &history)
+    #expect(refreshed.files.first == paths.first)
+    #expect(refreshed.files == updated.search("f").files)
+    #expect(refreshed.hasMore)
 }
 
 @Test func unsupportedAttributeMessageKeepsItsParameter() {
@@ -58,23 +165,40 @@ import Testing
     #expect(!FileTreeNode.ancestors(of: "src/email/send.ts").contains("src/ui"))
 }
 
-@Test func flattenedRowsHonorExpansionWithoutCreatingNestedContainers() {
-    let tree = FileTreeNode.build([
+@Test func flattenedRowsHonorExpansionWithoutCreatingNestedContainers() throws {
+    let tree = try FileTreeNode.build([
         ProjectFile(path: "src/email/send.ts"), ProjectFile(path: "src/email/types.ts"),
         ProjectFile(path: "src/ui/view.ts"), ProjectFile(path: "README.md"),
     ])
-    let collapsed = FileTreeNode.visibleRows(tree, expanded: [], query: "")
+    let collapsed = FileTreeNode.visibleRows(tree, expanded: [])
     #expect(collapsed.map(\.id) == ["src", "README.md"])
     let selected = FileTreeNode.visibleRows(
-        tree, expanded: FileTreeNode.ancestors(of: "src/email/send.ts"), query: "")
+        tree, expanded: FileTreeNode.ancestors(of: "src/email/send.ts"))
     #expect(
         selected.map(\.id) == [
             "src", "src/email", "src/email/send.ts", "src/email/types.ts", "src/ui", "README.md",
         ])
     #expect(selected.map(\.depth) == [0, 1, 2, 2, 1, 0])
-    let filtered = FileTreeNode.visibleRows(tree, expanded: [], query: "VIEW")
+    let filtered = try FileTreeNode.filteredRows(tree, query: "VIEW")
     #expect(filtered.map(\.id) == ["src", "src/ui", "src/ui/view.ts"])
     #expect(filtered.map(\.isExpanded) == [true, true, false])
+}
+
+@Test func incrementalExpansionMatchesFullTreeIncludingRememberedNestedFolders() throws {
+    let nodes = try FileTreeNode.build(
+        ["a/inner/last/z", "a/inner/s", "a/end", "b/inner/t", "b/u", "z"].map { ProjectFile(path: $0) })
+    var expanded: Set<Substring> = ["a/inner", "a/inner/last", "b"]
+    var rows = FileTreeNode.visibleRows(nodes, expanded: expanded)
+    let paths: [Substring] = ["a", "a/inner", "b", "a", "a", "a/inner", "a/inner/last", "b", "b/inner"]
+    for path in paths {
+        let index = try #require(rows.firstIndex { $0.id == path })
+        if !expanded.insert(path).inserted { expanded.remove(path) }
+        FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &rows)
+        let full = FileTreeNode.visibleRows(nodes, expanded: expanded)
+        #expect(rows.map(\.id) == full.map(\.id))
+        #expect(rows.map(\.depth) == full.map(\.depth))
+        #expect(rows.map(\.isExpanded) == full.map(\.isExpanded))
+    }
 }
 
 @Test func expandingAboveViewportPreservesTheVisibleTreeAnchor() {
@@ -93,4 +217,84 @@ import Testing
             currentOffset: 310, changedRowIndex: 2, oldRowCount: 24, newRowCount: 20,
             rowHeight: rowHeight) == 186,
         "Collapsing rows above the viewport must keep the same file visible")
+}
+
+@Test func treeBuildPreservesNaturalOrderAndUnicodeComponents() throws {
+    let marked = "src/\u{301}name.swift"
+    let paths = ["doc10", "src/inner/file", "doc2", marked, "src/inner", marked]
+    let tree = try FileTreeNode.build(paths.map { ProjectFile(path: $0) })
+    #expect(FileTreeNode.ancestors(of: marked) == ["src"])
+    let rows = FileTreeNode.visibleRows(tree, expanded: ["src", "src/inner"])
+    #expect(rows.map(\.id) == ["src", "src/inner", "src/inner/file", marked[...], "doc2", "doc10"])
+    #expect(rows.map(\.depth) == [0, 1, 2, 1, 0, 0])
+}
+
+@Test func treePathSlicesKeepOriginalLeafBytesAndScalarBoundaries() throws {
+    let first = "cafe\u{301}/\u{301}notes/😀.swift"
+    let second = "caf\u{e9}/\u{301}notes/本文.swift"
+    let tree = try FileTreeNode.build([first, second].map { ProjectFile(path: $0) })
+    let rows = FileTreeNode.visibleRows(tree, expanded: FileTreeNode.ancestors(of: second))
+    #expect(rows.map(\.depth) == [0, 1, 2, 2])
+    #expect(rows.map(\.isExpanded) == [true, true, false, false])
+    #expect(Array(rows[1].node.name.utf8) == Array("\u{301}notes".utf8))
+    #expect(Array(rows[1].id.utf8) == Array("cafe\u{301}/\u{301}notes".utf8))
+    let selected = try #require(rows.first { $0.id == second[...] })
+    #expect(Array(selected.node.path.utf8) == Array(second.utf8))
+    let matching = try FileTreeNode.filteredRows(tree, query: "notes/本文")
+    #expect(matching.map(\.id) == ["cafe\u{301}", "cafe\u{301}/\u{301}notes", second[...]])
+}
+
+@Test func treeAndSelectionUseTheSameNormalizedSeparators() throws {
+    let path = "/src//inner/note/"
+    let tree = try FileTreeNode.build([ProjectFile(path: path)])
+    let rows = FileTreeNode.visibleRows(tree, expanded: FileTreeNode.ancestors(of: path))
+    #expect(rows.map(\.id) == ["src", "src/inner", "src/inner/note"])
+}
+
+@Test func compressedDirectoryChainsRemainIndividuallyExpandableAfterBranchSplits() throws {
+    let paths = [
+        "src/core/internal/handlers/action10.swift",
+        "src/core/internal/handlers/action2.swift",
+        "src/core/internal/models/model.swift",
+        "src/core/support/README.md",
+        "src/core/internal",
+        "src/top.swift",
+        "root.swift",
+    ]
+    let tree = try FileTreeNode.build(paths.map { ProjectFile(path: $0) })
+    let matching = try FileTreeNode.filteredRows(tree, query: "src")
+    #expect(
+        matching.map(\.id) == [
+            "src", "src/core", "src/core/internal", "src/core/internal/handlers",
+            "src/core/internal/handlers/action2.swift", "src/core/internal/handlers/action10.swift",
+            "src/core/internal/models", "src/core/internal/models/model.swift",
+            "src/core/support", "src/core/support/README.md", "src/top.swift",
+        ])
+    #expect(matching.map(\.depth) == [0, 1, 2, 3, 4, 4, 3, 4, 2, 3, 1])
+
+    var expanded: Set<Substring> = ["src", "src/core", "src/core/internal"]
+    var visible = FileTreeNode.visibleRows(tree, expanded: expanded)
+    let handlers: Substring = "src/core/internal/handlers"
+    let index = try #require(visible.firstIndex { $0.id == handlers })
+    expanded.insert(handlers)
+    FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &visible)
+    #expect(visible[index + 1].id == "src/core/internal/handlers/action2.swift")
+    #expect(visible.map(\.id) == FileTreeNode.visibleRows(tree, expanded: expanded).map(\.id))
+    expanded.remove(handlers)
+    FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &visible)
+    #expect(visible[index + 1].id == "src/core/internal/models")
+}
+
+@Test func fileIndexTracksListingCompletenessEvenWhenPathsDoNotChange() throws {
+    let files = [ProjectFile(path: "root/one")]
+    let complete = FileListing(files: files, isLimited: false, usesGitIgnore: true)
+    let limited = FileListing(files: files, isLimited: true, usesGitIgnore: true)
+    let initial = try FileTreeSnapshot(limited, previous: nil)
+    #expect(initial.nodes.map(\.id) == ["root"])
+    #expect(initial.completePaths == nil)
+    let promoted = try FileTreeSnapshot(complete, previous: initial)
+    #expect(promoted.treeID == initial.treeID)
+    #expect(promoted.completePaths == ["root/one"])
+    let demoted = try FileTreeSnapshot(limited, previous: promoted)
+    #expect(demoted.treeID == promoted.treeID && demoted.completePaths == nil)
 }

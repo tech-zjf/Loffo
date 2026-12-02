@@ -9,6 +9,8 @@ struct SideBySideDiffView: View {
     let hunkCursor: Int
     let accessibilityName: String
     let syntaxTheme: EditorSyntaxTheme
+    let processingAdmission: WorkAdmission
+    let editorContentIndexCache: EditorContentIndexCache
 
     @State private var viewport = LinkedEditorViewport()
 
@@ -18,7 +20,10 @@ struct SideBySideDiffView: View {
     private func column(_ value: SideBySideColumn) -> CodePresentation {
         CodePresentation(
             text: value.text, syntax: value.syntax, diff: comparison, rows: value.rows,
-            hunkStarts: projection?.hunkStarts ?? [], id: presentation.id)
+            hunkStarts: projection?.hunkStarts ?? [],
+            estimatedCacheBytes: presentation.estimatedCacheBytes / 2
+                + (projection?.estimatedAdditionalCacheBytes ?? 0) / 2,
+            id: presentation.id)
     }
 
     private var splitNavigation: CodeNavigation? {
@@ -34,17 +39,21 @@ struct SideBySideDiffView: View {
                         heading("Before")
                         Rectangle().fill(LoffoPalette.border).frame(width: 1)
                         heading("After")
-                    }.frame(height: 24)
+                    }.frame(height: LoffoMetrics.reviewColumnHeader)
                     HStack(spacing: 0) {
                         CodeEditor(
                             presentation: column(projection.before),
                             navigation: splitNavigation, accessibilityName: "Before \(accessibilityName)",
-                            syntaxTheme: syntaxTheme, diffSide: .before, viewportLink: viewport)
+                            syntaxTheme: syntaxTheme, diffSide: .before, viewportLink: viewport,
+                            processingAdmission: processingAdmission,
+                            editorContentIndexCache: editorContentIndexCache)
                         Rectangle().fill(LoffoPalette.border).frame(width: 1)
                         CodeEditor(
                             presentation: column(projection.after),
                             navigation: splitNavigation, accessibilityName: "After \(accessibilityName)",
-                            syntaxTheme: syntaxTheme, diffSide: .after, viewportLink: viewport)
+                            syntaxTheme: syntaxTheme, diffSide: .after, viewportLink: viewport,
+                            processingAdmission: processingAdmission,
+                            editorContentIndexCache: editorContentIndexCache)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {

@@ -4,7 +4,7 @@ import LoffoDomain
 import OSLog
 import SwiftUI
 
-public enum CodeDiffSide: Sendable, Equatable {
+public enum CodeDiffSide: Sendable, Hashable {
     case before
     case after
 }
@@ -51,10 +51,13 @@ public struct CodeEditor: NSViewRepresentable {
     public let syntaxTheme: EditorSyntaxTheme
     public let diffSide: CodeDiffSide?
     public let viewportLink: LinkedEditorViewport?
+    public let processingAdmission: WorkAdmission
+    public let editorContentIndexCache: EditorContentIndexCache?
     public init(
         presentation: CodePresentation, navigation: CodeNavigation? = nil, accessibilityName: String = "Code",
         syntaxTheme: EditorSyntaxTheme = .standard, diffSide: CodeDiffSide? = nil,
-        viewportLink: LinkedEditorViewport? = nil
+        viewportLink: LinkedEditorViewport? = nil, processingAdmission: WorkAdmission = WorkAdmission(),
+        editorContentIndexCache: EditorContentIndexCache? = nil
     ) {
         self.presentation = presentation
         self.navigation = navigation
@@ -62,9 +65,16 @@ public struct CodeEditor: NSViewRepresentable {
         self.syntaxTheme = syntaxTheme
         self.diffSide = diffSide
         self.viewportLink = viewportLink
+        self.processingAdmission = processingAdmission
+        self.editorContentIndexCache = editorContentIndexCache
     }
 
-    public func makeCoordinator() -> Coordinator { Coordinator() }
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(
+            processingAdmission: processingAdmission,
+            contentIndexCache: editorContentIndexCache
+                ?? EditorContentIndexCache(admission: processingAdmission))
+    }
     public func makeNSView(context: Context) -> NSView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -111,6 +121,8 @@ public struct CodeEditor: NSViewRepresentable {
     }
 
     @MainActor public final class Coordinator {
+        private let processingAdmission: WorkAdmission
+        private let contentIndexCache: EditorContentIndexCache
         private weak var textView: TrackingTextView?
         private weak var scrollView: NSScrollView?
         private weak var ruler: LineGutter?
@@ -126,12 +138,23 @@ public struct CodeEditor: NSViewRepresentable {
         private var latestRequestedID: UUID?
         private var syntaxTheme = EditorSyntaxTheme.standard
         private var applying = false
+        private var preparationTask: Task<Void, Never>?
+        private var preparationID = UUID()
         private var decorating = false
         private var decoratedRange: NSRange?
         private var lastNavigation: UUID?
         private let signposter = OSSignposter(subsystem: "app.loffo", category: "Editor")
         private var observer: NSObjectProtocol?
         private var resizeObserver: NSObjectProtocol?
+
+        init(
+            processingAdmission: WorkAdmission = WorkAdmission(),
+            contentIndexCache: EditorContentIndexCache? = nil
+        ) {
+            self.processingAdmission = processingAdmission
+            self.contentIndexCache =
+                contentIndexCache ?? EditorContentIndexCache(admission: processingAdmission)
+        }
 
         func connect(
             _ text: TrackingTextView, surface: EditorSurface, diffSide: CodeDiffSide? = nil,
@@ -198,55 +221,84 @@ public struct CodeEditor: NSViewRepresentable {
                 decoratedRange = nil
                 if current?.id == value.id { decorate() }
             }
+            // A SwiftUI update can resubmit the same presentation while its first paint is preparing.
+            if latestRequestedID == value.id, let preparationTask, !preparationTask.isCancelled { return }
             latestRequestedID = value.id
             if current?.id == value.id {
                 pending = nil
+                preparationTask?.cancel()
                 return
             }
             guard pending?.id != value.id else { return }
             pending = value
+            preparationTask?.cancel()
             drain()
         }
         private func drain() {
             guard !applying, textView?.isTrackingSelection != true, let next = pending else { return }
             pending = nil
             applying = true
+            let requestID = UUID()
+            preparationID = requestID
+            let sameReadingContent =
+                next.readingContentID != nil && next.readingContentID == current?.readingContentID
             let old = current?.text ?? ""
+            let previousStarts = lineStarts
             let scrollY = Double(scrollView?.contentView.bounds.minY ?? 0)
-            Task { [weak self] in
-                let (patch, restoredY, starts, index) = await Task.detached(
-                    priority: .userInitiated
-                ) {
-                    let patch = TextPatch.between(old, next.text)
-                    let anchor = ScrollAnchor.capture(text: old, y: scrollY)
-                    var starts = [0]
-                    var offset = 0
-                    for character in next.text {
-                        offset += character.utf16.count
-                        if character.isNewline { starts.append(offset) }
+            let cost = max(64 * 1_024, next.estimatedCacheBytes)
+            let contentKey = EditorContentIndexKey(presentationID: next.id, side: diffSide)
+            preparationTask = Task { [weak self, processingAdmission, contentIndexCache] in
+                do {
+                    let index = try await contentIndexCache.index(
+                        for: next, key: contentKey, estimatedBytes: cost,
+                        currentReadingLineStarts: sameReadingContent ? previousStarts : nil)
+                    let patch: TextPatch?
+                    if sameReadingContent {
+                        patch = nil
+                    } else {
+                        patch = try await processingAdmission.run(bytes: cost) {
+                            try TextPatch.between(old, next.text)
+                        }
                     }
-                    return (
-                        patch, anchor.restoredY(in: next.text, patch: patch), starts,
-                        SyntaxSpanIndex(next.syntax)
-                    )
-                }.value
-                guard let self else { return }
-                guard self.latestRequestedID == next.id, self.textView != nil else {
-                    self.applying = false
-                    self.drain()
-                    return
+                    guard let self, self.preparationID == requestID else { return }
+                    guard !Task.isCancelled, self.latestRequestedID == next.id, self.textView != nil else {
+                        self.finishPreparation(requestID)
+                        return
+                    }
+                    if self.textView?.isTrackingSelection == true {
+                        if self.pending == nil { self.pending = next }
+                        self.finishPreparation(requestID)
+                        return
+                    }
+                    if let patch {
+                        let anchor = ScrollAnchor.capture(lineStarts: previousStarts, y: scrollY)
+                        self.apply(
+                            next, patch: patch,
+                            restoredY: anchor.restoredY(lineStarts: index.lineStarts, patch: patch),
+                            capturedY: scrollY, starts: index.lineStarts, index: index.syntax)
+                    } else {
+                        self.current = next
+                        self.syntaxIndex = index.syntax
+                        self.decoratedRange = nil
+                        self.decorate()
+                    }
+                    self.finishPreparation(requestID)
+                } catch is CancellationError {
+                    guard let self, self.preparationID == requestID else { return }
+                    self.finishPreparation(requestID)
+                } catch {
+                    guard let self, self.preparationID == requestID else { return }
+                    Logger(subsystem: "app.loffo", category: "Editor")
+                        .error("Editor preparation failed: \(error.localizedDescription, privacy: .public)")
+                    self.finishPreparation(requestID)
                 }
-                if self.textView?.isTrackingSelection == true {
-                    if self.pending == nil { self.pending = next }
-                    self.applying = false
-                    return
-                }
-                self.apply(
-                    next, patch: patch, restoredY: restoredY, capturedY: scrollY, starts: starts,
-                    index: index)
-                self.applying = false
-                self.drain()
             }
+        }
+        private func finishPreparation(_ requestID: UUID) {
+            guard preparationID == requestID else { return }
+            preparationTask = nil
+            applying = false
+            drain()
         }
         private func apply(
             _ next: CodePresentation, patch: TextPatch, restoredY: Double, capturedY: Double, starts: [Int],
@@ -275,7 +327,7 @@ public struct CodeEditor: NSViewRepresentable {
                         .font: EditorTypography.code,
                         .foregroundColor: NSColor(syntaxTheme.foreground),
                         .paragraphStyle: paragraph,
-                    ], range: NSRange(location: patch.range.location, length: patch.replacement.utf16.count))
+                    ], range: NSRange(location: patch.range.location, length: patch.replacementUTF16Length))
             }
             text.displayRows = next.rows
             let modeChanged = (current?.diff == nil) != (next.diff == nil)
@@ -382,6 +434,10 @@ public struct CodeEditor: NSViewRepresentable {
             text.hasSuffix("\n") ? text : text + "\n"
         }
         func disconnect() {
+            preparationID = UUID()
+            preparationTask?.cancel()
+            preparationTask = nil
+            applying = false
             surface?.scrollBehavior.detach()
             if let observer { NotificationCenter.default.removeObserver(observer) }
             if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }

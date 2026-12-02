@@ -5,6 +5,23 @@ import SwiftUI
 /// Opt-in measurement metadata only. No source text is written to the report.
 /// Native text agreement is not a claim that a compositor frame has been presented.
 @MainActor enum BenchmarkProbe {
+    private struct Placement {
+        let displayID: UInt32
+        let frames: [Int: NSRect]
+
+        @MainActor func matches(_ windows: [NSWindow]) -> Bool {
+            guard windows.count == frames.count else { return false }
+            return windows.allSatisfy { window in
+                guard let expected = frames[window.windowNumber],
+                    BenchmarkProbe.displayID(of: window.screen) == displayID
+                else { return false }
+                let actual = window.frame
+                return abs(expected.minX - actual.minX) <= 1 && abs(expected.minY - actual.minY) <= 1
+                    && abs(expected.width - actual.width) <= 1 && abs(expected.height - actual.height) <= 1
+            }
+        }
+    }
+
     private final class Entry {
         weak var model: WorkspaceModel?
         weak var window: NSWindow?
@@ -46,6 +63,7 @@ import SwiftUI
     private static var entries: [Entry] = []
     private static var scheduled = false
     private static var arrangement = "not requested"
+    private static var placement: Placement?
 
     @discardableResult static func register(_ model: WorkspaceModel) -> URL? {
         guard let destination else { return nil }
@@ -60,9 +78,16 @@ import SwiftUI
                         if entries.compactMap(\.window).count >= (requestedWindowCount ?? 1) { break }
                         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                     }
-                    arrangeWindows()
+                    _ = arrangeWindows()
                 }
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                // SwiftUI or a display change can replace an early window frame. When a
+                // specific display was requested, reapply once and settle on that display.
+                if arguments.contains("--benchmark-arrange"), arguments.contains("--benchmark-display"),
+                    placement?.matches(entries.compactMap(\.window)) != true, arrangeWindows()
+                {
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                }
                 record(to: destination)
             }
         }
@@ -74,31 +99,48 @@ import SwiftUI
         entries.first(where: { $0.model === model })?.window = window
     }
 
-    private static func arrangeWindows() {
+    private static func displayID(of screen: NSScreen?) -> UInt32? {
+        screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32
+    }
+
+    private static func arrangeWindows() -> Bool {
+        placement = nil
         if !projects.isEmpty {
             let unrelated = entries.filter { $0.project == nil }
             for entry in unrelated { entry.window?.close() }
             entries.removeAll { $0.project == nil }
         }
         let windows = entries.compactMap(\.window)
-        guard let screen = NSScreen.screens.max(by: { $0.visibleFrame.width < $1.visibleFrame.width }),
-            !windows.isEmpty
-        else {
+        let screen: NSScreen?
+        if let index = arguments.firstIndex(of: "--benchmark-display") {
+            guard arguments.count > index + 1, let desired = UInt32(arguments[index + 1]), desired != 0,
+                let chosen = NSScreen.screens.first(where: { displayID(of: $0) == desired })
+            else {
+                arrangement = "requested benchmark display is invalid or unavailable"
+                return false
+            }
+            screen = chosen
+        } else {
+            screen = NSScreen.screens.max(by: { $0.visibleFrame.width < $1.visibleFrame.width })
+        }
+        guard let screen, let displayID = displayID(of: screen), !windows.isEmpty else {
             arrangement = "no windows or screens available"
-            return
+            return false
         }
         let area = screen.visibleFrame
         guard let frames = Self.tileFrames(for: windows.count, in: area) else {
-            arrangement = "invalid: largest screen cannot fit all requested windows at minimum size"
-            return
+            arrangement = "selected screen cannot fit all requested windows at minimum size"
+            return false
         }
+        // The runner can request foreground once after it verifies the ready document.
+        var expectedFrames: [Int: NSRect] = [:]
         for (window, frame) in zip(windows, frames) {
             window.setFrame(frame, display: true)
-            window.orderFront(nil)
+            expectedFrames[window.windowNumber] = frame
         }
-        windows.last?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        arrangement = "tiled on largest screen; report validates bounds and overlap"
+        placement = Placement(displayID: displayID, frames: expectedFrames)
+        arrangement = "display placement requested"
+        return true
     }
 
     private static func tileFrames(for count: Int, in area: NSRect) -> [NSRect]? {
@@ -187,13 +229,14 @@ import SwiftUI
             }
             return [
                 "number": window.windowNumber, "frame": rectangle(window.frame),
+                "displayID": displayID(of: window.screen) ?? 0,
                 "contentBounds": rectangle(window.contentView?.bounds ?? .zero),
                 "unoccluded": window.occlusionState.contains(.visible),
                 "overlapWithOtherBenchmarkWindows": overlap,
                 "screenScale": window.backingScaleFactor,
             ]
         }
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "pid": ProcessInfo.processInfo.processIdentifier, "timestamp": Date().ISO8601Format(),
             "appActive": NSApp.isActive, "windowCount": windows.count,
             "unoccludedWindows": windows.filter { $0.occlusionState.contains(.visible) }.count,
@@ -202,12 +245,17 @@ import SwiftUI
             "screens": NSScreen.screens.map {
                 [
                     "frame": rectangle($0.frame),
+                    "displayID": displayID(of: $0) ?? 0,
                     "visibleFrame": rectangle($0.visibleFrame), "scale": $0.backingScaleFactor,
                     "maximumFramesPerSecond": $0.maximumFramesPerSecond,
                 ] as [String: Any]
             },
             "note": note,
         ]
+        if let placement {
+            payload["arrangementDisplayID"] = placement.displayID
+            payload["arrangementConfirmed"] = placement.matches(windows)
+        }
         do {
             let data = try JSONSerialization.data(
                 withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])

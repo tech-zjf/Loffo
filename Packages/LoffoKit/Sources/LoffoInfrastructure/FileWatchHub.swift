@@ -4,16 +4,33 @@ import LoffoDomain
 
 /// A window cancels its own lease. Native sources survive until their last subscriber leaves.
 @MainActor public final class FileWatchHub: FileObserving {
-    private enum Signature: Equatable {
+    private enum Signature: Equatable, Sendable {
         case missing
         case present(dev_t, ino_t, mode_t, off_t, Int, Int, Int, Int)
     }
+
     private struct Entry {
-        var file: (any DispatchSourceFileSystemObject)?
-        var parent: (any DispatchSourceFileSystemObject)?
+        var file: WatchSource?
+        var parent: WatchSource?
         var signature: Signature?
-        var listeners: [UUID: @MainActor @Sendable () -> Void] = [:]
+        var fileGeneration = UUID()
+        var parentGeneration = UUID()
+        var setupTask: Task<Void, Never>?
+        var listeners: [UUID: Listener] = [:]
     }
+
+    private struct Listener {
+        let onChange: @MainActor @Sendable () -> Void
+        let onStatusChange: @MainActor @Sendable () -> Void
+    }
+
+    private struct PreparedWatch: Sendable {
+        let source: WatchSource?
+        let signature: Signature?
+    }
+
+    nonisolated private static let eventQueue = DispatchQueue(
+        label: "app.loffo.file-watch-events", qos: .utility)
     private var repositories: [URL: RepositoryObservation] = [:]
     private var entries: [URL: Entry] = [:]
     public init() {}
@@ -21,20 +38,25 @@ import LoffoDomain
     public func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void)
         -> any ObservationLease
     {
+        observe(url, onChange: onChange, onStatusChange: {})
+    }
+
+    public func observe(
+        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease {
         let key = url.standardizedFileURL
         let id = UUID()
         if entries[key] == nil {
             entries[key] = Entry()
-            bindParent(key)
-            rebind(key)
+            entries[key]?.setupTask = Task { [weak self] in await self?.installInitialWatch(key) }
         }
-        entries[key]?.listeners[id] = onChange
+        entries[key]?.listeners[id] = Listener(
+            onChange: onChange, onStatusChange: onStatusChange)
         return Lease(
-            active: { [weak self] in
-                self?.entries[key]?.parent != nil
-                    && FileManager.default.fileExists(atPath: key.deletingLastPathComponent().path)
-            },
-            retry: { [weak self] in self?.retryFile(key) },
+            active: { [weak self] in self?.entries[key]?.parent != nil },
+            waitUntilReady: { [weak self] in await self?.waitForInitialWatch(key) },
+            retry: { [weak self] in await self?.retryFile(key) },
             cancel: { [weak self] in self?.release(key, id: id) })
     }
 
@@ -51,12 +73,13 @@ import LoffoDomain
         let id = UUID()
         if repositories[key] == nil { repositories[key] = RepositoryObservation(root: key) }
         guard let observation = repositories[key] else {
-            return Lease(active: { false }, retry: {}, cancel: {})
+            return Lease(active: { false }, waitUntilReady: {}, retry: {}, cancel: {})
         }
         observation.listeners[id] = onChange
         await observation.startIfNeeded()
         return Lease(
             active: { [weak observation] in observation?.isActive == true },
+            waitUntilReady: {},
             retry: { [weak self] in await self?.retryRepository(key) },
             cancel: { [weak self] in
                 observation.listeners.removeValue(forKey: id)
@@ -69,59 +92,137 @@ import LoffoDomain
     public var repositorySubscriptionCount: Int { repositories.values.reduce(0) { $0 + $1.listeners.count } }
     public var subscriptionCount: Int { entries.values.reduce(0) { $0 + $1.listeners.count } }
 
-    private func bindParent(_ url: URL) {
-        entries[url]?.parent = source(url.deletingLastPathComponent()) { [weak self] flags in
-            guard let self else { return }
-            let previous = self.entries[url]?.signature
-            let current = Self.signature(url)
-            let parentChanged = flags.contains(.delete) || flags.contains(.rename) || flags.contains(.attrib)
-            if !parentChanged, let previous, let current, previous == current { return }
-            if flags.contains(.delete) || flags.contains(.rename) {
-                self.entries[url]?.parent?.cancel()
-                self.entries[url]?.parent = nil
-            }
-            self.rebind(url)
-            self.notify(url)
+    private func bindParent(_ url: URL) async {
+        guard var entry = entries[url] else { return }
+        let generation = UUID()
+        entry.parentGeneration = generation
+        entries[url] = entry
+        let parentURL = url.deletingLastPathComponent()
+        let prepared = await Self.prepare(parentURL) { [weak self] flags in
+            await self?.parentChanged(url, flags: flags)
         }
+        guard var current = entries[url], current.parentGeneration == generation else {
+            prepared.source?.cancel()
+            return
+        }
+        current.parent?.cancel()
+        current.parent = prepared.source
+        entries[url] = current
     }
-    private func retryFile(_ url: URL) {
+
+    private func installInitialWatch(_ url: URL) async {
+        await rebind(url)
+        await bindParent(url)
+        entries[url]?.setupTask = nil
+        notifyStatus(url)
+    }
+
+    private func waitForInitialWatch(_ url: URL) async {
+        await entries[url]?.setupTask?.value
+    }
+
+    private func parentChanged(_ url: URL, flags: DispatchSource.FileSystemEvent) async {
+        guard var entry = entries[url] else { return }
+        let generation = UUID()
+        entry.parentGeneration = generation
+        entries[url] = entry
+        let previous = entry.signature
+        let current = await Task.detached(priority: .utility) { Self.signature(url) }.value
+        guard entries[url]?.parentGeneration == generation else { return }
+        let parentChanged = flags.contains(.delete) || flags.contains(.rename) || flags.contains(.attrib)
+        if !parentChanged, let previous, let current, previous == current { return }
+        if flags.contains(.delete) || flags.contains(.rename) {
+            entries[url]?.parent?.cancel()
+            entries[url]?.parent = nil
+            await bindParent(url)
+        }
+        await rebind(url)
+        notify(url)
+    }
+
+    private func retryFile(_ url: URL) async {
         guard entries[url] != nil else { return }
-        if entries[url]?.parent == nil { bindParent(url) }
-        rebind(url)
+        await waitForInitialWatch(url)
+        guard entries[url] != nil else { return }
+        if entries[url]?.parent == nil { await bindParent(url) }
+        await rebind(url)
+        notifyStatus(url)
     }
+
     private func retryRepository(_ url: URL) async {
         guard let previous = repositories[url], !previous.isActive, !previous.isStarting else { return }
         previous.stop()
         await previous.startIfNeeded()
     }
-    private func rebind(_ url: URL) {
-        entries[url]?.file?.cancel()
-        entries[url]?.signature = Self.signature(url)
-        // Directory links are watched through their parent; following the link here would
-        // report every child write as a change to the link itself.
-        if Self.isDirectorySymlink(url) {
-            entries[url]?.file = nil
+
+    private func rebind(_ url: URL) async {
+        guard var entry = entries[url] else { return }
+        let generation = UUID()
+        entry.fileGeneration = generation
+        entry.file?.cancel()
+        entry.file = nil
+        entries[url] = entry
+        let prepared = await Self.prepare(url) { [weak self] flags in
+            await self?.fileChanged(url, flags: flags)
+        }
+        guard var current = entries[url], current.fileGeneration == generation else {
+            prepared.source?.cancel()
             return
         }
-        entries[url]?.file = source(url) { [weak self] flags in
-            guard let self else { return }
-            if flags.contains(.delete) || flags.contains(.rename) {
-                self.rebind(url)
-            } else {
-                self.entries[url]?.signature = Self.signature(url)
-            }
-            self.notify(url)
-        }
+        current.file = prepared.source
+        current.signature = prepared.signature
+        entries[url] = current
     }
 
-    private static func isDirectorySymlink(_ url: URL) -> Bool {
+    private func fileChanged(_ url: URL, flags: DispatchSource.FileSystemEvent) async {
+        guard var entry = entries[url] else { return }
+        let generation = UUID()
+        entry.fileGeneration = generation
+        entries[url] = entry
+        if flags.contains(.delete) || flags.contains(.rename) {
+            await rebind(url)
+        } else {
+            let signature = await Task.detached(priority: .utility) { Self.signature(url) }.value
+            guard entries[url]?.fileGeneration == generation else { return }
+            entries[url]?.signature = signature
+        }
+        notify(url)
+    }
+
+    private static func prepare(
+        _ url: URL,
+        event: @escaping @MainActor @Sendable (DispatchSource.FileSystemEvent) async -> Void
+    ) async -> PreparedWatch {
+        await Task.detached(priority: .utility) {
+            let signature = Self.signature(url)
+            guard !Self.isDirectorySymlink(url) else {
+                return PreparedWatch(source: nil, signature: signature)
+            }
+            let descriptor = open(url.path, O_EVTONLY)
+            guard descriptor >= 0 else { return PreparedWatch(source: nil, signature: signature) }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: descriptor,
+                eventMask: [.write, .delete, .rename, .attrib, .extend],
+                queue: Self.eventQueue)
+            let relay = WatchEventRelay(event: event)
+            source.setEventHandler { [weak source, relay] in
+                guard let flags = source?.data, !flags.isEmpty else { return }
+                relay.submit(flags)
+            }
+            source.setCancelHandler { close(descriptor) }
+            source.resume()
+            return PreparedWatch(source: WatchSource(source), signature: signature)
+        }.value
+    }
+
+    private nonisolated static func isDirectorySymlink(_ url: URL) -> Bool {
         var link = stat()
         var target = stat()
         return lstat(url.path, &link) == 0 && link.st_mode & S_IFMT == S_IFLNK
             && stat(url.path, &target) == 0 && target.st_mode & S_IFMT == S_IFDIR
     }
 
-    private static func signature(_ url: URL) -> Signature? {
+    private nonisolated static func signature(_ url: URL) -> Signature? {
         var value = stat()
         guard lstat(url.path, &value) == 0 else {
             return errno == ENOENT || errno == ENOTDIR ? .missing : nil
@@ -131,10 +232,17 @@ import LoffoDomain
             value.st_mtimespec.tv_sec, value.st_mtimespec.tv_nsec,
             value.st_ctimespec.tv_sec, value.st_ctimespec.tv_nsec)
     }
+
     private func notify(_ url: URL) {
         guard let listeners = entries[url]?.listeners else { return }
-        for listener in listeners.values { listener() }
+        for listener in Array(listeners.values) { listener.onChange() }
     }
+
+    private func notifyStatus(_ url: URL) {
+        guard let listeners = entries[url]?.listeners else { return }
+        for listener in Array(listeners.values) { listener.onStatusChange() }
+    }
+
     private func release(_ url: URL, id: UUID) {
         entries[url]?.listeners.removeValue(forKey: id)
         if entries[url]?.listeners.isEmpty == true {
@@ -143,41 +251,66 @@ import LoffoDomain
             entry?.parent?.cancel()
         }
     }
-    private func source(
-        _ url: URL, event: @escaping @MainActor @Sendable (DispatchSource.FileSystemEvent) -> Void
-    ) -> (
-        any DispatchSourceFileSystemObject
-    )? {
-        let descriptor = open(url.path, O_EVTONLY)
-        guard descriptor >= 0 else { return nil }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: descriptor,
-            eventMask: [.write, .delete, .rename, .attrib, .extend], queue: .main)
-        source.setEventHandler { [weak source] in
-            guard let flags = source?.data else { return }
-            Task { @MainActor in event(flags) }
-        }
-        source.setCancelHandler { close(descriptor) }
-        source.resume()
-        return source
+}
+
+/// Coalesces a source's event bitmask before returning to the main actor.
+private final class WatchEventRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private let event: @MainActor @Sendable (DispatchSource.FileSystemEvent) async -> Void
+    private var pending: DispatchSource.FileSystemEvent = []
+    private var isScheduled = false
+
+    init(event: @escaping @MainActor @Sendable (DispatchSource.FileSystemEvent) async -> Void) {
+        self.event = event
     }
+
+    func submit(_ flags: DispatchSource.FileSystemEvent) {
+        lock.lock()
+        pending.formUnion(flags)
+        let shouldSchedule = !isScheduled
+        isScheduled = true
+        lock.unlock()
+        guard shouldSchedule else { return }
+        Task { @MainActor [weak self] in await self?.deliver() }
+    }
+
+    @MainActor private func deliver() async {
+        let flags = lock.withLock {
+            let flags = pending
+            pending = []
+            isScheduled = false
+            return flags
+        }
+        if !flags.isEmpty { await event(flags) }
+    }
+}
+
+private final class WatchSource: @unchecked Sendable {
+    private let source: any DispatchSourceFileSystemObject
+    init(_ source: any DispatchSourceFileSystemObject) { self.source = source }
+    func cancel() { source.cancel() }
 }
 
 @MainActor private final class Lease: ObservationLease {
     private var action: (() -> Void)?
     private let active: () -> Bool
+    private var readinessAction: (() async -> Void)?
     private let retryAction: () async -> Void
     init(
-        active: @escaping () -> Bool, retry: @escaping () async -> Void, cancel: @escaping () -> Void
+        active: @escaping () -> Bool, waitUntilReady: @escaping () async -> Void,
+        retry: @escaping () async -> Void, cancel: @escaping () -> Void
     ) {
         self.active = active
+        readinessAction = waitUntilReady
         retryAction = retry
         action = cancel
     }
     var isActive: Bool { action != nil && active() }
+    func waitUntilReady() async { if action != nil { await readinessAction?() } }
     func retry() async { if action != nil && !isActive { await retryAction() } }
     func cancel() {
         action?()
         action = nil
+        readinessAction = nil
     }
 }

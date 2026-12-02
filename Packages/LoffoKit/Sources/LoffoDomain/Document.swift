@@ -1,28 +1,84 @@
 import Foundation
 
+/// Reading presentations retain this identity across syntax refinements of one immutable snapshot.
+package struct SnapshotText: Sendable {
+    package let id = UUID()
+    package let text: String
+    package let lineStarts: [Int]?
+
+    package let containsCarriageReturn: Bool
+    package let validatedLineCount: Int?
+
+    init(_ text: String, lineStarts: [Int]?, containsCarriageReturn: Bool, validatedLineCount: Int?) {
+        self.text = text
+        self.lineStarts = lineStarts
+        self.containsCarriageReturn = containsCarriageReturn
+        self.validatedLineCount = validatedLineCount
+    }
+
+    package init(_ text: String) {
+        self.init(
+            text, lineStarts: nil, containsCarriageReturn: text.utf8.contains(13), validatedLineCount: nil)
+    }
+
+    package func validateComparisonLineEndings() throws {
+        guard !containsCarriageReturn else {
+            throw WorkspaceFailure.unsupportedComparison(
+                "CRLF/CR comparison is not yet validated. Use Files to read this document.")
+        }
+    }
+}
+
 public struct TextSnapshot: Sendable, Equatable {
     public let url: URL
     public let version: UInt64
-    public let text: String
+    package let content: SnapshotText
+    public var text: String { content.text }
     public let byteCount: Int
+    package var estimatedCacheBytes: Int {
+        byteCount + (content.lineStarts?.count ?? 0) * MemoryLayout<Int>.stride
+    }
 
     public init(url: URL, version: UInt64, text: String) {
+        self.init(url: url, version: version, content: SnapshotText(text))
+    }
+
+    package init(url: URL, version: UInt64, content: SnapshotText) {
         self.url = url
         self.version = version
-        self.text = text
-        self.byteCount = text.utf8.count
+        self.content = content
+        self.byteCount = content.text.utf8.count
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.url == rhs.url && lhs.version == rhs.version && lhs.byteCount == rhs.byteCount
+            && lhs.text == rhs.text
+    }
+}
+
+/// Copies of a preview keep the identity of the prepared PNG so that display work can be shared.
+public final class PreviewThumbnail: Identifiable, Equatable, Sendable {
+    public let data: Data
+
+    public init(data: Data) {
+        self.data = data
+    }
+
+    public static func == (lhs: PreviewThumbnail, rhs: PreviewThumbnail) -> Bool {
+        lhs === rhs || lhs.data == rhs.data
     }
 }
 
 /// A bounded, immutable still-image preview. `thumbnailData` is a PNG thumbnail, never source bytes.
 public struct ImagePreview: Sendable, Equatable {
-    public let thumbnailData: Data
+    public let thumbnail: PreviewThumbnail
+    public var thumbnailData: Data { thumbnail.data }
     public let pixelWidth: Int
     public let pixelHeight: Int
     public let frameCount: Int
 
     public init(thumbnailData: Data, pixelWidth: Int, pixelHeight: Int, frameCount: Int = 1) {
-        self.thumbnailData = thumbnailData
+        self.thumbnail = PreviewThumbnail(data: thumbnailData)
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.frameCount = frameCount
@@ -31,13 +87,14 @@ public struct ImagePreview: Sendable, Equatable {
 
 public struct PDFPagePreview: Sendable, Equatable {
     public let pageNumber: Int
-    public let thumbnailData: Data
+    public let thumbnail: PreviewThumbnail
+    public var thumbnailData: Data { thumbnail.data }
     public let pixelWidth: Int
     public let pixelHeight: Int
 
     public init(pageNumber: Int, thumbnailData: Data, pixelWidth: Int, pixelHeight: Int) {
         self.pageNumber = pageNumber
-        self.thumbnailData = thumbnailData
+        self.thumbnail = PreviewThumbnail(data: thumbnailData)
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
     }
@@ -201,13 +258,16 @@ public enum FileListingIssue: Sendable, Equatable {
     case gitListingFailed
 }
 
-public struct FileListing: Sendable {
+public final class FileListing: Sendable {
+    /// Process-local identity for immutable projections of this particular capture.
+    public let id = UUID()
     public let files: [ProjectFile]
     public let isLimited: Bool
     public let usesGitIgnore: Bool
     /// Full captured commit ID for a changes listing, when the provider supports Git revisions.
     public let revision: String?
     public let issue: FileListingIssue?
+    package let pathUTF8Bytes: Int
     public init(
         files: [ProjectFile], isLimited: Bool, usesGitIgnore: Bool, revision: String? = nil,
         issue: FileListingIssue? = nil
@@ -217,7 +277,24 @@ public struct FileListing: Sendable {
         self.usesGitIgnore = usesGitIgnore
         self.revision = revision
         self.issue = issue
+        self.pathUTF8Bytes = files.reduce(0) { $0 + $1.path.utf8.count }
     }
+
+    package func containsSameFiles(as previous: [ProjectFile]) throws -> Bool {
+        guard files.count == previous.count else { return false }
+        // Compare the actual filename spelling, including canonical Unicode equivalents.
+        for index in files.indices {
+            if index.isMultiple(of: 128) { try Task.checkCancellation() }
+            let lhs = files[index]
+            let rhs = previous[index]
+            guard lhs.changeKind == rhs.changeKind, lhs.hasModeChange == rhs.hasModeChange,
+                lhs.hasUnsupportedGitType == rhs.hasUnsupportedGitType,
+                lhs.path.utf8.elementsEqual(rhs.path.utf8)
+            else { return false }
+        }
+        return true
+    }
+
 }
 
 /// Identifies the opened workspace directory for a single running application session.
@@ -229,6 +306,17 @@ public struct WorkspaceRootIdentity: Sendable, Hashable {
     public init(device: UInt64, inode: UInt64) {
         self.device = device
         self.inode = inode
+    }
+}
+
+/// A provider binds its usable root URL and directory identity in one open operation.
+public struct OpenedWorkspaceRoot: Sendable {
+    public let url: URL
+    public let identity: WorkspaceRootIdentity?
+
+    public init(url: URL, identity: WorkspaceRootIdentity?) {
+        self.url = url
+        self.identity = identity
     }
 }
 
@@ -302,6 +390,7 @@ extension SyntaxProviding {
 }
 
 public protocol WorkspaceReading: Sendable {
+    func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot
     func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity?
     func invalidateRepositoryScans(in root: URL)
     func changes(in root: URL) async throws -> FileListing
@@ -352,12 +441,17 @@ extension WorkspaceReading {
 }
 
 public struct ComparisonInput: Sendable {
-    public let before: String
+    package let baseline: SnapshotText
+    public var before: String { baseline.text }
     public let after: String
     public let label: String
     public let revision: String?
     public init(before: String, after: String, label: String, revision: String? = nil) {
-        self.before = before
+        self.init(baseline: SnapshotText(before), after: after, label: label, revision: revision)
+    }
+
+    package init(baseline: SnapshotText, after: String, label: String, revision: String?) {
+        self.baseline = baseline
         self.after = after
         self.label = label
         self.revision = revision
@@ -366,6 +460,7 @@ public struct ComparisonInput: Sendable {
 
 @MainActor public protocol ObservationLease: AnyObject {
     var isActive: Bool { get }
+    func waitUntilReady() async
     func retry() async
     func cancel()
 }
@@ -375,17 +470,31 @@ public enum WorkspaceChange: Sendable {
     case fileContents([URL])
     case rescan
 }
-extension ObservationLease { public func retry() async {} }
+extension ObservationLease {
+    public func waitUntilReady() async {}
+    public func retry() async {}
+}
 @MainActor public protocol FileObserving: AnyObject {
     func observeWorkspace(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) async
         -> any ObservationLease
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease
+    func observe(
+        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease
     func observeWorkspaceChanges(
         _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
     ) async -> any ObservationLease
 }
 
 extension FileObserving {
+    public func observe(
+        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease {
+        observe(url, onChange: onChange)
+    }
+
     public func observeWorkspaceChanges(
         _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
     ) async -> any ObservationLease {
@@ -399,6 +508,10 @@ extension FileObserving {
 }
 
 extension WorkspaceReading {
+    public func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot {
+        OpenedWorkspaceRoot(url: url, identity: try await rootIdentity(at: url))
+    }
+
     public func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? { nil }
     public func read(
         in root: URL, path: String, allowMissing: Bool,

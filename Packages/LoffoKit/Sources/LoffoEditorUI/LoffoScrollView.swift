@@ -4,9 +4,12 @@ import SwiftUI
 /// A native NSScroller with a compact thumb and the system's native mouse interaction.
 @MainActor final class LoffoScroller: NSScroller {
     static let thumbThickness: CGFloat = 5
-    var onActivity: (() -> Void)?
+    static let idleHideDelay: Duration = .seconds(1)
+    private var hideDeadline: ContinuousClock.Instant?
+    private(set) var idleTask: Task<Void, Never>?
+    private var hasShown = false
+    private var isTrackingInteraction = false
     private var trackingArea: NSTrackingArea?
-    private(set) var isTrackingInteraction = false
 
     override class var isCompatibleWithOverlayScrollers: Bool { true }
     override var isOpaque: Bool { false }
@@ -23,15 +26,65 @@ import SwiftUI
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        onActivity?()
+        noteActivity()
     }
 
     override func mouseDown(with event: NSEvent) {
+        // AppKit tracks the pointer inside super.mouseDown until release.
         isTrackingInteraction = true
-        onActivity?()
+        cancelIdleHide()
+        alphaValue = 1
         super.mouseDown(with: event)
         isTrackingInteraction = false
-        onActivity?()
+        noteActivity()
+    }
+
+    func showInitiallyIfNeeded() {
+        if !hasShown { noteActivity() }
+    }
+
+    func noteActivity() {
+        guard isEnabled else { return }
+        hasShown = true
+        if idleTask == nil || alphaValue != 1 { alphaValue = 1 }
+        guard !isTrackingInteraction else { return }
+        let deadline = ContinuousClock.now + Self.idleHideDelay
+        hideDeadline = deadline
+        guard idleTask == nil else { return }
+        idleTask = Task { [weak self] in
+            var next = deadline
+            while !Task.isCancelled {
+                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+                guard !Task.isCancelled, let self, let latest = self.hideDeadline else { return }
+                if latest > .now {
+                    next = latest
+                    continue
+                }
+                self.idleTask = nil
+                self.hideDeadline = nil
+                self.hideThumb(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                return
+            }
+        }
+    }
+
+    func hideThumb(reduceMotion: Bool) {
+        if reduceMotion {
+            alphaValue = 0
+            return
+        }
+        NSAnimationContext.runAnimationGroup(
+            { context in
+                context.duration = 0.18
+                self.animator().alphaValue = 0
+            }, completionHandler: nil)
+    }
+
+    func cancelIdleHide() {
+        idleTask?.cancel()
+        idleTask = nil
+        hideDeadline = nil
+        hasShown = false
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -61,15 +114,10 @@ import SwiftUI
     }
 }
 
-/// Owns the shared visibility and lifetime policy for one scroll view's native scrollers.
+/// Installs the shared scrollers and forwards viewport activity from both SwiftUI and TextKit.
 @MainActor final class LoffoScrollBehavior {
-    static let idleHideDelay: Duration = .seconds(1)
-
     private weak var scrollView: NSScrollView?
     private var boundsObserver: NSObjectProtocol?
-    private var hideTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
-    private var generations: [ObjectIdentifier: UUID] = [:]
-    private var initialHideScheduled: Set<ObjectIdentifier> = []
 
     func attach(to scrollView: NSScrollView) {
         guard self.scrollView !== scrollView else {
@@ -90,10 +138,8 @@ import SwiftUI
     func detach() {
         if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
         boundsObserver = nil
-        for task in hideTasks.values { task.cancel() }
-        hideTasks.removeAll()
-        generations.removeAll()
-        initialHideScheduled.removeAll()
+        (scrollView?.verticalScroller as? LoffoScroller)?.cancelIdleHide()
+        (scrollView?.horizontalScroller as? LoffoScroller)?.cancelIdleHide()
         scrollView = nil
     }
 
@@ -106,15 +152,6 @@ import SwiftUI
         if scrollView.scrollerStyle != .legacy { scrollView.scrollerStyle = .legacy }
         installScroller(on: scrollView, vertical: true)
         installScroller(on: scrollView, vertical: false)
-        scheduleInitialHide(on: scrollView)
-    }
-
-    private func scheduleInitialHide(on scrollView: NSScrollView) {
-        for scroller in [scrollView.verticalScroller, scrollView.horizontalScroller].compactMap(
-            { $0 as? LoffoScroller })
-        where scroller.isEnabled && initialHideScheduled.insert(ObjectIdentifier(scroller)).inserted {
-            noteActivity(on: scroller)
-        }
     }
 
     private func installScroller(on scrollView: NSScrollView, vertical: Bool) {
@@ -132,43 +169,12 @@ import SwiftUI
                 scrollView.horizontalScroller = scroller
             }
         }
-        scroller.onActivity = { [weak self, weak scroller] in
-            guard let self, let scroller else { return }
-            self.noteActivity(on: scroller)
-        }
+        scroller.showInitiallyIfNeeded()
     }
 
     private func showForActivity() {
-        guard let scrollView else { return }
-        for scroller in [scrollView.verticalScroller, scrollView.horizontalScroller].compactMap(
-            { $0 as? LoffoScroller })
-        {
-            noteActivity(on: scroller)
-        }
-    }
-
-    private func noteActivity(on scroller: LoffoScroller) {
-        guard scroller.isEnabled else { return }
-        let key = ObjectIdentifier(scroller)
-        hideTasks[key]?.cancel()
-        let generation = UUID()
-        generations[key] = generation
-        scroller.alphaValue = 1
-        hideTasks[key] = Task { [weak self, weak scroller] in
-            guard let self, let scroller else { return }
-            do { try await Task.sleep(for: Self.idleHideDelay) } catch { return }
-            guard !Task.isCancelled, self.generations[key] == generation else { return }
-            if scroller.isTrackingInteraction {
-                self.noteActivity(on: scroller)
-                return
-            }
-            let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
-            await NSAnimationContext.runAnimationGroup { context in
-                context.duration = duration
-                scroller.animator().alphaValue = 0
-            }
-            self.hideTasks[key] = nil
-        }
+        (scrollView?.verticalScroller as? LoffoScroller)?.noteActivity()
+        (scrollView?.horizontalScroller as? LoffoScroller)?.noteActivity()
     }
 }
 
@@ -179,17 +185,20 @@ import SwiftUI
 }
 
 @MainActor public struct LoffoScrollView<Content: View>: View {
+    private let axes: Axis.Set
     private let content: Content
     private let onScrollView: ((NSScrollView) -> Void)?
     public init(
+        axes: Axis.Set = .vertical,
         onScrollView: ((NSScrollView) -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
+        self.axes = axes
         self.onScrollView = onScrollView
         self.content = content()
     }
     public var body: some View {
-        ScrollView {
+        ScrollView(axes) {
             content.background(ScrollAppearanceBinding(onScrollView: onScrollView))
         }
     }
@@ -203,6 +212,9 @@ import SwiftUI
     func updateNSView(_ view: ScrollAppearanceView, context: Context) {
         view.onScrollView = onScrollView
         view.applyAppearance()
+    }
+    static func dismantleNSView(_ view: ScrollAppearanceView, coordinator: ()) {
+        view.disconnect()
     }
 }
 
@@ -227,10 +239,14 @@ import SwiftUI
         super.layout()
         applyAppearance()
     }
+    func disconnect() {
+        behavior.detach()
+        scroll = nil
+    }
+
     func applyAppearance() {
-        guard let enclosing = enclosingScrollView else {
-            behavior.detach()
-            scroll = nil
+        guard window != nil, let enclosing = enclosingScrollView else {
+            disconnect()
             return
         }
         if scroll !== enclosing {

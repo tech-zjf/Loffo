@@ -13,6 +13,86 @@ import os
 @testable import LoffoFeatures
 @testable import LoffoInfrastructure
 
+@Test @MainActor func outlineNavigationPublishesAClampedSourceLine() {
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: nil), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+
+    model.navigateToLine(23)
+    #expect(model.navigation?.line == 23)
+    model.navigateToLine(-1)
+    #expect(model.navigation?.line == 0)
+    model.close()
+}
+
+@Test func fallbackEnumerationReportsItsVisitedEntryLimit() throws {
+    let folder = try TemporaryFolder()
+    for index in 0..<3 {
+        try "value\n".write(
+            to: folder.url.appendingPathComponent("file-\(index).txt"), atomically: true,
+            encoding: .utf8)
+    }
+
+    let listing = try LocalWorkspace.enumerate(
+        folder.url, maximumVisitedEntries: 1, timeLimit: 60)
+
+    #expect(listing.isLimited)
+    #expect(listing.files.count == 1)
+}
+
+@Test func fallbackEnumerationObservesCancellationBetweenBatches() throws {
+    let folder = try TemporaryFolder()
+    for index in 0..<100 {
+        try "value\n".write(
+            to: folder.url.appendingPathComponent("file-\(index).txt"), atomically: true,
+            encoding: .utf8)
+    }
+    let checks = OSAllocatedUnfairLock(initialState: 0)
+
+    #expect(throws: CancellationError.self) {
+        try LocalWorkspace.enumerate(
+            folder.url,
+            isCancelled: {
+                checks.withLock {
+                    $0 += 1
+                    return $0 >= 2
+                }
+            })
+    }
+    #expect(checks.withLock { $0 } == 2)
+}
+
+@Test func boundedIOCancellationReachesRunningOperation() async throws {
+    let io = BoundedIO(concurrency: 1)
+    let started = OSAllocatedUnfairLock(initialState: false)
+    let work = Task.detached {
+        try await io.runCancellable { isCancelled in
+            started.withLock { $0 = true }
+            while !isCancelled() { Thread.sleep(forTimeInterval: 0.001) }
+            throw CancellationError()
+        }
+    }
+    for _ in 0..<200 where !started.withLock({ $0 }) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(started.withLock { $0 })
+
+    work.cancel()
+    await #expect(throws: CancellationError.self) { try await work.value }
+    let nextStarted = OSAllocatedUnfairLock(initialState: false)
+    let next = Task.detached {
+        try await io.run {
+            nextStarted.withLock { $0 = true }
+            return true
+        }
+    }
+    for _ in 0..<200 where !nextStarted.withLock({ $0 }) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(nextStarted.withLock { $0 })
+    #expect(try await next.value)
+}
+
 @Test func projectionBudgetRemainsHeldUntilCancelledWorkExits() async throws {
     let budget = WorkAdmission(maximumJobs: 1, maximumBytes: 1)
     let worker = ProjectionWork(admission: budget)
@@ -97,6 +177,9 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     let count = WatchEventCounter()
     let lease = hub.observe(link) { count.count += 1 }
     defer { lease.cancel() }
+    await lease.waitUntilReady()
+    #expect(lease.isActive)
+    count.count = 0
     try "unrelated".write(to: first.appendingPathComponent("child"), atomically: true, encoding: .utf8)
     try await Task.sleep(for: .milliseconds(500))
     #expect(count.count == 0)
@@ -113,8 +196,15 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     try "first".write(to: watched, atomically: true, encoding: .utf8)
     let hub = FileWatchHub()
     let count = WatchEventCounter()
-    let lease = hub.observe(watched) { count.count += 1 }
+    let statusChanges = WatchEventCounter()
+    let lease = hub.observe(
+        watched, onChange: { count.count += 1 }, onStatusChange: { statusChanges.count += 1 })
     defer { lease.cancel() }
+    await lease.waitUntilReady()
+    #expect(lease.isActive)
+    #expect(statusChanges.count > 0)
+    #expect(count.count == 0, "Watcher readiness is not a content-change event")
+    count.count = 0
     for index in 0..<30 {
         try "unrelated \(index)".write(to: sibling, atomically: true, encoding: .utf8)
     }
@@ -261,11 +351,13 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     let missing = folder.url.appendingPathComponent("missing")
     let repository = await hub.observeWorkspace(missing) {}
     let file = hub.observe(missing.appendingPathComponent("file")) {}
+    await file.waitUntilReady()
     #expect(!repository.isActive)
     #expect(!file.isActive)
     repository.cancel()
     file.cancel()
     let existingParent = hub.observe(folder.url.appendingPathComponent("not-created-yet")) {}
+    await existingParent.waitUntilReady()
     #expect(existingParent.isActive)
     let existingRoot = await hub.observeWorkspace(folder.url) {}
     for _ in 0..<500 where !existingRoot.isActive { try await Task.sleep(for: .milliseconds(10)) }
@@ -309,6 +401,52 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     gate.signal()
     await start.value
     #expect(!observation.isActive, "A cancelled setup must not install its stream")
+}
+
+@Test @MainActor func fastRepositorySetupDoesNotLeaveACompletedTaskMarkedAsStarting() async throws {
+    let folder = try TemporaryFolder()
+    let setupCount = OSAllocatedUnfairLock(initialState: 0)
+    let observation = RepositoryObservation(root: folder.url) { _, _ in
+        setupCount.withLock { $0 += 1 }
+        return StartedStream(stream: nil, started: false)
+    }
+    for expectedCount in 1...20 {
+        await observation.startIfNeeded()
+        await observation.waitForPendingSetup()
+        #expect(!observation.isStarting)
+        #expect(setupCount.withLock { $0 } == expectedCount)
+    }
+}
+
+@Test @MainActor func repositoryEventRelayCoalescesAndBoundsMainActorDelivery() async throws {
+    let folder = try TemporaryFolder()
+    let observation = RepositoryObservation(root: folder.url)
+    var received: [WorkspaceChange] = []
+    observation.listeners[UUID()] = { received.append($0) }
+    let relay = RepositoryEventRelay(owner: observation, token: observation.startToken)
+
+    for index in 0..<20 {
+        relay.submit(
+            .fileContents([URL(fileURLWithPath: "/tmp/file-\(index).swift")]), rootChanged: false)
+    }
+    try await Task.sleep(for: .milliseconds(10))
+    #expect(received.count == 1)
+    if case .fileContents(let paths) = received.first {
+        #expect(Set(paths.map(\.path)).count == 20)
+    } else {
+        Issue.record("A bounded file batch should remain a file-content event")
+    }
+
+    for index in 0..<513 {
+        relay.submit(
+            .fileContents([URL(fileURLWithPath: "/tmp/overflow-\(index).swift")]), rootChanged: false)
+    }
+    try await Task.sleep(for: .milliseconds(10))
+    #expect(received.count == 2)
+    if case .rescan = received.last {
+    } else {
+        Issue.record("An oversized coalesced path set must request a rescan")
+    }
 }
 
 @Test func gitMetadataRelativePathsResolveInsideTheRepositoryDirectory() async throws {
@@ -405,6 +543,30 @@ private actor SlowFirstDiff: DiffComputing {
     }
 }
 
+@Test func baselineCaptureReusesDecodedValidationAndRejectsOversizedProviderInput() async throws {
+    let reservation = WorkAdmission(maximumJobs: 1, maximumBytes: BaselineLease.reservedBytes)
+    try await reservation.acquire(bytes: BaselineLease.reservedBytes)
+    let lease = BaselineLease(admission: reservation)
+    let intent = UUID()
+    let decoded = try TextLimits.decodeSnapshot(Data("valid\n".utf8), indexed: false)
+    let input = ComparisonInput(baseline: decoded, after: "changed", label: "HEAD", revision: nil)
+    let oneByteBudget = ProjectionWork(admission: WorkAdmission(maximumJobs: 1, maximumBytes: 1))
+    let existing = try await BaselineSnapshot.capture(
+        input, intent: intent, lease: lease, work: oneByteBudget)
+    #expect(existing.content.id == decoded.id)
+
+    let limited = ComparisonInput(
+        before: String(repeating: "\u{2028}", count: TextLimits.lines),
+        after: "", label: "custom")
+    do {
+        _ = try await BaselineSnapshot.capture(
+            limited, intent: intent, lease: lease, work: ProjectionWork(admission: WorkAdmission()))
+        Issue.record("Expected the provider baseline to exceed the supported line count")
+    } catch WorkspaceFailure.unsupportedComparison(let detail) {
+        #expect(detail.contains("30,000"))
+    }
+}
+
 private actor CountingDiff: DiffComputing {
     private var calls = 0
     func compare(before: String, after: String) async throws -> DiffResult {
@@ -414,16 +576,33 @@ private actor CountingDiff: DiffComputing {
     func callCount() -> Int { calls }
 }
 
+private actor CountingTreeSyntax: SyntaxProviding {
+    private let tree = TreeSyntax()
+    private(set) var calls = 0
+
+    func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
+        calls += 1
+        return await tree.highlights(for: snapshot)
+    }
+
+    func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
+        calls += 1
+        return await tree.transientHighlightsWithStatus(for: snapshot)
+    }
+}
+
 @Test @MainActor func unifiedDiffDefersAndThenReusesSideBySideProjectionWithoutRecomparison() async throws {
     let fixture = try GitFixture()
     let file = fixture.folder.url.appendingPathComponent("sample.swift")
-    try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    let tail = String(repeating: "// unchanged\n", count: 20) + "let sentinel = 98765\n"
+    try ("let value = 1\n" + tail).write(to: file, atomically: true, encoding: .utf8)
     try fixture.run(["add", "sample.swift"])
     try fixture.run(["commit", "-m", "base"])
-    try "let value = 2\n".write(to: file, atomically: true, encoding: .utf8)
+    try ("let value = 2\n" + tail).write(to: file, atomically: true, encoding: .utf8)
     let diff = CountingDiff()
+    let syntax = CountingTreeSyntax()
     let model = WorkspaceModel(
-        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: diff,
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: syntax, diff: diff,
         observer: ActiveTestObserver())
     defer { model.close() }
     await model.open(fixture.folder.url)
@@ -437,19 +616,44 @@ private actor CountingDiff: DiffComputing {
     var comparisons = await diff.callCount()
     #expect(comparisons > 0)
 
+    let sourceCalls = await syntax.calls
+    let unified = try #require(model.presentation)
+    #expect(!unified.text.contains("sentinel"))
     model.setSideBySideEnabled(true)
     for _ in 0..<500 where model.presentation?.sideBySide == nil {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.presentation?.sideBySide != nil)
+    let split = try #require(model.presentation?.sideBySide)
+    for column in [split.before, split.after] {
+        let marker = (column.text as NSString).range(of: "98765")
+        #expect(marker.location != NSNotFound)
+        #expect(column.syntax.contains { $0.kind == .number && $0.range == marker })
+    }
+    #expect(await syntax.calls == sourceCalls)
     #expect(model.presentation?.diff?.added == 1)
     let comparisonsAfterLayoutChange = await diff.callCount()
     #expect(comparisonsAfterLayoutChange == comparisons)
 
     model.setSideBySideEnabled(false)
     #expect(model.presentation?.sideBySide == nil)
+    #expect(model.presentation?.estimatedCacheBytes == unified.estimatedCacheBytes)
     comparisons = await diff.callCount()
     #expect(comparisons == comparisonsAfterLayoutChange)
+
+    model.refresh(immediate: true)
+    for _ in 0..<500 where model.isUpdating { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(!model.isUpdating && model.error == nil)
+    #expect(model.presentation?.id == unified.id)
+    #expect(await diff.callCount() == comparisons)
+    #expect(await syntax.calls == sourceCalls)
+
+    try ("let changedAgain = 3\n" + tail).write(to: file, atomically: true, encoding: .utf8)
+    model.refresh(immediate: true)
+    for _ in 0..<500 where model.isUpdating || model.presentation?.text.contains("changedAgain") != true {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.presentation?.text.contains("changedAgain") == true)
+    #expect(await diff.callCount() > comparisons)
 }
 
 private actor TwoWindowDiff: DiffComputing {
@@ -1934,6 +2138,7 @@ private actor DelayedRootIdentityWorkspace: WorkspaceReading {
     let delayedIdentity: WorkspaceRootIdentity
     let currentIdentity: WorkspaceRootIdentity
     private var delayedIdentityStarted = false
+    private(set) var delayedLookupWasCancelled = false
     private var releaseDelayedIdentity: CheckedContinuation<Void, Never>?
     private(set) var lastReadIdentity: WorkspaceRootIdentity?
 
@@ -1949,6 +2154,7 @@ private actor DelayedRootIdentityWorkspace: WorkspaceReading {
         }
         delayedIdentityStarted = true
         await withCheckedContinuation { releaseDelayedIdentity = $0 }
+        delayedLookupWasCancelled = Task.isCancelled
         return delayedIdentity
     }
 
@@ -2292,6 +2498,7 @@ private actor StaleRepositoryHistoryIdentityFailureWorkspace: WorkspaceReading {
     defer { model.close() }
     await model.open(folder.url)
     model.setDiff(true)
+    model.setGitLogPresented(true)
     for _ in 0..<500 where !model.repositoryHistoryHasMore {
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -2307,6 +2514,7 @@ private actor StaleRepositoryHistoryIdentityFailureWorkspace: WorkspaceReading {
 
     model.setDiff(false)
     model.setDiff(true)
+    model.setGitLogPresented(true)
     for _ in 0..<500 where model.repositoryHistory.first?.subject != "current" {
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -2432,6 +2640,7 @@ private actor RootReplacedDuringRepositoryHistoryWorkspace: WorkspaceReading {
     defer { model.close() }
     await model.open(folder.url)
     model.setDiff(true)
+    model.setGitLogPresented(true)
 
     for _ in 0..<500 where !(await workspace.hasStartedRepositoryHistory()) {
         try await Task.sleep(for: .milliseconds(10))
@@ -2584,6 +2793,64 @@ private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
     #expect(!model.monitoringAvailable)
 }
 
+@Test @MainActor func retargetingRootAliasOnlyAffectsSubsequentWindows() async throws {
+    let parent = try TemporaryFolder()
+    let first = try TemporaryFolder()
+    let second = try TemporaryFolder()
+    let alias = parent.url.appendingPathComponent("project")
+    let fm = FileManager.default
+    let workspace = LocalWorkspace(gitExecutable: nil)
+    let original = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    let next = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    defer {
+        original.close()
+        next.close()
+    }
+    for (folder, text) in [(first, "original"), (second, "other")] {
+        try text.write(to: folder.url.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+    }
+    try fm.createSymbolicLink(at: alias, withDestinationURL: first.url)
+    await original.open(alias)
+    try fm.removeItem(at: alias)
+    try fm.createSymbolicLink(at: alias, withDestinationURL: second.url)
+    await next.open(alias)
+    #expect(original.root?.path == first.url.resolvingSymlinksInPath().path)
+    #expect(next.root?.path == second.url.resolvingSymlinksInPath().path)
+    original.select("a.txt")
+    next.select("a.txt")
+    for _ in 0..<500 where original.presentation == nil || next.presentation == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(original.presentation?.text == "original")
+    #expect(next.presentation?.text == "other")
+}
+
+@Test @MainActor func failedRootOpenCanReloadAfterDirectoryIsCreated() async throws {
+    let parent = try TemporaryFolder()
+    let missing = parent.url.appendingPathComponent("project", isDirectory: true)
+    let observer = RecordingObservationPaths()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: nil), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: observer)
+    defer { model.close() }
+    await model.open(missing)
+    #expect(model.root == nil)
+    #expect(model.displayedRoot == missing)
+    #expect(model.error != nil)
+    model.select("a.txt")
+    #expect(model.selected == nil)
+    #expect(observer.paths.isEmpty)
+
+    try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: false)
+    try "recovered".write(to: missing.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+    model.reload()
+    for _ in 0..<500 where model.files.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.files.map(\.path) == ["a.txt"])
+    #expect(model.error == nil)
+}
+
 @Test @MainActor func staleWorkspaceRootIdentityCannotOverwriteNewerOpen() async throws {
     let folder = try TemporaryFolder()
     let delayedRoot = folder.url.appendingPathComponent("old", isDirectory: true)
@@ -2601,11 +2868,16 @@ private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(await workspace.hasStartedDelayedIdentity())
+    #expect(model.root == nil)
+    model.select("sample.swift")
+    model.reload()
+    #expect(model.selected == nil)
 
     await model.open(currentRoot)
     #expect(model.root?.standardizedFileURL.path == currentRoot.standardizedFileURL.path)
     await workspace.releaseDelayedIdentityLookup()
     await staleOpen.value
+    #expect(await workspace.delayedLookupWasCancelled)
 
     model.select("sample.swift")
     for _ in 0..<500 where model.presentation?.text != "sample" {
@@ -2613,6 +2885,28 @@ private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
     }
     #expect(model.presentation?.text == "sample")
     #expect(await workspace.lastReadIdentity == currentIdentity)
+}
+
+@Test @MainActor func closingDuringRootLookupRejectsLateResult() async throws {
+    let folder = try TemporaryFolder()
+    let identity = WorkspaceRootIdentity(device: 1, inode: 11)
+    let workspace = DelayedRootIdentityWorkspace(
+        delayedRoot: folder.url, delayedIdentity: identity, currentIdentity: identity)
+    let observer = RecordingObservationPaths()
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: observer)
+    let opening = Task { await model.open(folder.url) }
+    for _ in 0..<500 where !(await workspace.hasStartedDelayedIdentity()) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(await workspace.hasStartedDelayedIdentity())
+    model.close()
+    await workspace.releaseDelayedIdentityLookup()
+    await opening.value
+    #expect(await workspace.delayedLookupWasCancelled)
+    #expect(model.displayedRoot == nil)
+    #expect(model.files.isEmpty)
+    #expect(observer.paths.isEmpty)
 }
 
 @Test @MainActor func unstableObservationPathsFailExplicitly() async throws {
@@ -2919,6 +3213,33 @@ private actor DelayedListingWorkspace: WorkspaceReading {
     func baseline(in root: URL, path: String, workingText: String) -> ComparisonInput {
         ComparisonInput(before: "", after: workingText, label: "HEAD", revision: "revision")
     }
+}
+
+@Test @MainActor func quickOpenTracksWorkingTreeChangesIndependentlyOfFileTreeAndHead() async throws {
+    let folder = try TemporaryFolder()
+    let workspace = DelayedListingWorkspace()
+    await workspace.setChanges(["first.swift"])
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(folder.url)
+    let filesRevision = model.quickOpenRevision
+    model.setDiff(true)
+    for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(model.changedFiles.map(\.path) == ["first.swift"])
+    let first = model.quickOpenRevision
+    #expect(first != filesRevision)
+    model.refreshFiles(immediate: true)
+    for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.quickOpenRevision == first)
+
+    await workspace.setChanges(["second.swift"])
+    model.refreshFiles(immediate: true)
+    for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.changedFiles.map(\.path) == ["second.swift"])
+    #expect(model.quickOpenRevision != first)
+    model.setDiff(false)
+    #expect(model.quickOpenRevision == filesRevision)
 }
 
 private actor CancellableListingWorkspace: WorkspaceReading {
@@ -4587,6 +4908,8 @@ private actor HeldCancellableReadWorkspace: WorkspaceReading {
         in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
     #expect(first.commits.count == 30)
     #expect(first.commits.first?.subject == "commit 31")
+    #expect(!first.commits[0].author.isEmpty)
+    #expect(first.commits[0].parents == [first.commits[1].id])
     #expect(first.nextOffset == 30 && first.hasMore)
     let second = try await workspace.repositoryHistory(
         in: fixture.folder.url, revision: first.revision, offset: first.nextOffset, limit: 30)
@@ -4728,11 +5051,24 @@ private actor HeldCancellableReadWorkspace: WorkspaceReading {
     defer { model.close() }
     await model.open(fixture.folder.url)
     model.setDiff(true)
+    for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(!model.isGitLogPresented)
+    #expect(model.repositoryHistory.isEmpty)
+    #expect(!model.repositoryHistoryIsLoading)
+    model.setGitLogPresented(true)
     for _ in 0..<500 where model.repositoryHistory.first?.subject != "second local commit" {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.repositoryHistory.map(\.subject) == ["second local commit", "first local commit"])
     #expect(!model.repositoryHistoryHasMore)
+    model.showDocumentTab()
+    #expect(model.historyTab == .background)
+    model.setGitLogPresented(true)
+    #expect(model.historyTab == .active)
+    model.setGitLogPresented(false)
+    #expect(!model.isGitLogPresented)
+    #expect(model.repositoryHistory.isEmpty)
+    #expect(model.showsDiff)
 }
 
 @Test @MainActor func changesPanelLoadsNextRepositoryHistoryPage() async throws {
@@ -4750,6 +5086,7 @@ private actor HeldCancellableReadWorkspace: WorkspaceReading {
     defer { model.close() }
     await model.open(fixture.folder.url)
     model.setDiff(true)
+    model.setGitLogPresented(true)
     for _ in 0..<1_000 where model.repositoryHistory.count != 30 && model.repositoryHistoryError == nil {
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -4895,18 +5232,23 @@ private actor ScopedRefreshWorkspace: WorkspaceReading {
     let root = folder.url.resolvingSymlinksInPath()
     let workspace = ScopedRefreshWorkspace()
     let observer = ScopedEventObserver()
+    let budget = WorkAdmission(maximumJobs: 1)
     let model = WorkspaceModel(
-        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: observer)
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: observer,
+        processingAdmission: budget)
     defer { model.close() }
     await model.open(root)
     for _ in 0..<500 where model.changesIndicator != .clean { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changesIndicator == .clean)
     #expect(await workspace.fileScans == 1)
     let before = await workspace.changeScans
+    try await budget.acquire(bytes: 0)
     observer.handler?(.fileContents([root.appendingPathComponent("known.swift")]))
     for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await workspace.fileScans == 1)
     #expect(await workspace.changeScans == before + 1)
+    #expect(await budget.queuedJobs == 0)
+    await budget.release(bytes: 0)
     observer.handler?(.fileContents([root.appendingPathComponent(".gitignore")]))
     for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await workspace.fileScans == 2)
@@ -5081,4 +5423,222 @@ private actor HeldFullListingWorkspace: WorkspaceReading {
 
     #expect(model.error?.contains("folder changed after it was selected") == true)
     #expect(model.presentation == nil)
+}
+
+@Test func commitGraphJoinsBothParentsAcrossPageBoundary() throws {
+    func commit(_ id: String, _ parents: [String]) -> FileCommit {
+        FileCommit(id: id, subject: id, parents: parents)
+    }
+    var graph = CommitGraphLayout()
+    try graph.append([commit("merge", ["left", "right"]), commit("left", ["base"])])
+    #expect(graph.rows["merge"]?.parents == [0, 1])
+    #expect(graph.rows["left"]?.through == IndexSet(integer: 1))
+    try graph.append([commit("right", ["base"]), commit("base", [])])
+    #expect(graph.rows["right"]?.lane == 1)
+    #expect(graph.rows["right"]?.parents == [0])
+    #expect(graph.rows["base"]?.entersFromAbove == true)
+    #expect(graph.rows["base"]?.parents == [])
+}
+
+@Test @MainActor func readingPublishesPlainTextAndThenDecoratesTheSameSnapshot() async throws {
+    let folder = try TemporaryFolder()
+    let file = folder.url.appendingPathComponent("reading.ts")
+    try "let item = 1\r\n".write(to: file, atomically: true, encoding: .utf8)
+    let syntax = DelayedFirstSyntax()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: nil), syntax: syntax, diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(folder.url)
+    model.select("reading.ts")
+    for _ in 0..<200 where !(await syntax.started) { try await Task.sleep(for: .milliseconds(5)) }
+    let plain = try #require(model.presentation)
+    #expect(plain.readingLineStarts == [0, 14] && plain.syntax.isEmpty)
+    await syntax.resume()
+    for _ in 0..<200 where model.presentation?.syntax.isEmpty != false {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let refined = try #require(model.presentation)
+    #expect(refined.readingContentID != nil && refined.readingContentID == plain.readingContentID)
+    #expect(refined.id != plain.id && refined.syntax.first?.kind == .keyword)
+}
+
+@Test @MainActor func closingOneWindowWithdrawsItsQueuedFileTreeBuild() async throws {
+    let folder = try TemporaryFolder()
+    let budget = WorkAdmission(maximumJobs: 1)
+    try await budget.acquire(bytes: 0)
+    func window() -> WorkspaceModel {
+        WorkspaceModel(
+            workspace: DelayedListingWorkspace(), syntax: TreeSyntax(), diff: LineDiff(),
+            observer: ActiveTestObserver(), processingAdmission: budget)
+    }
+    let first = window()
+    let second = window()
+    defer {
+        first.close()
+        second.close()
+    }
+    let firstOpen = Task { await first.open(folder.url) }
+    let secondOpen = Task { await second.open(folder.url) }
+    for _ in 0..<400 where await budget.queuedJobs < 2 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await budget.queuedJobs == 2)
+    first.close()
+    for _ in 0..<400 where await budget.queuedJobs > 1 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await budget.queuedJobs == 1)
+    await budget.release(bytes: 0)
+    await firstOpen.value
+    await secondOpen.value
+    #expect(first.fileTree.isEmpty && first.error == nil)
+    #expect(second.fileTree.map(\.id) == ["base.swift"])
+}
+
+private actor FileTreeIdentityProbe: WorkspaceReading {
+    var filename = "first.swift"
+    var holdNextIdentity = false
+    private var pending: CheckedContinuation<Void, Never>?
+    var held: Bool { pending != nil }
+
+    func arm() { holdNextIdentity = true }
+    func replace(_ name: String) {
+        filename = name
+        pending?.resume()
+        pending = nil
+    }
+
+    func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? {
+        if holdNextIdentity {
+            holdNextIdentity = false
+            await withCheckedContinuation { pending = $0 }
+        }
+        return WorkspaceRootIdentity(device: 1, inode: 77)
+    }
+
+    func files(in root: URL) async throws -> FileListing {
+        FileListing(files: [ProjectFile(path: filename)], isLimited: false, usesGitIgnore: false)
+    }
+    func read(_ url: URL) async throws -> TextSnapshot { TextSnapshot(url: url, version: 1, text: "") }
+    func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput {
+        ComparisonInput(before: "", after: workingText, label: "HEAD")
+    }
+}
+
+@Test @MainActor func listingEventsDuringFinalIdentityCheckNeverPublishSupersededTrees() async throws {
+    let folder = try TemporaryFolder()
+    let budget = WorkAdmission(maximumJobs: 1)
+    let provider = FileTreeIdentityProbe()
+    let observer = ScopedEventObserver()
+    let model = WorkspaceModel(
+        workspace: provider, syntax: TreeSyntax(), diff: LineDiff(), observer: observer,
+        processingAdmission: budget)
+    defer { model.close() }
+    var published: [String] = []
+    let subscription = model.$files.sink { published.append(contentsOf: $0.map(\.path)) }
+    defer { subscription.cancel() }
+
+    func interruptAfterBuild(with filename: String) async throws {
+        for _ in 0..<400 where await budget.queuedJobs == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await budget.queuedJobs == 1)
+        await provider.arm()
+        await budget.release(bytes: 0)
+        for _ in 0..<400 where !(await provider.held) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await provider.held)
+        observer.handler?(.rescan)
+        await provider.replace(filename)
+    }
+
+    try await budget.acquire(bytes: 0)
+    let opening = Task { await model.open(folder.url) }
+    try await interruptAfterBuild(with: "second.swift")
+    await opening.value
+    #expect(published == ["second.swift"])
+
+    try await budget.acquire(bytes: 0)
+    await provider.replace("obsolete.swift")
+    model.refreshFiles(immediate: true)
+    try await interruptAfterBuild(with: "latest.swift")
+    for _ in 0..<400 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(published == ["second.swift", "latest.swift"])
+}
+
+@Test @MainActor func fiveFileBrowsersShareNavigationWithoutSharingWindowState() async throws {
+    let fixture = try GitFixture()
+    for name in ["first.ts", "second.ts"] {
+        try name.write(to: fixture.folder.url.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "baseline"])
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let admission = WorkAdmission()
+    let indices = NavigationIndexStore(admission: admission)
+    let models = (0..<5).map { _ in
+        WorkspaceModel(
+            workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: ActiveTestObserver(),
+            processingAdmission: admission, navigationIndices: indices)
+    }
+    defer { for model in models { model.close() } }
+    // Sequential opens exercise independent Git scans, not only in-flight scan coalescing.
+    for model in models { await model.open(fixture.folder.url) }
+    weak var tree: FileTreeSnapshot?
+    weak var capture: FileListing?
+    weak var searchIndex: QuickOpenIndex?
+    do {
+        let first = try #require(models[0].quickOpenListing)
+        capture = first
+        let projected = try await indices.snapshot(for: first, previous: nil)
+        tree = projected
+        let search = try await indices.quickOpenIndex(for: first)
+        searchIndex = search
+        for model in models {
+            let listing = try #require(model.quickOpenListing)
+            #expect(listing === first)
+            #expect(try await indices.snapshot(for: listing, previous: nil) === projected)
+            #expect(try await indices.quickOpenIndex(for: listing) === search)
+        }
+        #expect(await indices.treeBuildCount == 1)
+        #expect(await indices.searchIndexBuildCount == 1)
+        #expect(search.matching("first").map(\.path) == ["first.ts"])
+        models[0].select("first.ts")
+        models[1].select("second.ts")
+        #expect(models[0].selected == "first.ts" && models[1].selected == "second.ts")
+    }
+    #expect(searchIndex == nil)
+    for model in models.dropLast() { model.close() }
+    #expect(tree != nil && capture != nil)
+    let last = try #require(models.last)
+    #expect(last.selected == nil)
+    #expect(last.files.map(\.path).contains("first.ts"))
+    last.close()
+    for _ in 0..<200 where tree != nil || capture != nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(tree == nil && capture == nil)
+}
+
+@Test func navigationCapturesCompareExactPathBytesAndGitFlags() throws {
+    let before = ProjectFile(path: "caf\u{e9}", changeKind: .modified)
+    let listing = FileListing(files: [before], isLimited: false, usesGitIgnore: true)
+    #expect(try listing.containsSameFiles(as: [before]))
+    #expect(try !listing.containsSameFiles(as: [ProjectFile(path: "cafe\u{301}", changeKind: .modified)]))
+    #expect(try !listing.containsSameFiles(as: [ProjectFile(path: before.path, changeKind: .deleted)]))
+    #expect(
+        try !listing.containsSameFiles(as: [
+            ProjectFile(path: before.path, changeKind: .modified, hasModeChange: true)
+        ]))
+}
+
+@Test func liveListingReuseRequiresMatchingRootKindMetadataAndOrderedFiles() async throws {
+    let pool = LiveFileListings()
+    let files = [ProjectFile(path: "one"), ProjectFile(path: "two")]
+    func listing(_ paths: [ProjectFile], limited: Bool = false, head: String = "a") -> FileListing {
+        FileListing(files: paths, isLimited: limited, usesGitIgnore: true, revision: head)
+    }
+    let first = try await pool.capture(listing(files), root: "/a", changes: true)
+    #expect(try await pool.capture(listing(files), root: "/a", changes: true) === first)
+    #expect(try await pool.capture(listing(files), root: "/b", changes: true) !== first)
+    #expect(try await pool.capture(listing(files), root: "/a", changes: false) !== first)
+    let head = try await pool.capture(listing(files, head: "b"), root: "/a", changes: true)
+    #expect(head !== first && head.revision == "b")
+    let limited = try await pool.capture(listing(files, limited: true, head: "b"), root: "/a", changes: true)
+    #expect(limited !== head && limited.isLimited)
+    let changed = try await pool.capture(
+        listing(files.reversed(), limited: true, head: "b"), root: "/a", changes: true)
+    #expect(changed !== limited && changed.files.first?.path == "two")
 }

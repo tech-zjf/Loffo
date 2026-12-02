@@ -4,6 +4,70 @@ import Testing
 
 @testable import LoffoEditorUI
 
+@Test func editorContentIndexCacheSharesOneBuildAcrossWindows() async throws {
+    let admission = WorkAdmission(maximumJobs: 2, maximumBytes: 2 * 1_024 * 1_024)
+    let cache = EditorContentIndexCache(admission: admission)
+    let id = UUID()
+    let text = (0..<5_000).map { "let value\($0) = \($0)\n" }.joined()
+    let syntax = [SyntaxSpan(range: NSRange(location: 0, length: 3), kind: .keyword)]
+    let presentation = CodePresentation(text: text, syntax: syntax, id: id)
+    let key = EditorContentIndexKey(presentationID: id, side: nil)
+
+    async let first = cache.index(for: presentation, key: key, estimatedBytes: 1_024 * 1_024)
+    async let second = cache.index(for: presentation, key: key, estimatedBytes: 1_024 * 1_024)
+    let (firstIndex, secondIndex) = try await (first, second)
+
+    #expect(firstIndex.lineStarts == secondIndex.lineStarts)
+    #expect(firstIndex.lineStarts.count == 5_001)
+    #expect(firstIndex.estimatedBytes == secondIndex.estimatedBytes)
+    #expect(await cache.diagnosticBuildCount == 1)
+    #expect(await cache.cachedEstimatedBytes == firstIndex.estimatedBytes)
+    #expect(await admission.activeJobs == 0)
+}
+
+@Test func editorContentIndexCacheSeparatesDiffSidesAndBoundsEntries() async throws {
+    let cache = EditorContentIndexCache(
+        admission: WorkAdmission(), maximumBytes: 1_024 * 1_024, maximumEntries: 1)
+    let id = UUID()
+    let presentation = CodePresentation(text: "before\nafter\n", id: id)
+
+    _ = try await cache.index(
+        for: presentation, key: EditorContentIndexKey(presentationID: id, side: .before),
+        estimatedBytes: 64 * 1_024)
+    _ = try await cache.index(
+        for: presentation, key: EditorContentIndexKey(presentationID: id, side: .after),
+        estimatedBytes: 64 * 1_024)
+
+    #expect(await cache.diagnosticBuildCount == 2)
+    #expect(await cache.cachedEstimatedBytes <= 1_024 * 1_024)
+}
+
+@Test func editorContentIndexCacheDoesNotRepopulateAfterMemoryPressure() async throws {
+    let admission = WorkAdmission(maximumJobs: 1, maximumBytes: 1_024 * 1_024)
+    let cache = EditorContentIndexCache(admission: admission)
+    let id = UUID()
+    let presentation = CodePresentation(text: (0..<2_000).map { "line \($0)\n" }.joined(), id: id)
+    let key = EditorContentIndexKey(presentationID: id, side: nil)
+    try await admission.acquire(bytes: 1)
+    let pending = Task {
+        try await cache.index(for: presentation, key: key, estimatedBytes: 64 * 1_024)
+    }
+    for _ in 0..<200 where await admission.queuedJobs == 0 {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await admission.queuedJobs == 1)
+
+    await cache.discardAll()
+    await admission.release(bytes: 1)
+    _ = try await pending.value
+    #expect(await cache.cachedEstimatedBytes == 0)
+    #expect(await cache.cachedEntryCount == 0)
+
+    _ = try await cache.index(for: presentation, key: key, estimatedBytes: 64 * 1_024)
+    #expect(await cache.diagnosticBuildCount == 2)
+    #expect(await cache.cachedEstimatedBytes > 0)
+}
+
 @Test func syntaxIndexFindsOverlappingSpansInOriginalPaintOrder() {
     let spans = [
         SyntaxSpan(range: NSRange(location: 20, length: 6), kind: .string),
@@ -27,4 +91,49 @@ import Testing
         let expected = spans.filter { NSIntersectionRange($0.range, visible).length > 0 }
         #expect(index.intersecting(visible, storageLength: 240_000).map(\.range) == expected.map(\.range))
     }
+}
+
+@Test func largeUnorderedSyntaxIndexPreservesPaintOrderAcrossTiesAndSparseOffsets() throws {
+    let base = 1 << 42
+    var spans = (0..<12_000).map { index in
+        let location = base + (index * 131 % 127) * 1_024
+        return SyntaxSpan(
+            range: NSRange(location: location, length: 10 + index % 23),
+            kind: index.isMultiple(of: 3) ? .comment : .keyword)
+    }
+    spans.append(SyntaxSpan(range: NSRange(location: Int.max - 1, length: 10), kind: .comment))
+    spans.append(SyntaxSpan(range: NSRange(location: NSNotFound, length: 1), kind: .string))
+    let index = try SyntaxSpanIndex.cancellable(spans)
+    for bucket in stride(from: 0, through: 126, by: 7) {
+        let start = base + bucket * 1_024
+        let found = index.intersecting(NSRange(location: start, length: 1), storageLength: Int.max)
+        let reference = spans.filter { $0.range.location == start }
+        #expect(found.map(\.range) == reference.map(\.range))
+        #expect(found.map(\.kind) == reference.map(\.kind))
+    }
+}
+
+@Test func readingRefinementsShareValidatedLineStorageAndIndependentSnapshotsRemainDistinct() async throws {
+    let content = try TextLimits.decodeIndexed(Data(String(repeating: "👨‍👦 e\u{301}\r\n", count: 20_000).utf8))
+    let snapshot = TextSnapshot(url: URL(fileURLWithPath: "/fixture.txt"), version: 1, content: content)
+    let plain = CodePresentation(reading: snapshot)
+    let refined = CodePresentation(
+        reading: snapshot, syntax: [.init(range: NSRange(location: 0, length: 2), kind: .string)])
+    let cache = EditorContentIndexCache(admission: WorkAdmission())
+    let decoded = try #require(content.lineStarts)
+    #expect(decoded.count == 20_001)
+    #expect(plain.id != refined.id && plain.readingContentID == refined.readingContentID)
+    for presentation in [plain, refined] {
+        let index = try await cache.index(
+            for: presentation,
+            key: .init(presentationID: presentation.id, side: nil),
+            estimatedBytes: presentation.estimatedCacheBytes)
+        let sameStorage = decoded.withUnsafeBufferPointer { original in
+            index.lineStarts.withUnsafeBufferPointer { $0.baseAddress == original.baseAddress }
+        }
+        #expect(sameStorage)
+    }
+    let other = TextSnapshot(url: snapshot.url, version: 1, text: "other text")
+    #expect(CodePresentation(reading: other).readingContentID != refined.readingContentID)
+    #expect(CodePresentation(text: snapshot.text).readingContentID == nil)
 }

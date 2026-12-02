@@ -7,16 +7,35 @@ public enum TextLimits {
     public static let lineUTF16 = 20_000
 
     public static func decode(_ data: Data) throws -> String {
+        try decodeSnapshot(data, indexed: false).text
+    }
+
+    package static func decodeIndexed(_ data: Data) throws -> SnapshotText {
+        try decodeSnapshot(data, indexed: true)
+    }
+
+    package static func decodeSnapshot(_ data: Data, indexed: Bool) throws -> SnapshotText {
+        let text = try decodeUTF8(data)
+        var starts = indexed ? [0] : []
+        let summary = try validateLines(in: CollectionOfOne(text), lineLimit: lines) {
+            if indexed { starts.append($0) }
+        }
+        return SnapshotText(
+            text, lineStarts: indexed ? starts : nil, containsCarriageReturn: summary.containsCarriageReturn,
+            validatedLineCount: summary.count)
+    }
+
+    private static func decodeUTF8(_ data: Data) throws -> String {
         guard data.count <= bytes else { throw WorkspaceFailure.tooLarge }
         guard !data.contains(0) else { throw WorkspaceFailure.binary }
         guard let text = String(data: data, encoding: .utf8) else { throw WorkspaceFailure.invalidEncoding }
-        try validate(text, byteLimit: bytes, lineLimit: lines)
         return text
     }
 
     public static func validatePresentation(_ text: String) throws {
         // Unified output may contain both entire inputs plus synthetic final terminators.
-        try validate(text, byteLimit: 2 * bytes + 2, lineLimit: 2 * lines + 1)
+        guard text.utf8.count <= 2 * bytes + 2 else { throw WorkspaceFailure.tooLarge }
+        try validateLines(in: CollectionOfOne(text), lineLimit: 2 * lines + 1) { _ in }
     }
 
     /// Validate the complete unified output without allocating a second full-size string.
@@ -31,35 +50,53 @@ public enum TextLimits {
             guard length <= byteLimit - total else { throw WorkspaceFailure.tooLarge }
             total += length
         }
-        try validateCharacters(
-            rows.lazy.map { $0.hasSuffix("\n") ? $0 : $0 + "\n" }, lineLimit: 2 * lines + 1)
+        try validateLines(
+            in: rows.lazy.map { $0.hasSuffix("\n") ? $0 : $0 + "\n" }, lineLimit: 2 * lines + 1
+        ) { _ in }
     }
 
-    private static func validate(_ text: String, byteLimit: Int, lineLimit: Int) throws {
-        guard text.utf8.count <= byteLimit else { throw WorkspaceFailure.tooLarge }
-        try validateCharacters(CollectionOfOne(text), lineLimit: lineLimit)
-    }
-
-    private static func validateCharacters<S: Sequence>(_ chunks: S, lineLimit: Int) throws
-    where S.Element == String {
+    @discardableResult private static func validateLines<S: Sequence>(
+        in chunks: S, lineLimit: Int, onLineStart: (Int) -> Void
+    ) throws -> (count: Int, containsCarriageReturn: Bool) where S.Element == String {
+        var hasCR = false
         var count = 1
         var width = 0
-        for (index, character) in chunks.lazy.flatMap({ $0 }).enumerated() {
-            if index.isMultiple(of: 4_096) { try Task.checkCancellation() }
-            if character.isNewline {
-                count += 1
-                width = 0
-            } else {
-                width += character.utf16.count
-            }
-            guard count < lineLimit else {
-                throw WorkspaceFailure.unavailable(
-                    DomainStrings.text("This document exceeds the supported line count."))
-            }
-            guard width <= lineUTF16 else {
-                throw WorkspaceFailure.unavailable(
-                    DomainStrings.text("A line exceeds the 20,000 UTF-16 unit limit."))
+        var offset = 0
+        try Task.checkCancellation()
+        var nextCheck = 4_096
+        for chunk in chunks {
+            var units = chunk.utf16.makeIterator()
+            var next = units.next()
+            while let unit = next {
+                if offset >= nextCheck {
+                    try Task.checkCancellation()
+                    nextCheck = offset + 4_096
+                }
+                next = units.next()
+                offset += 1
+                switch unit {
+                case 0x0A...0x0D, 0x85, 0x2028, 0x2029:
+                    if unit == 0x0D { hasCR = true }
+                    if unit == 0x0D && next == 0x0A {
+                        next = units.next()
+                        offset += 1
+                    }
+                    width = 0
+                    count += 1
+                    guard count < lineLimit else {
+                        throw WorkspaceFailure.unavailable(
+                            DomainStrings.text("This document exceeds the supported line count."))
+                    }
+                    onLineStart(offset)
+                default:
+                    width += 1
+                    guard width <= lineUTF16 else {
+                        throw WorkspaceFailure.unavailable(
+                            DomainStrings.text("A line exceeds the 20,000 UTF-16 unit limit."))
+                    }
+                }
             }
         }
+        return (count, hasCR)
     }
 }

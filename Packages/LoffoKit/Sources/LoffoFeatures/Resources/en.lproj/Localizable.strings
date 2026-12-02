@@ -5,6 +5,7 @@
 "Added" = "Added";
 "After" = "After";
 "After: no final newline" = "After: no final newline";
+"Author" = "Author";
 "Baseline" = "Baseline";
 "Before" = "Before";
 "Before: no final newline" = "Before: no final newline";
@@ -12,9 +13,11 @@
 "Changes unavailable" = "Changes unavailable";
 "Checking for changes" = "Checking for changes";
 "Choose a valid VS Code or Zed theme JSON file." = "Choose a valid VS Code or Zed theme JSON file.";
+"Close Git Graph" = "Close Git Graph";
 "Code" = "Code";
 "Collapse Context" = "Collapse Context";
 "Collapsed" = "Collapsed";
+"Commit" = "Commit";
 "Compare files to HEAD" = "Compare files to HEAD";
 "Compare revisions" = "Compare revisions";
 "Conflicted" = "Conflicted";
@@ -24,7 +27,9 @@
 "Could not import theme" = "Could not import theme";
 "Current image. Visual comparison is not available." = "Current image. Visual comparison is not available.";
 "Current video. Visual comparison is not available." = "Current video. Visual comparison is not available.";
+"Date" = "Date";
 "Deleted" = "Deleted";
+"Description" = "Description";
 "Detached HEAD" = "Detached HEAD";
 "Escape" = "Esc";
 "Expanded" = "Expanded";
@@ -37,7 +42,9 @@
 "Files" = "Files";
 "Filter Files" = "Filter Files";
 "Filter files" = "Filter files";
+"Git Graph" = "Git Graph";
 "Git file listing failed. Showing a limited filesystem listing." = "Git file listing failed. Showing a limited filesystem listing.";
+"Graph" = "Graph";
 "HEAD → Working tree" = "HEAD → Working tree";
 "History" = "History";
 "Image preview" = "Image preview";
@@ -82,7 +89,6 @@
 "Project actions" = "Project actions";
 "Quick Open" = "Quick Open";
 "Read only" = "Read only";
-"Recent commits" = "Recent commits";
 "Reload File and Baseline" = "Reload File and Baseline";
 "Renamed" = "Renamed";
 "Resize changes panel" = "Resize changes panel";
@@ -96,6 +102,7 @@
 "Show Full File" = "Show Full File";
 "Showing only the first frame." = "Showing only the first frame.";
 "Showing the first 12 pages. Scroll to review them." = "Showing the first 12 pages. Scroll to review them.";
+"Showing the last readable version." = "Showing the last readable version.";
 "Showing the top 200 matches. Refine your search." = "Showing the top 200 matches. Refine your search.";
 "Side-by-side diff" = "Side-by-side diff";
 "Side-by-side view unavailable" = "Side-by-side view unavailable";
@@ -107,6 +114,7 @@
 "The comparison could not be aligned within its work budget." = "The comparison could not be aligned within its work budget.";
 "The file could not be loaded." = "The file could not be loaded.";
 "The file listing is incomplete." = "The file listing is incomplete.";
+"The outline could not be prepared." = "The outline could not be prepared.";
 "The side-by-side diff could not be prepared." = "The side-by-side diff could not be prepared.";
 "Toggle diff layout" = "Toggle diff layout";
 "Toggle sidebar" = "Toggle sidebar";

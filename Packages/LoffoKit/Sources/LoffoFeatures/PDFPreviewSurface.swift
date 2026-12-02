@@ -1,4 +1,3 @@
-import AppKit
 import LoffoDesignSystem
 import LoffoDomain
 import LoffoEditorUI
@@ -6,6 +5,7 @@ import SwiftUI
 
 struct PDFPreviewSurface: View {
     let preview: PDFPreview
+    let store: ThumbnailDisplayStore
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,19 +28,18 @@ struct PDFPreviewSurface: View {
             LoffoScrollView {
                 LazyVStack(spacing: 16) {
                     ForEach(preview.pages, id: \.pageNumber) { page in
-                        if let image = NSImage(data: page.thumbnailData) {
-                            Image(nsImage: image)
-                                .resizable()
-                                .aspectRatio(
-                                    CGFloat(page.pixelWidth) / CGFloat(page.pixelHeight),
-                                    contentMode: .fit
-                                )
-                                .frame(maxWidth: 960)
-                                .background(.white)
-                                .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-                                .accessibilityLabel(
-                                    L10n.format("PDF page %@", String(page.pageNumber)))
-                        }
+                        Color.white
+                            .aspectRatio(
+                                CGFloat(max(1, page.pixelWidth)) / CGFloat(max(1, page.pixelHeight)),
+                                contentMode: .fit
+                            )
+                            .overlay {
+                                ThumbnailSurface(
+                                    page.thumbnail, store: store,
+                                    label: L10n.format("PDF page %@", String(page.pageNumber)))
+                            }
+                            .frame(maxWidth: 960)
+                            .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
                     }
                 }
                 .padding(20)

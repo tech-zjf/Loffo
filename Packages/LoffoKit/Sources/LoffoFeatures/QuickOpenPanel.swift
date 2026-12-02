@@ -5,28 +5,51 @@ import SwiftUI
 
 struct QuickOpenPanel: View {
     @Binding var query: String
-    let files: [ProjectFile]
+    let listing: FileListing?
+    let navigationIndices: NavigationIndexStore
     let filesRevision: UUID
-    let onOpen: (String) -> Void
+    let admission: WorkAdmission
+    let onOpen: (String, UUID) -> Void
     let onDismiss: () -> Void
 
     @FocusState private var searchFocused: Bool
     @State private var selectedIndex = 0
     @State private var hoveredIndex: Int?
+    @State private var tieHistory = QuickOpenTieHistory()
 
-    @State private var index: QuickOpenIndex?
-    @State private var indexedFiles: [ProjectFile]?
-    @State private var matches: [ProjectFile] = []
-    @State private var hasMoreMatches = false
-    @State private var completedSearch: QuickOpenSearchRequest?
+    @State private var indexed: (revision: UUID, outcome: Result<QuickOpenIndex, any Error>)?
+    @State private var response:
+        (request: QuickOpenSearchRequest, outcome: Result<QuickOpenSearchResults, any Error>)?
 
-    private var indexRequest: QuickOpenIndexRequest {
-        QuickOpenIndexRequest(files: files, filesRevision: filesRevision)
+    private var index: QuickOpenIndex? {
+        guard indexed?.revision == filesRevision, case .success(let index) = indexed?.outcome else {
+            return nil
+        }
+        return index
     }
 
     private var searchRequest: QuickOpenSearchRequest {
-        QuickOpenSearchRequest(
-            query: query, index: indexRequest, indexReady: indexedFiles == files && index != nil)
+        QuickOpenSearchRequest(query: query, revision: filesRevision, ready: index != nil)
+    }
+
+    private var result: QuickOpenSearchResults? {
+        guard response?.request == searchRequest, case .success(let result) = response?.outcome else {
+            return nil
+        }
+        return result
+    }
+
+    private var matches: [ProjectFile] { result?.files ?? [] }
+
+    private var searchStatus: String {
+        if query.isEmpty { return L10n.text("Type to search files") }
+        if indexed?.revision == filesRevision, case .failure(let error) = indexed?.outcome {
+            return error.localizedDescription
+        }
+        if response?.request == searchRequest, case .failure(let error) = response?.outcome {
+            return error.localizedDescription
+        }
+        return result == nil ? L10n.text("Updating") : L10n.text("No matching files")
     }
 
     private var selectedPath: String? {
@@ -56,41 +79,54 @@ struct QuickOpenPanel: View {
             await Task.yield()
             searchFocused = true
         }
-        .task(id: indexRequest) {
-            let request = indexRequest
-            let build = Task.detached(priority: .userInitiated) { QuickOpenIndex(files: request.files) }
-            let result = await withTaskCancellationHandler {
-                await build.value
-            } onCancel: {
-                build.cancel()
+        .task(id: filesRevision) {
+            guard !Task.isCancelled else { return }
+            let revision = filesRevision
+            indexed = nil
+            tieHistory = QuickOpenTieHistory()
+            do {
+                let built: QuickOpenIndex
+                if let listing {
+                    built = try await navigationIndices.quickOpenIndex(for: listing)
+                } else {
+                    built = QuickOpenIndex(files: [])
+                }
+                guard !Task.isCancelled else { return }
+                indexed = (revision, .success(built))
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                indexed = (revision, .failure(error))
             }
-            guard !Task.isCancelled, indexRequest == request else { return }
-            index = result
-            indexedFiles = request.files
         }
         .task(id: searchRequest) {
+            guard !Task.isCancelled else { return }
             let request = searchRequest
-            guard request.indexReady, let index, !request.query.isEmpty else {
-                matches = []
-                hasMoreMatches = false
-                completedSearch = nil
+            response = nil
+            guard let index, !request.query.isEmpty else { return }
+            do {
+                let previousHistory = tieHistory
+                let (found, updatedHistory) = try await admission.run(
+                    memory: .estimate(index.searchWorkingBytes)
+                ) {
+                    var history = previousHistory
+                    let result = index.search(request.query, reusing: &history)
+                    return (result, history)
+                }
+                guard !Task.isCancelled else { return }
+                tieHistory = updatedHistory
+                response = (request, .success(found))
+            } catch is CancellationError {
                 return
+            } catch {
+                guard !Task.isCancelled else { return }
+                response = (request, .failure(error))
             }
-            completedSearch = nil
-            let search = Task.detached(priority: .userInitiated) { index.search(request.query) }
-            let result = await withTaskCancellationHandler {
-                await search.value
-            } onCancel: {
-                search.cancel()
-            }
-            guard !Task.isCancelled, searchRequest == request else { return }
-            matches = result.files
-            hasMoreMatches = result.hasMore
-            completedSearch = request
         }
         .onChange(of: searchRequest) {
             selectedIndex = 0
-            completedSearch = nil
+            hoveredIndex = nil
         }
         .onExitCommand(perform: onDismiss)
         .accessibilityLabel(L10n.text("Quick Open"))
@@ -133,21 +169,19 @@ struct QuickOpenPanel: View {
             LoffoScrollView {
                 LazyVStack(spacing: 2) {
                     if matches.isEmpty {
-                        Text(
-                            query.isEmpty ? L10n.text("Type to search files") : L10n.text("No matching files")
-                        )
-                        .font(.system(size: 11))
-                        .foregroundStyle(LoffoPalette.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 12)
+                        Text(searchStatus)
+                            .font(.system(size: 11))
+                            .foregroundStyle(LoffoPalette.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 12)
                     } else {
                         ForEach(matches.indices, id: \.self) { index in
                             resultRow(matches[index].path, index: index)
                                 .id(matches[index].path)
                         }
                     }
-                    if hasMoreMatches {
+                    if result?.hasMore == true {
                         Text(L10n.text("Showing the top 200 matches. Refine your search."))
                             .font(.system(size: 10))
                             .foregroundStyle(LoffoPalette.secondary)
@@ -172,13 +206,14 @@ struct QuickOpenPanel: View {
 
     private func resultRow(_ path: String, index: Int) -> some View {
         Button {
-            onOpen(path)
+            guard matches.indices.contains(index), matches[index].path == path else { return }
+            onOpen(path, filesRevision)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: "doc")
                     .font(.system(size: 11))
                     .foregroundStyle(LoffoPalette.secondary)
-                Text(URL(fileURLWithPath: path).lastPathComponent)
+                Text((path as NSString).lastPathComponent)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -216,18 +251,13 @@ struct QuickOpenPanel: View {
     }
 
     private func openSelected() {
-        guard completedSearch == searchRequest, matches.indices.contains(selectedIndex) else { return }
-        onOpen(matches[selectedIndex].path)
+        guard let selectedPath else { return }
+        onOpen(selectedPath, filesRevision)
     }
-}
-
-private struct QuickOpenIndexRequest: Equatable {
-    let files: [ProjectFile]
-    let filesRevision: UUID
 }
 
 private struct QuickOpenSearchRequest: Equatable {
     let query: String
-    let index: QuickOpenIndexRequest
-    let indexReady: Bool
+    let revision: UUID
+    let ready: Bool
 }

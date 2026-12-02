@@ -71,7 +71,7 @@ public actor TreeSyntax: SyntaxProviding {
         let deadline: UInt64
     }
 
-    private struct PendingSpan {
+    struct PendingSpan {
         let startByte: Int
         let endByte: Int
         let kind: SyntaxKind
@@ -177,13 +177,7 @@ public actor TreeSyntax: SyntaxProviding {
         let isLimited = Self.appendCaptures(
             query: query, cursor: cursor, tree: tree, extension: ext, bytes: bytes,
             pending: &pending, capturedCount: &capturedCount)
-        pending.sort {
-            if $0.startByte != $1.startByte { return $0.startByte < $1.startByte }
-            if $0.endByte != $1.endByte { return $0.endByte > $1.endByte }
-            if $0.kind == .property { return true }
-            if $1.kind == .property { return false }
-            return false
-        }
+        pending.sort(by: Self.pendingSpanComesBefore)
         var nonOverlapping: [PendingSpan] = []
         nonOverlapping.reserveCapacity(pending.count)
         for span in pending where nonOverlapping.last.map({ span.startByte >= $0.endByte }) ?? true {
@@ -193,6 +187,14 @@ public actor TreeSyntax: SyntaxProviding {
             return SyntaxHighlights(spans: [], isLimited: true)
         }
         return SyntaxHighlights(spans: spans, isLimited: isLimited)
+    }
+
+    static func pendingSpanComesBefore(_ lhs: PendingSpan, _ rhs: PendingSpan) -> Bool {
+        if lhs.startByte != rhs.startByte { return lhs.startByte < rhs.startByte }
+        if lhs.endByte != rhs.endByte { return lhs.endByte > rhs.endByte }
+        if lhs.kind == .property, rhs.kind != .property { return true }
+        if rhs.kind == .property { return false }
+        return false
     }
 
     private func discardTree() {

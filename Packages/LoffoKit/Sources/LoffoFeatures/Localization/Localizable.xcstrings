@@ -71,6 +71,16 @@
         }
       }
     },
+    "Author": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Author"
+          }
+        }
+      }
+    },
     "Baseline": {
       "localizations": {
         "en": {
@@ -141,6 +151,16 @@
         }
       }
     },
+    "Close Git Graph": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Git Graph"
+          }
+        }
+      }
+    },
     "Code": {
       "localizations": {
         "en": {
@@ -167,6 +187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "Commit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commit"
           }
         }
       }
@@ -261,12 +291,32 @@
         }
       }
     },
+    "Date": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date"
+          }
+        }
+      }
+    },
     "Deleted": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Deleted"
+          }
+        }
+      }
+    },
+    "Description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Description"
           }
         }
       }
@@ -391,12 +441,32 @@
         }
       }
     },
+    "Git Graph": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git Graph"
+          }
+        }
+      }
+    },
     "Git file listing failed. Showing a limited filesystem listing.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Git file listing failed. Showing a limited filesystem listing."
+          }
+        }
+      }
+    },
+    "Graph": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Graph"
           }
         }
       }
@@ -841,16 +911,6 @@
         }
       }
     },
-    "Recent commits": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recent commits"
-          }
-        }
-      }
-    },
     "Reload File and Baseline": {
       "localizations": {
         "en": {
@@ -981,6 +1041,16 @@
         }
       }
     },
+    "Showing the last readable version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the last readable version."
+          }
+        }
+      }
+    },
     "Showing the top 200 matches. Refine your search.": {
       "localizations": {
         "en": {
@@ -1087,6 +1157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The file listing is incomplete."
+          }
+        }
+      }
+    },
+    "The outline could not be prepared.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The outline could not be prepared."
           }
         }
       }

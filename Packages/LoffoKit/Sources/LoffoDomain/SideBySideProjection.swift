@@ -139,6 +139,7 @@ public struct SideBySideProjection: Sendable {
     ) throws(E) -> [SyntaxSpan] {
         let spans = source.sorted { $0.range.location < $1.range.location }
         var cursor = 0
+        var continuing = [SyntaxSpan]()
         var sourceOffset = 0
         var displayOffset = 0
         var output: [SyntaxSpan] = []
@@ -149,24 +150,30 @@ public struct SideBySideProjection: Sendable {
                 continue
             }
             let length = line.text.utf16.count
-            while cursor < spans.count && NSMaxRange(spans[cursor].range) <= sourceOffset {
+            let sourceRange = NSRange(location: sourceOffset, length: length)
+            let end = NSMaxRange(sourceRange)
+            func appendIntersection(_ span: SyntaxSpan) {
+                let range = NSIntersectionRange(span.range, sourceRange)
+                guard range.length > 0 else { return }
+                output.append(
+                    SyntaxSpan(
+                        range: NSRange(
+                            location: displayOffset + range.location - sourceOffset, length: range.length),
+                        kind: span.kind))
+            }
+            // Carry only spans that cross a real source line. A placeholder never consumes source.
+            for (index, span) in continuing.enumerated() {
+                if index.isMultiple(of: 1_024) { try check() }
+                appendIntersection(span)
+            }
+            continuing.removeAll { NSMaxRange($0.range) <= end }
+            while cursor < spans.count && spans[cursor].range.location < end {
+                if cursor.isMultiple(of: 1_024) { try check() }
+                let span = spans[cursor]
+                appendIntersection(span)
+                if NSMaxRange(span.range) > end { continuing.append(span) }
                 cursor += 1
             }
-            var index = cursor
-            while index < spans.count && spans[index].range.location < sourceOffset + length {
-                if index.isMultiple(of: 1_024) { try check() }
-                let intersection = NSIntersectionRange(
-                    spans[index].range, NSRange(location: sourceOffset, length: length))
-                if intersection.length > 0 {
-                    output.append(
-                        SyntaxSpan(
-                            range: NSRange(
-                                location: displayOffset + intersection.location - sourceOffset,
-                                length: intersection.length), kind: spans[index].kind))
-                }
-                index += 1
-            }
-            cursor = index
             sourceOffset += length
             displayOffset += row.text.utf16.count
         }

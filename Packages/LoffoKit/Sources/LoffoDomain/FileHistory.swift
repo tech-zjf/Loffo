@@ -4,7 +4,13 @@ public struct FileCommit: Identifiable, Sendable {
     public let id: String
     public let subject: String
     public let committedAt: Date?
-    public init(id: String, subject: String, committedAt: Date? = nil) {
+    public let author: String
+    public let parents: [String]
+    public init(
+        id: String, subject: String, committedAt: Date? = nil, author: String = "", parents: [String] = []
+    ) {
+        self.author = author
+        self.parents = parents
         self.id = id
         self.subject = subject
         self.committedAt = committedAt

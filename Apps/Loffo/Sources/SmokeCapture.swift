@@ -32,6 +32,8 @@
                                 window.setContentSize(NSSize(width: parts[0], height: parts[1]))
                             }
                         }
+                        if command == "open-git-log" { model?.setGitLogPresented(true) }
+                        if command == "close-git-log" { model?.setGitLogPresented(false) }
                         if command == "flash-scrollbars",
                             let view = NSApp.windows.first(where: { $0.isVisible })?.contentView
                         {

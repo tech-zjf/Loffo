@@ -20,6 +20,13 @@ import Testing
     #expect(firstActionTop == 80)
 }
 
+@Test @MainActor func sidebarVisibilityHonorsReducedMotionWithoutChangingNormalTransitions() {
+    let reduced = WorkspaceView.sidebarVisibilityTransaction(reduceMotion: true)
+    #expect(reduced.animation == nil && reduced.disablesAnimations)
+    let standard = WorkspaceView.sidebarVisibilityTransaction(reduceMotion: false)
+    #expect(standard.animation == .easeInOut(duration: 0.2) && !standard.disablesAnimations)
+}
+
 @Test func sidebarResizeWaitsAtMinimumBeforeCollapsing() {
     let minimum = SidebarResize.minimumWidth
     let startWidth: CGFloat = 284
@@ -123,10 +130,21 @@ import Testing
     #expect(observed.openedPath == "Sources/File00030.swift")
 
     observed.openedPath = nil
+    try await observed.admission.acquire(bytes: 0)
     observed.query = "New"
     observed.files = [ProjectFile(path: "Sources/New.swift")]
+    for _ in 0..<200 where await observed.admission.queuedJobs == 0 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await observed.admission.queuedJobs == 1)
     sendQuickOpenReturn(in: window, host: host)
     #expect(observed.openedPath == nil, "Return must not open a result from the old query or files")
+    await observed.admission.release(bytes: 0)
+    for _ in 0..<100 where observed.openedPath == nil {
+        try await Task.sleep(for: .milliseconds(10))
+        sendQuickOpenReturn(in: window, host: host)
+    }
+    #expect(observed.openedPath == "Sources/New.swift")
 }
 
 @MainActor private func sendQuickOpenReturn(in window: NSWindow, host: NSView) {
@@ -378,15 +396,17 @@ import Testing
         model.close()
         window.close()
     }
-    for diff in [false, true, false] {
+    for (diff, logOpen) in [(false, false), (true, false), (true, true), (true, false), (false, false)] {
         model.setDiff(diff)
+        model.setGitLogPresented(logOpen)
         for _ in 0..<100 where model.presentation == nil || model.isUpdating {
             try await Task.sleep(for: .milliseconds(10))
         }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         let scrolls = viewDescendants(host).compactMap { $0 as? NSScrollView }
-        #expect(scrolls.count == 2, "The workspace has one navigation list and one code surface")
+        #expect(scrolls.count == (logOpen ? 3 : 2), "Git Log adds its own scroll area only while open")
+        #expect(model.selected == "src/email/send.ts")
         for scroll in scrolls {
             #expect(scroll.scrollerStyle == .legacy)
             #expect(scroll.borderType == .noBorder)
@@ -477,21 +497,31 @@ import Testing
 
 @MainActor private struct QuickOpenTestHost: View {
     @ObservedObject var observed: QuickOpenTestObservation
-    private let filesRevision = UUID()
 
     var body: some View {
         QuickOpenPanel(
-            query: $observed.query, files: observed.files, filesRevision: filesRevision,
-            onOpen: { observed.openedPath = $0 }, onDismiss: {})
+            query: $observed.query, listing: observed.listing, navigationIndices: observed.navigationIndices,
+            filesRevision: observed.revision,
+            admission: observed.admission,
+            onOpen: { path, revision in
+                if observed.revision == revision { observed.openedPath = path }
+            }, onDismiss: {})
     }
 }
 
 @MainActor private final class QuickOpenTestObservation: ObservableObject {
     @Published var openedPath: String?
     @Published var query = "file"
-    @Published var files: [ProjectFile]
+    let admission = WorkAdmission(maximumJobs: 1)
+    lazy var navigationIndices = NavigationIndexStore(admission: admission)
+    private(set) var listing: FileListing
+    var revision: UUID { listing.id }
+    @Published var files: [ProjectFile] {
+        didSet { listing = FileListing(files: files, isLimited: false, usesGitIgnore: true) }
+    }
 
     init(files: [ProjectFile]) {
+        self.listing = FileListing(files: files, isLimited: false, usesGitIgnore: true)
         self.files = files
     }
 }

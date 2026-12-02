@@ -28,6 +28,32 @@ import Testing
     behavior.detach()
 }
 
+@Test @MainActor func removingSwiftUIScrollerDisconnectsItsIdleTaskAndBoundsObserver() async throws {
+    _ = NSApplication.shared
+    let frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    var boundScroll: NSScrollView?
+    let host = NSHostingView(
+        rootView: LoffoScrollView(onScrollView: { boundScroll = $0 }) {
+            Color.clear.frame(width: 260, height: 1_500)
+        })
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    for _ in 0..<50 where boundScroll == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let scroll = try #require(boundScroll)
+    let bar = try #require(scroll.verticalScroller as? LoffoScroller)
+    bar.noteActivity()
+    let task = try #require(bar.idleTask)
+    window.contentView = NSView(frame: frame)
+    #expect(task.isCancelled)
+    NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    #expect(bar.idleTask == nil)
+}
+
 @Test @MainActor func sharedScrollBehaviorUnifiesNativeStyleAcrossSystemPreferences() {
     _ = NSApplication.shared
     let scroll = NSScrollView()
@@ -68,6 +94,24 @@ import Testing
     behavior.detach()
 }
 
+@Test @MainActor func reducedMotionHidesThumbImmediatelyAndRetainsItsInputLane() throws {
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    scroll.hasVerticalScroller = true
+    scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 1_200))
+    let behavior = LoffoScrollBehavior()
+    behavior.attach(to: scroll)
+    defer { behavior.detach() }
+    scroll.tile()
+    let thumb = try #require(scroll.verticalScroller as? LoffoScroller)
+    thumb.hideThumb(reduceMotion: true)
+    #expect(thumb.alphaValue == 0 && !thumb.isHidden)
+    let knob = thumb.rect(for: .knob)
+    let center = thumb.convert(NSPoint(x: knob.midX, y: knob.midY), to: scroll)
+    #expect(scroll.hitTest(center) === thumb)
+    thumb.noteActivity()
+    #expect(thumb.alphaValue == 1)
+}
+
 @Test @MainActor func sharedScrollerThumbFadesAfterOneSecondWithoutHidingItsHitLane() async throws {
     _ = NSApplication.shared
     let window = NSWindow(
@@ -94,7 +138,47 @@ import Testing
     try await Task.sleep(for: .milliseconds(1_150))
     #expect(scroller.alphaValue == 0)
     #expect(!scroller.isHidden, "The native hit lane must remain available when the thumb is faded")
+    let knob = scroller.rect(for: .knob)
+    let center = scroller.convert(NSPoint(x: knob.midX, y: knob.midY), to: nil)
+    #expect(scroll.hitTest(center) === scroller, "An idle thumb must still receive the next pointer event")
     behavior.detach()
+}
+
+@Test @MainActor func continuousScrollReusesIdleTasksAndHonorsLastActivityOnBothAxes() async throws {
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 240, height: 200))
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 900))
+    let behavior = LoffoScrollBehavior()
+    behavior.attach(to: scroll)
+    defer { behavior.detach() }
+    scroll.tile()
+    let bars = try [
+        #require(scroll.verticalScroller as? LoffoScroller),
+        #require(scroll.horizontalScroller as? LoffoScroller),
+    ]
+    for bar in bars { bar.noteActivity() }
+    let initialTasks = try bars.map { try #require($0.idleTask) }
+    try await Task.sleep(for: .milliseconds(600))
+    for _ in 0..<1_000 {
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    }
+    for (bar, initial) in zip(bars, initialTasks) {
+        #expect(bar.idleTask == initial)
+    }
+    try await Task.sleep(for: .milliseconds(600))
+    for (bar, initial) in zip(bars, initialTasks) {
+        #expect(bar.alphaValue == 1 && bar.idleTask == initial)
+    }
+    for task in initialTasks { await task.value }
+    #expect(bars.allSatisfy { $0.idleTask == nil })
+    for bar in bars { bar.noteActivity() }
+    try await Task.sleep(for: .milliseconds(250))
+    #expect(bars.allSatisfy { $0.alphaValue == 1 }, "Input during the fade must keep both thumbs visible")
+    let renewedTasks = try bars.map { try #require($0.idleTask) }
+    behavior.detach()
+    #expect(renewedTasks.allSatisfy { $0.isCancelled })
+    #expect(bars.allSatisfy { $0.idleTask == nil && $0.alphaValue == 1 })
 }
 
 @Test @MainActor func sharedScrollerThumbHidesAfterInitialIdleWithoutPriorScrolling() async throws {
@@ -206,7 +290,10 @@ import Testing
         (0..<20_000).map {
             "let value\($0) = \"中文\"" + ($0.isMultiple(of: 2) ? "\r\n" : "\n")
         }.joined() + "👩🏽‍💻 final line"
-    let host = NSHostingView(rootView: CodeEditor(presentation: CodePresentation(text: source)))
+    let snapshot = TextSnapshot(
+        url: URL(fileURLWithPath: "/reading.ts"), version: 1,
+        content: try TextLimits.decodeIndexed(Data(source.utf8)))
+    let host = NSHostingView(rootView: CodeEditor(presentation: CodePresentation(reading: snapshot)))
     let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 900, height: 500),
         styleMask: [.titled], backing: .buffered, defer: false)
@@ -274,6 +361,21 @@ import Testing
     clipboard.declareTypes([.string], owner: nil)
     #expect(text.writeSelection(to: clipboard, type: .string))
     #expect(clipboard.string(forType: .string) == expected)
+    text.scrollToEndOfDocument(nil)
+    let previousOrigin = scroll.contentView.bounds.origin
+    let refined = CodePresentation(reading: snapshot, syntax: [.init(range: selection, kind: .keyword)])
+    host.rootView = CodeEditor(presentation: refined)
+    let storage = try #require(text.textStorage)
+    func keywordIsVisible() -> Bool {
+        let color =
+            (storage.attribute(.foregroundColor, at: selection.location, effectiveRange: nil) as? NSColor)?
+            .usingColorSpace(.sRGB)
+        return (color?.redComponent ?? 0) > 0.6 && (color?.blueComponent ?? 0) > 0.9
+    }
+    for _ in 0..<200 where !keywordIsVisible() { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(keywordIsVisible())
+    #expect(text.selectedRange() == selection)
+    #expect(scroll.contentView.bounds.origin == previousOrigin)
     let short = "first\r\n第二行\nlast"
     host.rootView = CodeEditor(presentation: CodePresentation(text: short))
     for _ in 0..<200 where text.string != short { try await Task.sleep(for: .milliseconds(10)) }
@@ -590,4 +692,38 @@ import Testing
     }
     #expect(!observedStale)
     #expect(text.string == latest.text)
+}
+
+@Test @MainActor func repeatedEditorUpdatesAndClosingOneColumnPreserveOtherIndexSubscriber() async throws {
+    _ = NSApplication.shared
+    let admission = WorkAdmission(maximumJobs: 1)
+    let cache = EditorContentIndexCache(admission: admission)
+    let surfaces = (0..<2).map { _ in EditorSurface(scroll: NSScrollView(), gutterWidth: 48) }
+    let editors = surfaces.map { surface in
+        let text = TrackingTextView(usingTextLayoutManager: true)
+        surface.scroll.documentView = text
+        let coordinator = CodeEditor.Coordinator(processingAdmission: admission, contentIndexCache: cache)
+        coordinator.connect(text, surface: surface)
+        return coordinator
+    }
+    defer { for editor in editors { editor.disconnect() } }
+    let document = CodePresentation(text: String(repeating: "let a = 1\n", count: 500))
+    try await admission.acquire(bytes: 1)
+    for editor in editors { editor.submit(document, theme: .standard) }
+    for _ in 0..<500 where await cache.diagnosticSubscriberCount < 2 {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await cache.diagnosticSubscriberCount == 2)
+    for _ in 0..<10 { editors[1].submit(document, theme: .standard) }
+    editors[0].disconnect()
+    for _ in 0..<500 where await cache.diagnosticSubscriberCount != 1 {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await cache.diagnosticSubscriberCount == 1)
+    await admission.release(bytes: 1)
+    let text = try #require(surfaces[1].scroll.documentView as? NSTextView)
+    for _ in 0..<500 where text.string != document.text { try await Task.sleep(for: .milliseconds(2)) }
+    #expect(text.string == document.text)
+    #expect((surfaces[0].scroll.documentView as? NSTextView)?.string == "")
+    #expect(await cache.diagnosticBuildCount == 1)
 }

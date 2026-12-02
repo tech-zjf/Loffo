@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Keep concrete infrastructure and UI dependencies out of lower layers."""
 from pathlib import Path
-import re
+import json
+import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[1]
@@ -17,19 +18,41 @@ allowed = {
         'UniformTypeIdentifiers', 'LoffoDomain', 'LoffoDocument',
     },
     'LoffoDesignSystem': {'SwiftUI'},
-    'LoffoEditorUI': {'AppKit', 'OSLog', 'SwiftUI', 'Foundation', 'LoffoDomain', 'LoffoDesignSystem'},
+    'LoffoEditorUI': {'AppKit', 'ImageIO', 'OSLog', 'SwiftUI', 'Foundation', 'LoffoDomain', 'LoffoDesignSystem'},
     'LoffoFeatures': {
         'Foundation', 'Combine', 'SwiftUI', 'AppKit', 'AVKit', 'OSLog', 'UniformTypeIdentifiers', 'LoffoDomain',
         'LoffoEditorUI', 'LoffoDesignSystem',
     },
 }
-errors = []
-for module, imports in allowed.items():
-    for file in (root / 'Packages/LoffoKit/Sources' / module).glob('*.swift'):
-        actual = set(re.findall(r'^import (\w+)', file.read_text(), re.MULTILINE))
-        for dependency in actual - imports:
-            errors.append(f'{file.relative_to(root)}: forbidden import {dependency}')
-if errors:
-    print('\n'.join(errors), file=sys.stderr)
-    sys.exit(1)
-print(f'Module import boundaries passed ({len(allowed)} targets).')
+
+
+def violations(sources, policy):
+    files = {}
+    errors = []
+    for module, imports in policy.items():
+        paths = sorted((sources / module).rglob('*.swift'))
+        if not paths:
+            errors.append(f'{module}: no Swift source files found')
+        for path in paths:
+            files[str(path)] = imports
+    if files:
+        info = json.loads(subprocess.check_output(['swiftc', '-print-target-info']))
+        host = Path(info['paths']['runtimeResourcePath']) / 'host'
+        scanner = root / 'scripts/list-swift-imports.swift'
+        declarations = json.loads(subprocess.check_output([
+            'swift', '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
+            str(scanner), *files,
+        ]))
+        for item in declarations:
+            if item['module'] not in files[item['file']]:
+                path = Path(item['file']).relative_to(sources)
+                errors.append(f"{path}:{item['line']}: forbidden import {item['module']}")
+    return errors
+
+
+if __name__ == '__main__':
+    errors = violations(root / 'Packages/LoffoKit/Sources', allowed)
+    if errors:
+        print('\n'.join(errors), file=sys.stderr)
+        sys.exit(1)
+    print(f'Module import boundaries passed ({len(allowed)} targets).')

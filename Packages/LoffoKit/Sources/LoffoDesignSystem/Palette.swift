@@ -30,7 +30,9 @@ public enum LoffoMetrics {
     public static let brandBottomSpacing: CGFloat = 10
     public static let toolbar: CGFloat = 42
     public static let statusBar: CGFloat = 32
-    public static let changesRow: CGFloat = 38
+    public static let reviewColumnHeader: CGFloat = 24
+    public static let changesListInset: CGFloat = 8
+    public static let changesRow: CGFloat = 32
     public static let row: CGFloat = 31
     public static let line: CGFloat = 20
     public static let codeSize: CGFloat = 12

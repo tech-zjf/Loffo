@@ -182,10 +182,7 @@ enum StableFileReader {
         in root: URL, path: String, limit: Int, expectedRootIdentity: WorkspaceRootIdentity?,
         afterTraversal: () throws -> Void = {}
     ) throws -> Data {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard !parts.isEmpty, !path.contains("\0"),
-            parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
-        else { throw WorkspaceFailure.unavailable("The file path is outside the opened folder.") }
+        let parts = try validatedComponents(of: path)
         let rootDescriptor = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard rootDescriptor >= 0 else {
             if expectedRootIdentity != nil { throw rootIdentityLookupFailure(errno) }
@@ -198,7 +195,7 @@ enum StableFileReader {
         defer { closeDescriptor(directory) }
         var ancestors: [DirectoryIdentity] = []
         for component in parts.dropLast() {
-            let next = openat(directory, String(component), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            let next = openat(directory, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard next >= 0 else {
                 let failure = errno
                 if failure == ELOOP || failure == ENOTDIR {
@@ -214,7 +211,7 @@ enum StableFileReader {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(failure))
             }
             ancestors.append(
-                DirectoryIdentity(name: String(component), device: info.st_dev, inode: info.st_ino))
+                DirectoryIdentity(name: component, device: info.st_dev, inode: info.st_ino))
             closeDescriptor(directory)
             directory = next
         }
@@ -223,7 +220,7 @@ enum StableFileReader {
         }
         try afterTraversal()
         let result: Result<Data, any Error>
-        do { result = .success(try read(directory: directory, name: String(name), limit: limit)) } catch {
+        do { result = .success(try read(directory: directory, name: name, limit: limit)) } catch {
             result = .failure(error)
         }
         try verifyDirectoryChain(
@@ -254,14 +251,20 @@ enum StableFileReader {
         return WorkspaceRootIdentity(device: UInt64(opened.st_dev), inode: UInt64(opened.st_ino))
     }
 
+    private static func validatedComponents(of path: String) throws -> [String] {
+        // POSIX separates components at every slash, including before a combining mark.
+        let parts = path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+            .map(String.init)
+        guard !parts.isEmpty, !path.utf8.contains(0),
+            parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+        else { throw WorkspaceFailure.unavailable("The file path is outside the opened folder.") }
+        return parts
+    }
+
     static func openReadLease(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) throws -> VerifiedFileReadLease {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-            .map(String.init)
-        guard !parts.isEmpty, !path.contains("\0"),
-            parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
-        else { throw WorkspaceFailure.unavailable("The file path is outside the opened folder.") }
+        let parts = try validatedComponents(of: path)
 
         let rootDescriptor = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard rootDescriptor >= 0 else {

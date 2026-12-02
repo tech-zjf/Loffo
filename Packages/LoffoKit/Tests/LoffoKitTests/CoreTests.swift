@@ -48,6 +48,33 @@ import os
     }
 }
 
+@Test func diffLineSplittingMatchesCharactersAndPreservesExactUTF8() throws {
+    let tokens = [
+        "", "x", "\n", "\r", "\r\n", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}",
+        "\u{84}", "\u{A0}", "\u{202F}", "😀", "e\u{301}", "👩‍💻", "🇨🇳",
+    ]
+    for left in tokens {
+        for right in tokens {
+            let input = left + right
+            var expected = [[UInt8]]()
+            var row = [UInt8]()
+            for character in input {
+                row.append(contentsOf: String(character).utf8)
+                if character.isNewline {
+                    expected.append(row)
+                    row.removeAll(keepingCapacity: true)
+                }
+            }
+            if !row.isEmpty { expected.append(row) }
+            #expect(LineDiff.lines(input).map { Array($0.utf8) } == expected)
+            let decoded = try TextLimits.decodeSnapshot(Data(input.utf8), indexed: false)
+            #expect(decoded.lineStarts == nil)
+            #expect(decoded.validatedLineCount == 1 + input.filter(\.isNewline).count)
+            #expect(decoded.containsCarriageReturn == input.utf8.contains(13))
+        }
+    }
+}
+
 @Test func sideBySideProjectionAlignsChangesAndPreservesBothSides() {
     let result = DiffResult(
         lines: [
@@ -75,6 +102,28 @@ import os
     #expect(projection.hunkStarts.count == UnifiedProjection(result: result).hunkStarts.count)
     #expect(projection.before.rows.contains { $0.isPlaceholder })
     #expect(projection.after.rows.contains { $0.isPlaceholder })
+}
+
+@Test func splitDiffCarriesNestedMultilineSyntaxAcrossVirtualRows() throws {
+    let result = DiffResult(
+        lines: [
+            DiffLine(text: "a\n", kind: .context, oldNumber: 1, newNumber: 1),
+            DiffLine(text: "only before\n", kind: .removed, oldNumber: 2, newNumber: nil),
+            DiffLine(text: "😀", kind: .context, oldNumber: 3, newNumber: 2),
+        ], isCoarse: false)
+    let spans = [
+        SyntaxSpan(range: NSRange(location: 0, length: 4), kind: .comment),
+        SyntaxSpan(range: NSRange(location: 1, length: 2), kind: .string),
+    ]
+    let column = try SideBySideProjection.cancellable(result: result, beforeSyntax: [], afterSyntax: spans)
+        .after
+    #expect(column.text == "a\n\n😀\n")
+    #expect(
+        column.syntax.map(\.range) == [
+            NSRange(location: 0, length: 2), NSRange(location: 1, length: 1),
+            NSRange(location: 3, length: 2), NSRange(location: 3, length: 1),
+        ])
+    #expect(column.syntax.map(\.kind) == [.comment, .string, .comment, .string])
 }
 
 @Test func sideBySideProjectionGroupsNearbyChangesLikeUnifiedProjection() {
@@ -516,6 +565,7 @@ import os
     var received = 0
     let first = hub.observe(file) {}
     let second = hub.observe(file) { received += 1 }
+    await second.waitUntilReady()
     #expect(hub.subscriptionCount == 2)
     first.cancel()
     first.cancel()
@@ -540,6 +590,61 @@ import os
     }
     #expect(model.presentation?.text == "new.ts")
     model.close()
+}
+
+@Test @MainActor func failedSameFileRefreshKeepsLastReadableTextAndMarksItStale() async throws {
+    let folder = try TemporaryFolder()
+    let workspace = RefreshFailureWorkspace()
+    let model = WorkspaceModel(
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(folder.url)
+    model.select("sample.ts")
+    for _ in 0..<400 where model.presentation?.text != "Read 1" {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.presentation?.text == "Read 1")
+
+    await workspace.setState(.temporarilyUnavailable)
+    model.reload()
+    for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.error == "temporary read failure")
+    #expect(model.presentation?.text == "Read 1")
+    #expect(model.isPresentationStale)
+
+    await workspace.setState(.readable(version: 2))
+    model.reload()
+    for _ in 0..<400 where model.presentation?.text != "Read 2" {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.presentation?.text == "Read 2")
+    #expect(model.error == nil)
+    #expect(!model.isPresentationStale)
+}
+
+private actor RefreshFailureWorkspace: WorkspaceReading {
+    enum State {
+        case readable(version: UInt64)
+        case temporarilyUnavailable
+    }
+    private var state: State = .readable(version: 1)
+
+    func files(in root: URL) -> FileListing {
+        FileListing(files: [], isLimited: false, usesGitIgnore: false)
+    }
+
+    func read(_ url: URL) async throws -> TextSnapshot {
+        guard case .readable(let version) = state else {
+            throw WorkspaceFailure.unavailable("temporary read failure")
+        }
+        return TextSnapshot(url: url, version: version, text: "Read \(version)")
+    }
+
+    func setState(_ state: State) { self.state = state }
+
+    func baseline(in root: URL, path: String, workingText: String) -> ComparisonInput {
+        ComparisonInput(before: "", after: workingText, label: "HEAD")
+    }
 }
 
 private actor DelayedWorkspace: WorkspaceReading {
@@ -1388,6 +1493,46 @@ final class TemporaryFolder: Sendable {
     #expect(spans.contains { $0.kind == .comment })
 }
 
+@Test func syntaxCaptureOrderIsStrictForEquivalentSpans() {
+    let property = TreeSyntax.PendingSpan(startByte: 4, endByte: 10, kind: .property)
+    let sameProperty = TreeSyntax.PendingSpan(startByte: 4, endByte: 10, kind: .property)
+    let overlappingString = TreeSyntax.PendingSpan(startByte: 4, endByte: 10, kind: .string)
+    let earlier = TreeSyntax.PendingSpan(startByte: 2, endByte: 5, kind: .string)
+
+    #expect(!TreeSyntax.pendingSpanComesBefore(property, property))
+    #expect(!TreeSyntax.pendingSpanComesBefore(property, sameProperty))
+    #expect(!TreeSyntax.pendingSpanComesBefore(sameProperty, property))
+    #expect(TreeSyntax.pendingSpanComesBefore(property, overlappingString))
+    #expect(!TreeSyntax.pendingSpanComesBefore(overlappingString, property))
+    #expect(TreeSyntax.pendingSpanComesBefore(earlier, property))
+}
+
+@Test func jsonPropertyCaptureWinsOverAnOverlappingStringCapture() async {
+    let text = #"{"name": "Loffo", "enabled": true}"#
+    let snapshot = TextSnapshot(
+        url: URL(fileURLWithPath: "/fixture/settings.json"), version: 1, text: text)
+
+    for _ in 0..<3 {
+        let spans = await TreeSyntax().highlightsWithStatus(for: snapshot).spans
+        let propertyRange = (text as NSString).range(of: #""name""#)
+        #expect(spans.contains { $0.kind == .property && $0.range == propertyRange })
+        #expect(!spans.contains { $0.kind == .string && $0.range == propertyRange })
+        let sorted = spans.sorted {
+            if $0.range.location != $1.range.location {
+                return $0.range.location < $1.range.location
+            }
+            if $0.range.length != $1.range.length {
+                return $0.range.length > $1.range.length
+            }
+            return $0.kind == .property && $1.kind != .property
+        }
+        #expect(
+            zip(spans, sorted).allSatisfy { actual, expected in
+                actual.range == expected.range && actual.kind == expected.kind
+            })
+    }
+}
+
 @Test func syntaxHighlighterColorsMarkdownStructure() async {
     let text = "# Heading\n\nRead [the guide](https://example.com).\n\n```swift\nlet count = 42\n```\n"
     let syntax = TreeSyntax()
@@ -1585,4 +1730,27 @@ final class TemporaryFolder: Sendable {
     #endif
     #expect(await admission.activeJobs == 0)
     #expect(await admission.admittedBytes == 0)
+}
+
+@Test func verifiedReadsTrackParentOfCombiningMarkFilename() throws {
+    let folder = try TemporaryFolder()
+    let parent = folder.url.appendingPathComponent("src")
+    let moved = folder.url.appendingPathComponent("moved")
+    let filename = "\u{301}notes.txt"
+    let path = "src/" + filename
+    let text = Data("tracked file".utf8)
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+    try text.write(to: parent.appendingPathComponent(filename))
+    let lease = try VerifiedFileReadLease.open(in: folder.url, path: path, expectedRootIdentity: nil)
+    defer { lease.close() }
+    #expect(try lease.read(offset: 0, length: 32) == text)
+    #expect(try StableFileReader.read(in: folder.url, path: path, limit: 32) == text)
+    #expect(throws: WorkspaceFailure.self) {
+        try StableFileReader.read(in: folder.url, path: path, limit: 32) {
+            try FileManager.default.moveItem(at: parent, to: moved)
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+            try text.write(to: parent.appendingPathComponent(filename))
+        }
+    }
+    #expect(throws: WorkspaceFailure.self) { try lease.read(offset: 0, length: 32) }
 }

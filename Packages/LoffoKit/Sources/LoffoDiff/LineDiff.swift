@@ -28,7 +28,7 @@ public actor LineDiff: DiffComputing {
         try await admission.acquire(bytes: cost)
         let result: DiffResult
         do {
-            result = try compute(before: before, after: after, forceCoarse: false)
+            result = try compute(before: before, after: after)
         } catch {
             await admission.release(bytes: cost)
             throw error
@@ -38,12 +38,12 @@ public actor LineDiff: DiffComputing {
         return result
     }
 
-    private func compute(before: String, after: String, forceCoarse: Bool) throws -> DiffResult {
+    private func compute(before: String, after: String) throws -> DiffResult {
         let signposter = OSSignposter(subsystem: "app.loffo", category: "Diff")
         let interval = signposter.beginInterval("diffComputed")
         defer { signposter.endInterval("diffComputed", interval) }
-        let old = try Self.checkedLines(before)
-        let new = try Self.checkedLines(after)
+        let old = try Self.lines(before) { try Task.checkCancellation() }
+        let new = try Self.lines(after) { try Task.checkCancellation() }
         var prefix = 0
         while prefix < min(old.count, new.count), old[prefix].utf8.elementsEqual(new[prefix].utf8) {
             if prefix.isMultiple(of: 1024) { try Task.checkCancellation() }
@@ -73,11 +73,12 @@ public actor LineDiff: DiffComputing {
         for line in old.prefix(prefix) { append(line, .context) }
         let cells = (a.count + 1).multipliedReportingOverflow(by: b.count + 1)
         let matrixFits = !cells.overflow && cells.partialValue <= cellBudget
+        try Task.checkCancellation()
         let myersSteps =
-            !forceCoarse && !matrixFits && !Task.isCancelled
+            !matrixFits
             ? try Self.myers(a, b, maximumDistance: myersDistanceBudget)
             : nil
-        let coarse = forceCoarse || Task.isCancelled || (!matrixFits && myersSteps == nil)
+        let coarse = !matrixFits && myersSteps == nil
         if coarse {
             for line in a { append(line, .removed) }
             for line in b { append(line, .added) }
@@ -130,7 +131,8 @@ public actor LineDiff: DiffComputing {
     /// The distance limit bounds both trace storage and worst-case comparison work.
     private static func myers(_ old: [String], _ new: [String], maximumDistance: Int) throws -> [Step]? {
         let maximum = min(maximumDistance, old.count + new.count)
-        let offset = old.count + new.count + 1
+        // Only diagonals reachable within the edit-distance budget are ever addressed.
+        let offset = maximum + 1
         var frontier = [Int](repeating: -1, count: 2 * offset + 1)
         frontier[offset + 1] = 0
         var trace: [[Int]] = []
@@ -222,36 +224,43 @@ public actor LineDiff: DiffComputing {
         return reversed.reversed()
     }
 
-    private static func checkedLines(_ text: String) throws -> [String] {
-        guard !text.isEmpty else { return [] }
-        var result: [String] = []
-        var start = text.startIndex
-        var count = 0
-        for index in text.indices {
-            count += 1
-            if count.isMultiple(of: 4096) { try Task.checkCancellation() }
-            if text[index].isNewline {
-                let end = text.index(after: index)
-                result.append(String(text[start..<end]))
-                start = end
-            }
-        }
-        if start < text.endIndex { result.append(String(text[start...])) }
-        try Task.checkCancellation()
-        return result
+    /// Include each complete terminator so both sides can be reconstructed byte-for-byte.
+    public static func lines(_ text: String) -> [String] {
+        lines(text, check: {})
     }
 
-    /// Keep terminators so projecting either side reproduces the exact input.
-    public static func lines(_ text: String) -> [String] {
-        guard !text.isEmpty else { return [] }
-        var result: [String] = []
-        var start = text.startIndex
-        for index in text.indices where text[index].isNewline {
-            let end = text.index(after: index)
-            result.append(String(text[start..<end]))
-            start = end
+    private static func lines(_ text: String, check: () throws -> Void) rethrows -> [String] {
+        var contiguous = text
+        return try contiguous.withUTF8 { bytes in
+            var lines = [String]()
+            var start = 0
+            var index = 0
+            var nextCheck = 0
+            while index < bytes.count {
+                if index >= nextCheck {
+                    try check()
+                    nextCheck = index + 4_096
+                }
+                let byte = bytes[index]
+                index += 1
+                switch byte {
+                case 0x0A...0x0D:
+                    if byte == 0x0D && index < bytes.count && bytes[index] == 0x0A { index += 1 }
+                case 0xC2 where index < bytes.count && bytes[index] == 0x85:
+                    index += 1  // U+0085 NEXT LINE
+                case 0xE2
+                where index + 1 < bytes.count && bytes[index] == 0x80
+                    && (bytes[index + 1] == 0xA8 || bytes[index + 1] == 0xA9):
+                    index += 2  // U+2028 LINE SEPARATOR or U+2029 PARAGRAPH SEPARATOR
+                default:
+                    continue
+                }
+                lines.append(String(decoding: bytes[start..<index], as: UTF8.self))
+                start = index
+            }
+            if start < index { lines.append(String(decoding: bytes[start..<index], as: UTF8.self)) }
+            try check()
+            return lines
         }
-        if start < text.endIndex { result.append(String(text[start...])) }
-        return result
     }
 }

@@ -43,8 +43,12 @@ enum PDFPreviewDecoder {
 
         let scale = min(
             1, CGFloat(PDFPreviewLimits.maximumPageDimension) / max(bounds.width, bounds.height))
-        let width = max(1, Int((bounds.width * scale).rounded(.up)))
-        let height = max(1, Int((bounds.height * scale).rounded(.up)))
+        // getDrawingTransform applies the PDF page rotation. Size the destination in that same space.
+        let swapsAxes = page.rotationAngle % 180 != 0
+        let displayedWidth = swapsAxes ? bounds.height : bounds.width
+        let displayedHeight = swapsAxes ? bounds.width : bounds.height
+        let width = max(1, Int((displayedWidth * scale).rounded(.up)))
+        let height = max(1, Int((displayedHeight * scale).rounded(.up)))
         guard width <= PDFPreviewLimits.maximumPageDimension,
             height <= PDFPreviewLimits.maximumPageDimension
         else { throw PDFPreviewFailure.pageDimensionsExceeded }

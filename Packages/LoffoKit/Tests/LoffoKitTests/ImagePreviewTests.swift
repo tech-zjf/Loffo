@@ -11,6 +11,7 @@ import PDFKit
 import Testing
 
 @testable import LoffoDocument
+@testable import LoffoEditorUI
 @testable import LoffoInfrastructure
 
 @Test func imagePreviewDecodesOnlyAStaticBoundedThumbnail() throws {
@@ -575,6 +576,83 @@ import Testing
     }
     #expect(refreshed.pixelWidth == 17)
     #expect(refreshed.pixelHeight == 11)
+}
+
+@MainActor @Test func displaySharesOneRasterUntilTheLastSubscriberLeaves() async throws {
+    let store = ThumbnailDisplayStore(admission: WorkAdmission())
+    let preview = try ImagePreviewDecoder.decode(pngFixture(width: 1_600, height: 800))
+    let first = store.acquire(preview.thumbnail)
+    let second = store.acquire(preview.thumbnail)
+    #expect(first === second)
+    store.release(first)
+    await second.work?.value
+    guard case .ready(let image) = second.state else {
+        Issue.record("The remaining subscriber did not receive the decoded bitmap.")
+        return
+    }
+    #expect((image.width, image.height) == (1_600, 800))
+    #expect(store.entryCount == 1)
+    #expect(store.decodedBytes == image.bytesPerRow * image.height)
+    print("Thumbnail fixture: encoded=\(preview.thumbnailData.count) decoded=\(store.decodedBytes)")
+    store.release(second)
+    #expect(store.decodedBytes == 0)
+    #expect(store.entryCount == 0)
+}
+
+@MainActor @Test func thumbnailDisplayCancellationCannotReplaceANewerEntry() async throws {
+    let admission = WorkAdmission(maximumJobs: 1)
+    let store = ThumbnailDisplayStore(admission: admission)
+    let thumbnail = PreviewThumbnail(data: try pngFixture(width: 8, height: 16))
+    try await admission.acquire(bytes: 0)
+    let old = store.acquire(thumbnail)
+    let oldWork = old.work
+    store.release(old)
+    let latest = store.acquire(thumbnail)
+    await admission.release(bytes: 0)
+    await oldWork?.value
+    await latest.work?.value
+    #expect(old !== latest)
+    guard case .loading = old.state, case .ready = latest.state else {
+        Issue.record("Abandoned thumbnail work published into the wrong presentation.")
+        return
+    }
+    store.release(latest)
+    #expect(await admission.activeJobs == 0)
+    #expect(await admission.queuedJobs == 0)
+}
+
+@MainActor @Test func invalidAndOversizeThumbnailsHaveExplicitDisplayFailures() async throws {
+    let store = ThumbnailDisplayStore(admission: WorkAdmission())
+    for data in [Data(), try pngFixture(width: 1_601, height: 8)] {
+        let entry = store.acquire(PreviewThumbnail(data: data))
+        await entry.work?.value
+        if case .failed(let message) = entry.state {
+            #expect(!message.isEmpty)
+        } else {
+            Issue.record("Unsupported display data should produce a visible failure.")
+        }
+        #expect(store.decodedBytes == 0)
+        store.release(entry)
+    }
+}
+
+@Test func rotatedPDFPagesUseTheirDisplayedCropBoxAspectRatio() throws {
+    let source = try pdfFixture(pageCount: 4)
+    let document = try #require(PDFDocument(data: source))
+    let rotations = [0, 90, 180, 270]
+    for (index, rotation) in rotations.enumerated() {
+        let page = try #require(document.page(at: index))
+        page.rotation = rotation
+    }
+    let data = try #require(document.dataRepresentation())
+    let preview = try PDFPreviewDecoder.decode(data)
+    let first = try #require(preview.pages.first)
+    #expect(first.pixelWidth < first.pixelHeight)
+    for (page, rotation) in zip(preview.pages, rotations) {
+        let swapsAxes = rotation % 180 != 0
+        #expect(page.pixelWidth == (swapsAxes ? first.pixelHeight : first.pixelWidth))
+        #expect(page.pixelHeight == (swapsAxes ? first.pixelWidth : first.pixelHeight))
+    }
 }
 
 private func pngFixture(width: Int, height: Int) throws -> Data {

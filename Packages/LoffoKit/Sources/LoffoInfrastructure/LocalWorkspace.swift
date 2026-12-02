@@ -44,6 +44,7 @@ public actor LocalWorkspace: WorkspaceReading {
     }
     private nonisolated let scanGenerations = OSAllocatedUnfairLock(initialState: ScanGenerations())
     private var scans: [ScanKey: Scan] = [:]
+    private let liveListings = LiveFileListings()
     private var observationScans: [ScanKey: ObservationScan] = [:]
     private var pendingRevalidations: [ScanKey: UUID] = [:]
     private var revalidations: [UUID: RevalidationScan] = [:]
@@ -113,7 +114,9 @@ public actor LocalWorkspace: WorkspaceReading {
                     let task = Task {
                         do {
                             let listing = try await operation()
-                            self.finishScan(key: key, id: id, result: .success(listing))
+                            let value = try await self.liveListings.capture(
+                                listing, root: key.root, changes: kind == .changes)
+                            self.finishScan(key: key, id: id, result: .success(value))
                         } catch {
                             self.finishScan(key: key, id: id, result: .failure(error))
                         }
@@ -244,6 +247,10 @@ public actor LocalWorkspace: WorkspaceReading {
         try await documents.read(in: root, path: path, allowMissing: allowMissing)
     }
 
+    public func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot {
+        try await documents.openRoot(at: url)
+    }
+
     public func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? {
         try await documents.rootIdentity(at: root)
     }
@@ -271,10 +278,13 @@ public actor LocalWorkspace: WorkspaceReading {
             guard !path.isEmpty else {
                 throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
             }
-            let directory = URL(fileURLWithPath: root.path, isDirectory: true)
-            let url = URL(fileURLWithPath: path, relativeTo: directory).standardizedFileURL
-                .resolvingSymlinksInPath()
-            roots.insert(url)
+            let metadataPath = path
+            let resolved = try await io.run {
+                let directory = URL(fileURLWithPath: root.path, isDirectory: true)
+                return URL(fileURLWithPath: metadataPath, relativeTo: directory)
+                    .standardizedFileURL.resolvingSymlinksInPath()
+            }
+            roots.insert(resolved)
         }
         return roots.sorted { $0.path < $1.path }
     }
@@ -510,8 +520,8 @@ public actor LocalWorkspace: WorkspaceReading {
                 for remaining in components.dropFirst(index + 1) { resolved.appendPathComponent(remaining) }
                 // Foundation maps /private/var back to /var when standardizing that directory.
                 // Normalize components lexically so the same system link is not followed forever.
-                var normalized: [Substring] = []
-                for part in resolved.path.split(separator: "/") {
+                var normalized: [String] = []
+                for part in resolved.path.unicodeScalars.split(separator: "/").map(String.init) {
                     if part == "." { continue }
                     if part == ".." {
                         if !normalized.isEmpty { normalized.removeLast() }
@@ -567,7 +577,9 @@ public actor LocalWorkspace: WorkspaceReading {
             return try await fallbackAfterGitListingFailure(in: root, git: git)
         }
         // Git missing, unsupported, or folder is not a repository: browsing still works.
-        return try await io.run { try Self.enumerate(root) }
+        return try await io.runCancellable { isCancelled in
+            try Self.enumerate(root, isCancelled: isCancelled)
+        }
     }
 
     private func fallbackAfterGitListingFailure(in root: URL, git: GitRunner) async throws
@@ -601,14 +613,18 @@ public actor LocalWorkspace: WorkspaceReading {
         }
         switch fallback {
         case .plainFolder:
-            return try await io.run { try Self.enumerate(root) }
+            return try await io.runCancellable { isCancelled in
+                try Self.enumerate(root, isCancelled: isCancelled)
+            }
         case .limitedFilesystem:
             return try await limitedFilesystemListing(in: root)
         }
     }
 
     private func limitedFilesystemListing(in root: URL) async throws -> FileListing {
-        let listing = try await io.run { try Self.enumerate(root) }
+        let listing = try await io.runCancellable { isCancelled in
+            try Self.enumerate(root, isCancelled: isCancelled)
+        }
         return FileListing(
             files: listing.files, isLimited: true, usesGitIgnore: false, issue: .gitListingFailed)
     }
@@ -673,14 +689,10 @@ public actor LocalWorkspace: WorkspaceReading {
         guard blob.status == 0 else {
             throw WorkspaceFailure.unavailable("The baseline object is not available locally.")
         }
-        let before = try TextLimits.decode(blob.data)
-        // Conservatively refuse conversion cases until the full G2 matrix is verified.
-        if before.utf8.contains(13) || workingText.utf8.contains(13) {
-            throw WorkspaceFailure.unsupportedComparison(
-                "CRLF/CR comparison is not yet validated. Use Files to read this document.")
-        }
+        let baseline = try TextLimits.decodeSnapshot(blob.data, indexed: false)
+        try baseline.validateComparisonLineEndings()
         return ComparisonInput(
-            before: before, after: workingText, label: String(commit.prefix(7)), revision: commit)
+            baseline: baseline, after: workingText, label: String(commit.prefix(7)), revision: commit)
     }
 
     public func changes(in root: URL) async throws -> FileListing {
@@ -826,7 +838,7 @@ public actor LocalWorkspace: WorkspaceReading {
         let output = try await git.run(
             [
                 "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
-                "--format=%H%x00%ct%x00%s%x00", pageRevision,
+                "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00", pageRevision,
             ], at: root, limit: 128 * 1024)
         guard output.status == 0 else {
             throw WorkspaceFailure.unavailable("File history is unavailable.")
@@ -842,14 +854,15 @@ public actor LocalWorkspace: WorkspaceReading {
         while index < fields.count {
             let id = fields[index].trimmingCharacters(in: .whitespacesAndNewlines)
             if id.isEmpty && index == fields.count - 1 { break }
-            guard index + 2 < fields.count, let seconds = TimeInterval(fields[index + 1]), seconds.isFinite,
+            guard index + 4 < fields.count, let seconds = TimeInterval(fields[index + 1]), seconds.isFinite,
                 id.count == 40 || id.count == 64, id.allSatisfy(\.isHexDigit)
             else { throw WorkspaceFailure.unavailable("Git returned an invalid history record.") }
             commits.append(
                 FileCommit(
                     id: id, subject: fields[index + 2],
-                    committedAt: Date(timeIntervalSince1970: seconds)))
-            index += 3
+                    committedAt: Date(timeIntervalSince1970: seconds), author: fields[index + 3],
+                    parents: fields[index + 4].split(separator: " ").map(String.init)))
+            index += 5
         }
         let hasMore = commits.count > boundedPageLimit && boundedPageLimit < remainingBudget
         if commits.count > boundedPageLimit { commits.removeLast() }
@@ -891,7 +904,10 @@ public actor LocalWorkspace: WorkspaceReading {
         if attrs["diff"] == "unset" { throw WorkspaceFailure.binary }
     }
 
-    private static func enumerate(_ root: URL) throws -> FileListing {
+    static func enumerate(
+        _ root: URL, isCancelled: @Sendable () -> Bool = { false },
+        maximumVisitedEntries: Int = 250_000, timeLimit: TimeInterval = 4
+    ) throws -> FileListing {
         // Foundation may canonicalize /var to /private/var while enumerating.
         let root = root.resolvingSymlinksInPath()
         let excluded: Set<String> = [
@@ -914,8 +930,22 @@ public actor LocalWorkspace: WorkspaceReading {
             throw WorkspaceFailure.unavailable("The folder cannot be read.")
         }
         var files: [ProjectFile] = []
+        var visitedEntries = 0
+        var reachedWorkLimit = false
+        let startedAt = ProcessInfo.processInfo.systemUptime
         let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         for case let url as URL in enumerator {
+            visitedEntries += 1
+            if visitedEntries == 1 || visitedEntries.isMultiple(of: 64) {
+                if isCancelled() { throw CancellationError() }
+            }
+            if visitedEntries > maximumVisitedEntries
+                || (visitedEntries.isMultiple(of: 128)
+                    && ProcessInfo.processInfo.systemUptime - startedAt >= timeLimit)
+            {
+                reachedWorkLimit = true
+                break
+            }
             if excluded.contains(url.lastPathComponent) {
                 enumerator.skipDescendants()
                 continue
@@ -935,6 +965,14 @@ public actor LocalWorkspace: WorkspaceReading {
             }
         }
         if let enumerationError { throw enumerationError }
-        return FileListing(files: files.sorted { $0.path < $1.path }, isLimited: false, usesGitIgnore: false)
+        if isCancelled() { throw CancellationError() }
+        let sortedFiles = files.sorted { $0.path < $1.path }
+        if reachedWorkLimit {
+            let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+            Logger(subsystem: "app.loffo", category: "Workspace").notice(
+                "Filesystem listing reached its work budget: \(visitedEntries, privacy: .public) entries in \(elapsed, format: .fixed(precision: 2)) seconds."
+            )
+        }
+        return FileListing(files: sortedFiles, isLimited: reachedWorkLimit, usesGitIgnore: false)
     }
 }

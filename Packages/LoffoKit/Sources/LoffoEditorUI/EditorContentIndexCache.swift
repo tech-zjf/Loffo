@@ -1,0 +1,63 @@
+import Foundation
+import LoffoDomain
+
+struct EditorContentIndexKey: Hashable, Sendable {
+    let presentationID: UUID
+    let side: CodeDiffSide?
+}
+
+struct EditorContentIndex: Sendable {
+    let lineStarts: [Int]
+    let syntax: SyntaxSpanIndex
+    let estimatedBytes: Int
+}
+
+/// Shares immutable per-content indexing across visible windows while keeping window layout state local.
+public actor EditorContentIndexCache {
+    private let cache: SharedProjectionCache<EditorContentIndexKey, EditorContentIndex>
+
+    public init(
+        admission: WorkAdmission, maximumBytes: Int = 32 * 1_024 * 1_024, maximumEntries: Int = 32
+    ) {
+        cache = SharedProjectionCache(
+            admission: admission, maximumEntries: maximumEntries, maximumBytes: maximumBytes,
+            byteCost: { $0.estimatedBytes })
+    }
+
+    nonisolated func index(
+        for presentation: CodePresentation, key: EditorContentIndexKey, estimatedBytes: Int,
+        currentReadingLineStarts: [Int]? = nil
+    ) async throws -> EditorContentIndex {
+        try await cache.value(for: key, memory: .bytes(max(64 * 1_024, estimatedBytes))) {
+            let starts =
+                try presentation.readingLineStarts ?? currentReadingLineStarts
+                ?? Self.lineStarts(in: presentation.text)
+            let syntax = try SyntaxSpanIndex.cancellable(presentation.syntax)
+            let indexBytes =
+                starts.count * MemoryLayout<Int>.stride
+                + presentation.syntax.count * 48
+            return EditorContentIndex(
+                lineStarts: starts, syntax: syntax, estimatedBytes: indexBytes)
+        }
+    }
+
+    private static func lineStarts(in text: String) throws -> [Int] {
+        var starts = [0]
+        var offset = 0
+        var inspected = 0
+        for character in text {
+            if inspected.isMultiple(of: 4_096) { try Task.checkCancellation() }
+            offset += character.utf16.count
+            if character.isNewline { starts.append(offset) }
+            inspected += 1
+        }
+        return starts
+    }
+
+    public nonisolated func discardAll() async { await cache.discardAll() }
+    public var cachedEstimatedBytes: Int { get async { await cache.cachedBytes } }
+    public var cachedEntryCount: Int { get async { await cache.entryCount } }
+    public var activeBuildCount: Int { get async { await cache.activeBuildCount } }
+    var diagnosticBuildCount: Int { get async { await cache.buildCount } }
+    var diagnosticSubscriberCount: Int { get async { await cache.subscriberCount } }
+}

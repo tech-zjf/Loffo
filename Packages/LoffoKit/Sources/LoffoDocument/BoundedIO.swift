@@ -60,6 +60,13 @@ public final class BoundedIO: Sendable {
         admission = WorkAdmission(maximumJobs: slots, maximumBytes: 1)
     }
     public func run<T: Sendable>(_ operation: @escaping @Sendable () throws -> T) async throws -> T {
+        try await runCancellable { _ in try operation() }
+    }
+
+    /// The operation can poll cancellation at safe iteration boundaries while it runs on the I/O queue.
+    public func runCancellable<T: Sendable>(
+        _ operation: @escaping @Sendable (@Sendable () -> Bool) throws -> T
+    ) async throws -> T {
         try Task.checkCancellation()
         try await admission.acquire(bytes: 0)
         do {
@@ -78,7 +85,7 @@ public final class BoundedIO: Sendable {
                 queue.addOperation {
                     defer { Task { await self.admission.release(bytes: 0) } }
                     guard state.shouldExecute() else { return }
-                    do { state.complete(.success(try operation())) } catch {
+                    do { state.complete(.success(try operation { !state.shouldExecute() })) } catch {
                         state.complete(.failure(error))
                     }
                 }

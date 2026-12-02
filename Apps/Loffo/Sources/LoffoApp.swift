@@ -3,6 +3,7 @@ import AppKit
 import LoffoDiff
 import LoffoDocument
 import LoffoDomain
+import LoffoEditorUI
 import LoffoFeatures
 import LoffoInfrastructure
 import SwiftUI
@@ -31,12 +32,20 @@ import SwiftUI
         maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
     let baselineAdmission = WorkAdmission(maximumJobs: 8, maximumBytes: 64 * 1_024 * 1_024)
     let processingAdmission: WorkAdmission
+    let navigationIndices: NavigationIndexStore
+    let editorContentIndexCache: EditorContentIndexCache
+    let thumbnailDisplay: ThumbnailDisplayStore
+    let outlineProjectionCache: OutlineProjectionCache
     let previews = PreviewCache(maximumEntries: 32, maximumBytes: 32 * 1_024 * 1_024)
     private var memoryPressure: (any DispatchSourceMemoryPressure)?
     var benchmarkWindowsOpened = false
     init() {
         let admission = WorkAdmission()
+        thumbnailDisplay = ThumbnailDisplayStore(admission: admission)
         processingAdmission = admission
+        navigationIndices = NavigationIndexStore(admission: admission)
+        editorContentIndexCache = EditorContentIndexCache(admission: admission)
+        outlineProjectionCache = OutlineProjectionCache(admission: admission)
         syntax = SyntaxPool(admission: admission)
         diff = LineDiff(admission: admission)
         // Use an installed executable directly; never invoke the CLT installer shim.
@@ -63,6 +72,8 @@ import SwiftUI
 
     fileprivate func discardReconstructibleCaches() async {
         previews.removeAll()
+        await editorContentIndexCache.discardAll()
+        await outlineProjectionCache.discardAll()
         async let snapshots: Void = workspace.discardCachedSnapshots()
         async let tree: Void = syntax.discardCachedTrees()
         _ = await (snapshots, tree)
@@ -72,8 +83,18 @@ import SwiftUI
         fileprivate func cacheDiagnostics() async -> [String: Int] {
             let snapshotBytes = await workspace.diagnosticCachedBytes
             let treeCount = await syntax.diagnosticCachedTreeCount
+            let admittedJobs = await processingAdmission.activeJobs
+            let admittedBytes = await processingAdmission.admittedBytes
+            let queuedJobs = await processingAdmission.queuedJobs
             return [
                 "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes,
+                "activeThumbnailBytes": thumbnailDisplay.decodedBytes,
+                "activeThumbnailEntries": thumbnailDisplay.entryCount,
+                "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
+                "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
+                "activeEditorIndexBuilds": await editorContentIndexCache.activeBuildCount,
+                "processingActiveJobs": admittedJobs, "processingAdmittedBytes": admittedBytes,
+                "processingQueuedJobs": queuedJobs,
                 "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
             ]
         }
@@ -126,7 +147,11 @@ private struct WindowRoot: View {
                 observer: services.watcher, previews: services.previews,
                 videoPreviewProvider: services.videoPreview,
                 appReadAdmission: services.readAdmission, baselineAdmission: services.baselineAdmission,
-                processingAdmission: services.processingAdmission))
+                processingAdmission: services.processingAdmission,
+                navigationIndices: services.navigationIndices,
+                editorContentIndexCache: services.editorContentIndexCache,
+                outlineProjectionCache: services.outlineProjectionCache,
+                thumbnailDisplay: services.thumbnailDisplay))
     }
     var body: some View {
         WorkspaceView(model: model).background {
@@ -174,7 +199,7 @@ private struct WindowRoot: View {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        if !BenchmarkProbe.enabled { NSApp.activate(ignoringOtherApps: true) }
         #if DEBUG
             SmokeCapture.scheduleIfRequested()
         #endif
