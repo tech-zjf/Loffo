@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import LoffoDocument
 import LoffoDomain
+import LoffoProcessing
 import os
 
 public actor LocalWorkspace: WorkspaceReading {

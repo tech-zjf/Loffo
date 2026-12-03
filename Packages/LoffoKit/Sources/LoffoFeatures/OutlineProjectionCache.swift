@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// Only an open outline subscribes. Highlight refinement can reuse the same immutable source outline.
 public actor OutlineProjectionCache {

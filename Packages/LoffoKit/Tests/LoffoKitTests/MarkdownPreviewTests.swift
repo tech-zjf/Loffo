@@ -1,6 +1,7 @@
 import Foundation
 import LoffoDocument
 import LoffoDomain
+import LoffoProcessing
 import Testing
 
 @Test func markdownPreviewProjectsStructuredBlocksAndRichText() async throws {

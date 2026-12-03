@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import LoffoDomain
 import LoffoEditorUI
+import LoffoProcessing
 import OSLog
 
 /// The editor theme is an application preference shared by all open windows.

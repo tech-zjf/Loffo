@@ -7,6 +7,7 @@ import ImageIO
 import LoffoDiff
 import LoffoDomain
 import LoffoFeatures
+import LoffoProcessing
 import LoffoSyntax
 import PDFKit
 import Testing

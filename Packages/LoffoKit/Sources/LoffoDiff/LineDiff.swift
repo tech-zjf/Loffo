@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 import OSLog
 
 /// Each comparison owns its scratch storage. Shared admission bounds concurrent CPU and memory use.

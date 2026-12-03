@@ -2,6 +2,7 @@ import Foundation
 import LoffoDomain
 import LoffoEditorUI
 import LoffoInfrastructure
+import LoffoProcessing
 import Testing
 
 @testable import LoffoFeatures

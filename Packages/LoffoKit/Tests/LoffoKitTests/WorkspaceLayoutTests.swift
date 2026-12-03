@@ -4,6 +4,7 @@ import LoffoDiff
 import LoffoDocument
 import LoffoDomain
 import LoffoInfrastructure
+import LoffoProcessing
 import LoffoSyntax
 import SwiftUI
 import Testing

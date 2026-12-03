@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// Ends a window's wait on cancellation even if a provider ignores cancellation. The provider task
 /// owns only the workspace and admission lease, never the window model.

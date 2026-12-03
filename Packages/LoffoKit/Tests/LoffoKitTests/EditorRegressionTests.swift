@@ -1,5 +1,6 @@
 import AppKit
 import LoffoDomain
+import LoffoProcessing
 import SwiftUI
 import Testing
 

@@ -1,6 +1,7 @@
 import AppKit
 import LoffoDesignSystem
 import LoffoDomain
+import LoffoProcessing
 import OSLog
 import SwiftUI
 

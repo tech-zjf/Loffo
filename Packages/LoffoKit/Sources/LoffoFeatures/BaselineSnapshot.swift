@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// Accounts for a running comparison until its last worker releases the input.
 final class BaselineLease: Sendable {

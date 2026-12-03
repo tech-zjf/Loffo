@@ -23,6 +23,7 @@ Loffo's product priorities are exceptionally low resource use, responsiveness an
 ## Modules
 
 - `LoffoDomain`: immutable models, versioning, errors and capability protocols. Foundation only; no UI, C parser or concrete service dependencies.
+- `LoffoProcessing`: shared bounded CPU/memory admission and subscriber-aware immutable projection caching; depends on Domain and owns no UI or platform services.
 - `LoffoDocument` owns bounded document I/O, snapshot loading, text indexes and semantic Markdown parsing for preview.
 - `LoffoSyntax` owns language registration, Tree-sitter workers and queries, embedded-language handling and vendored grammars. The app injects its `SyntaxProviding` implementation. Syntax results cross the boundary as Domain values with UTF-16 ranges. Tree-sitter types stay inside the implementation.
 - `LoffoDiff`: deterministic comparison over immutable input. No filesystem, Git or UI imports.

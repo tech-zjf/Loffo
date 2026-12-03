@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// Immutable directory and membership indices held by windows displaying this capture.
 final class FileTreeSnapshot: Sendable {

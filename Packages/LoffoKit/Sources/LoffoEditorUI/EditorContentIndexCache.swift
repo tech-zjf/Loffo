@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 struct EditorContentIndexKey: Hashable, Sendable {
     let presentationID: UUID

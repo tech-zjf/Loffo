@@ -1,4 +1,5 @@
 import Foundation
+import LoffoDomain
 
 /// Shared admission for bounded application work. Queue entries retain inputs, not derived output.
 public actor WorkAdmission {

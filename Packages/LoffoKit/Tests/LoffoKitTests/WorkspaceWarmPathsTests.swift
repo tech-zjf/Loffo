@@ -1,6 +1,7 @@
 import Foundation
 import LoffoDiff
 import LoffoDomain
+import LoffoProcessing
 import Testing
 
 @testable import LoffoFeatures

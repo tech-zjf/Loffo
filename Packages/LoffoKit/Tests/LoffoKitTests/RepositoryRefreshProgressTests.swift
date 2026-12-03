@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import LoffoDiff
 import LoffoDomain
+import LoffoProcessing
 import LoffoSyntax
 import Testing
 

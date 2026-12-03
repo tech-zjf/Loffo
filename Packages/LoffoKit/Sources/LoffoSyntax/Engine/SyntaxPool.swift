@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// A small set of independently owned parsers shares the application processing budget.
 /// A busy parser never holds the actor responsible for choosing another parser.

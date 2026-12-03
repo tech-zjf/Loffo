@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// Keep the shared CPU reservation until detached work has actually exited, including on cancellation.
 struct ProjectionWork: Sendable {

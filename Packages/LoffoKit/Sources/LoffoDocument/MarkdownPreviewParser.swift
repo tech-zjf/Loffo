@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
 /// Projects the system's CommonMark presentation intents into values without importing UI types.
 public struct MarkdownPreviewParser: MarkdownPreviewing {

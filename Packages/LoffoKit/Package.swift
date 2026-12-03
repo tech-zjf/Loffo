@@ -9,7 +9,8 @@ let package = Package(
         .library(
             name: "LoffoKit",
             targets: [
-                "LoffoDomain", "LoffoDocument", "LoffoSyntax", "LoffoDiff", "LoffoInfrastructure",
+                "LoffoDomain", "LoffoProcessing", "LoffoDocument", "LoffoSyntax", "LoffoDiff",
+                "LoffoInfrastructure",
                 "LoffoFeatures",
                 "LoffoEditorUI",
             ])
@@ -36,6 +37,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "LoffoDomain", exclude: ["Localization"], resources: [.process("Resources")]),
+        .target(name: "LoffoProcessing", dependencies: ["LoffoDomain"]),
         .target(
             name: "TreeSitterVue", path: "Sources/LoffoSyntax/Vendor/TreeSitterVue",
             exclude: ["LICENSE", "SOURCE.md"],
@@ -46,11 +48,11 @@ let package = Package(
             exclude: ["LICENSE", "SOURCE.md"],
             sources: ["src/parser.c", "src/scanner.c"],
             cSettings: [.headerSearchPath("src")]),
-        .target(name: "LoffoDocument", dependencies: ["LoffoDomain"]),
+        .target(name: "LoffoDocument", dependencies: ["LoffoDomain", "LoffoProcessing"]),
         .target(
             name: "LoffoSyntax",
             dependencies: [
-                "LoffoDomain", "TreeSitterVue", "TreeSitterSCSS",
+                "LoffoDomain", "LoffoProcessing", "TreeSitterVue", "TreeSitterSCSS",
                 .product(name: "TreeSitter", package: "tree-sitter"),
                 .product(name: "TreeSitterTypeScript", package: "tree-sitter-typescript"),
                 .product(name: "TreeSitterRust", package: "tree-sitter-rust"),
@@ -68,17 +70,21 @@ let package = Package(
                 .product(name: "TreeSitterLESS", package: "tree-sitter-less"),
             ],
             exclude: ["Vendor"], resources: [.process("SyntaxQueries")]),
-        .target(name: "LoffoDiff", dependencies: ["LoffoDomain"]),
-        .target(name: "LoffoInfrastructure", dependencies: ["LoffoDomain", "LoffoDocument"]),
-        .target(name: "LoffoDesignSystem"),
-        .target(name: "LoffoEditorUI", dependencies: ["LoffoDomain", "LoffoDesignSystem"]),
+        .target(name: "LoffoDiff", dependencies: ["LoffoDomain", "LoffoProcessing"]),
         .target(
-            name: "LoffoFeatures", dependencies: ["LoffoDomain", "LoffoEditorUI", "LoffoDesignSystem"],
+            name: "LoffoInfrastructure", dependencies: ["LoffoDomain", "LoffoDocument", "LoffoProcessing"]),
+        .target(name: "LoffoDesignSystem"),
+        .target(
+            name: "LoffoEditorUI", dependencies: ["LoffoDomain", "LoffoProcessing", "LoffoDesignSystem"]),
+        .target(
+            name: "LoffoFeatures",
+            dependencies: ["LoffoDomain", "LoffoProcessing", "LoffoEditorUI", "LoffoDesignSystem"],
             exclude: ["Localization"], resources: [.process("Resources")]),
         .testTarget(
             name: "LoffoKitTests",
             dependencies: [
-                "LoffoDomain", "LoffoDocument", "LoffoSyntax", "LoffoDiff", "LoffoInfrastructure",
+                "LoffoDomain", "LoffoProcessing", "LoffoDocument", "LoffoSyntax", "LoffoDiff",
+                "LoffoInfrastructure",
                 "LoffoFeatures",
                 "LoffoEditorUI",
             ],

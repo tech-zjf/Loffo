@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import LoffoDomain
 import LoffoEditorUI
+import LoffoProcessing
 import OSLog
 
 public enum ChangesIndicator: Equatable {

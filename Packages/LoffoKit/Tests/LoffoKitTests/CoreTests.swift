@@ -4,6 +4,7 @@ import LoffoDomain
 import LoffoEditorUI
 import LoffoFeatures
 import LoffoInfrastructure
+import LoffoProcessing
 import Testing
 import os
 

@@ -6,6 +6,7 @@ import LoffoDomain
 import LoffoEditorUI
 import LoffoFeatures
 import LoffoInfrastructure
+import LoffoProcessing
 import LoffoSyntax
 import SwiftUI
 
