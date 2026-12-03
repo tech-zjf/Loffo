@@ -9,9 +9,45 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from reading_fixture import clean_environment, fixture_metadata
+from reading_fixture import clean_environment, fixture_metadata, measurement_environment
 
 HERE = Path(__file__).resolve().parent
+DRIVERS = {"read": "measure-reading-lines.swift", "diff": "measure-line-diff.swift",
+           "prefix": "measure-diff-prefix.swift"}
+
+
+def source_provenance():
+    """An archived run carries enough source to recreate scoped changes against its pinned commit."""
+    root = HERE.parent
+    common = ["Packages/LoffoKit/Package.swift", "Packages/LoffoKit/Package.resolved",
+              "performance/run-engines.py", "performance/reading_fixture.py", "performance/standard-fixtures.json",
+              "performance/engine-samples.json", *["performance/" + name for name in DRIVERS.values()]]
+    scoped = [*common, "Packages/LoffoKit/Sources/LoffoDomain", "Packages/LoffoKit/Sources/LoffoDiff"]
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", root, *args])
+
+    tracked = git("ls-tree", "-r", "-z", "HEAD", "--", *scoped).split(b"\0")
+    baseline = {}
+    for entry in filter(None, tracked):
+        metadata, name = entry.split(b"\t", 1)
+        baseline[name.decode()] = metadata.split()[2].decode()
+    current = {raw.decode() for raw in git("ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                                         "--", *scoped).split(b"\0")
+               if raw and (root / raw.decode()).is_file()}
+    manifest, overrides = {}, {}
+    for name in sorted(set(baseline) | current):
+        if name not in current:
+            overrides[name] = None
+            continue
+        contents = (root/name).read_bytes()
+        manifest[name] = hashlib.sha256(contents).hexdigest()
+        oid = hashlib.sha1(b"blob " + str(len(contents)).encode() + b"\0" + contents).hexdigest()
+        if oid != baseline.get(name):
+            overrides[name] = contents.decode("utf-8")
+    return {"commit": git("rev-parse", "HEAD").decode().strip(), "inputsSHA256": manifest,
+            "sourceOverridesUTF8": overrides, "dirtyMeasuredInputs": bool(overrides)}
+
 
 
 def build_drivers(work, args):
@@ -37,8 +73,8 @@ def build_drivers(work, args):
     domain = objects("LoffoDomain")
     subprocess.run([*flags, "-swift-version", "6", "-package-name", "loffokit", *domain,
                     HERE / "measure-reading-lines.swift", "-o", work / "read"], check=True)
-    subprocess.run([*flags, *domain, *objects("LoffoDiff"), HERE / "measure-line-diff.swift",
-                    "-o", work / "diff"], check=True)
+    for name in ("diff", "prefix"):
+        subprocess.run([*flags, *domain, *objects("LoffoDiff"), HERE / DRIVERS[name], "-o", work / name], check=True)
     return "native" if native else "swiftbuild"
 
 
@@ -66,6 +102,8 @@ def measure(args, work):
         if hashlib.sha256(path.read_bytes()).hexdigest() != fixture[key]:
             raise ValueError(f"{path.name} changed since fixture validation")
 
+    environment = measurement_environment()
+    source = source_provenance()
     backend = build_drivers(work, args)
     archive = json.loads((HERE / "engine-samples.json").read_text())
     expected_read = archive["decodeAndIndex"]
@@ -82,8 +120,20 @@ def measure(args, work):
         runs["compareLines"].append(checked_run(
             [work / "diff", base, current], diff_counts,
             "comparisonNanoseconds", len(expected_diff["after"][0])))
-    return {"buildSystem": backend, "swift": subprocess.check_output(["swift", "--version"], text=True).strip(),
-            "fixture": {key: fixture[key] for key in ("baseSHA256", "sha256", "lines", "bytes", "tracked", "changed")},
+    prefix = json.loads(subprocess.check_output([work / "prefix"]))
+    if prefix["bytesPerSide"] != 610090 or set(prefix["samplesNanoseconds"]) != {"early", "late"}:
+        raise ValueError("Unexpected long common-prefix fixture or distribution")
+    for samples in prefix["samplesNanoseconds"].values():
+        if len(samples) != 6 or not all(type(n) is int and n > 0 for n in samples):
+            raise ValueError("Expected six validated prefix timings per distribution")
+    if source_provenance() != source or measurement_environment() != environment:
+        raise ValueError("Source or measurement environment changed during the run")
+    return {"source": source, "environment": environment, "longCommonPrefix": prefix,
+            "driverBinariesSHA256": {name: hashlib.sha256((work/name).read_bytes()).hexdigest() for name in DRIVERS},
+            "recipe": {"optimization": "-O", "configuration": "release", "freshProcesses": 3,
+                       "buildSystemRequested": args.build_system or "toolchain default"},
+            "buildSystem": backend, "swift": subprocess.check_output(["swift", "--version"], text=True).strip(),
+            "fixture": {key: fixture[key] for key in ("baseTree", "changesSHA256", "baseSHA256", "sha256", "lines", "bytes", "tracked", "changed")},
             "verifiedCounts": {"decodeAndIndex": read_counts, "compareLines": diff_counts},
             "samplesNanoseconds": runs,
             "medianOfProcessMediansMs": {key: median(map(median, groups)) / 1e6 for key, groups in runs.items()}}

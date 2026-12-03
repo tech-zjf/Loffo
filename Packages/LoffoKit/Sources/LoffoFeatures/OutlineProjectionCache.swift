@@ -1,79 +1,37 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 
-struct OutlineSymbol: Sendable, Identifiable, Equatable {
-    let sourceRange: NSRange
-    let line: Int
-    let kind: String
-    let name: String
-    let displayText: String
-
-    var id: Int { sourceRange.location }
-}
-
-/// Builds a small outline from an immutable presentation and shares it between workspace windows.
+/// Only an open outline subscribes. Highlight refinement can reuse the same immutable source outline.
 public actor OutlineProjectionCache {
-    private static let maximumSymbols = 40
-    private let cache: SharedProjectionCache<UUID, [OutlineSymbol]>
+    private struct Key: Hashable, Sendable {
+        let contentID: UUID
+        let fileExtension: String
+    }
 
-    public init(admission: WorkAdmission) {
+    public typealias Extract = @Sendable (String, URL) throws -> DocumentOutline
+    private let extract: Extract
+    private let cache: SharedProjectionCache<Key, DocumentOutline>
+
+    public init(admission: WorkAdmission, extract: @escaping Extract) {
+        self.extract = extract
         cache = SharedProjectionCache(
             admission: admission, maximumEntries: 32, maximumBytes: 1_024 * 1_024,
-            byteCost: { symbols in
-                symbols.reduce(0) {
-                    $0 + $1.displayText.utf8.count + $1.kind.utf8.count + $1.name.utf8.count + 72
-                }
+            byteCost: { result in
+                result.symbols.reduce(64) { $0 + $1.displayText.utf8.count + $1.name.utf8.count + 64 }
             })
     }
 
-    nonisolated func symbols(for presentation: CodePresentation) async throws -> [OutlineSymbol] {
-        try await cache.value(
-            for: presentation.id, memory: .bytes(max(64 * 1_024, presentation.estimatedCacheBytes))
-        ) {
-            try Self.extract(from: presentation.text)
+    nonisolated func outline(for presentation: CodePresentation, path: String) async throws -> DocumentOutline
+    {
+        let url = URL(fileURLWithPath: path)
+        let key = Key(
+            contentID: presentation.readingContentID ?? presentation.id,
+            fileExtension: url.pathExtension.lowercased())
+        let estimate = max(64 * 1_024, presentation.text.utf8.count * 12)
+        return try await cache.value(for: key, memory: .bytes(estimate)) { [extract] in
+            try extract(presentation.text, url)
         }
-    }
-
-    private static func extract(from text: String) throws -> [OutlineSymbol] {
-        let expression = try NSRegularExpression(
-            pattern:
-                #"^\s*(?:(?:export|default|public|private|protected|internal|static|async|final|open|abstract|override|mutating|nonisolated|actor)\s+)*(function|class|interface|struct|enum|func)\s+(\w+)"#
-        )
-        let source = text as NSString
-        var symbols: [OutlineSymbol] = []
-        symbols.reserveCapacity(maximumSymbols)
-        var cursor = 0
-        var line = 0
-        var isInsideBlockComment = false
-        while cursor < source.length, symbols.count < maximumSymbols {
-            if line.isMultiple(of: 256) { try Task.checkCancellation() }
-            let lineRange = source.lineRange(for: NSRange(location: cursor, length: 0))
-            let lineText = source.substring(with: lineRange)
-            let lineNSString = lineText as NSString
-            let trimmed = lineText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let closesBlockComment = lineText.range(of: "*/") != nil
-            let startsBlockComment = trimmed.hasPrefix("/*")
-            if isInsideBlockComment {
-                if closesBlockComment { isInsideBlockComment = false }
-            } else if startsBlockComment {
-                isInsideBlockComment = !closesBlockComment
-            } else if !trimmed.hasPrefix("//") {
-                let contentRange = NSRange(location: 0, length: lineNSString.length)
-                if let match = expression.firstMatch(in: lineText, range: contentRange) {
-                    let kind = lineNSString.substring(with: match.range(at: 1))
-                    let name = lineNSString.substring(with: match.range(at: 2))
-                    symbols.append(
-                        OutlineSymbol(
-                            sourceRange: NSRange(
-                                location: cursor + match.range.location, length: match.range.length),
-                            line: line, kind: kind, name: name, displayText: trimmed))
-                }
-            }
-            cursor = NSMaxRange(lineRange)
-            line += 1
-        }
-        try Task.checkCancellation()
-        return symbols
     }
 
     public nonisolated func discardAll() async { await cache.discardAll() }

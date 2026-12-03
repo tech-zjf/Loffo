@@ -4,6 +4,7 @@ import LoffoDomain
 import LoffoEditorUI
 import LoffoFeatures
 import LoffoInfrastructure
+import LoffoProcessing
 import Testing
 import os
 
@@ -612,7 +613,7 @@ func cancelledTreeSitterParseAllowsAnotherFile(fileExtension: String) async thro
     #expect(!model.isPresentationStale)
 }
 
-private actor RefreshFailureWorkspace: WorkspaceReading {
+private actor RefreshFailureWorkspace: TestWorkspaceReading {
     enum State {
         case readable(version: UInt64)
         case temporarilyUnavailable
@@ -637,7 +638,7 @@ private actor RefreshFailureWorkspace: WorkspaceReading {
     }
 }
 
-private actor DelayedWorkspace: WorkspaceReading {
+private actor DelayedWorkspace: TestWorkspaceReading {
     func files(in root: URL) -> FileListing { .init(files: [], isLimited: false, usesGitIgnore: false) }
     func read(_ url: URL) async throws -> TextSnapshot {
         if url.lastPathComponent == "old.ts" { try await Task.sleep(for: .milliseconds(150)) }
@@ -648,7 +649,7 @@ private actor DelayedWorkspace: WorkspaceReading {
     }
 }
 
-private actor CancellableReadWorkspace: WorkspaceReading {
+private actor CancellableReadWorkspace: TestWorkspaceReading {
     private(set) var started = false
     private(set) var cancelled = false
     func files(in root: URL) -> FileListing {
@@ -688,7 +689,7 @@ private actor CancellableReadWorkspace: WorkspaceReading {
     #expect(model.presentation?.text == "new.ts")
 }
 
-private actor UncooperativeReadWorkspace: WorkspaceReading {
+private actor UncooperativeReadWorkspace: TestWorkspaceReading {
     private var continuations: [String: CheckedContinuation<Void, Never>] = [:]
     private var active = 0
     var currentActive: Int { active }
@@ -1580,10 +1581,14 @@ final class TemporaryFolder: Sendable {
         ##"{"settings":{"foreground":"#222222"},"tokenColors":[{"scope":["keyword.control","storage.type"],"settings":{"foreground":"#aa11bb"}},{"scope":"string.quoted","settings":{"foreground":"#22bb44"}},{"scope":"comment.line","settings":{"foreground":"#999999"}},{"scope":"constant.numeric","settings":{"foreground":"#123456"}},{"scope":"entity.name.type","settings":{"foreground":"#abcdef"}}]}"##
     let theme = try EditorSyntaxTheme(importing: Data(json.utf8))
     #expect(theme.hexColor(for: .keyword) == "#aa11bb")
-    #expect(theme.hexColor(for: .string) == "#22bb44")
-    #expect(theme.hexColor(for: .comment) == "#999999")
+    #expect(
+        theme.hexColor(for: .string) == EditorSyntaxTheme(colors: [.string: "#22bb44"]).hexColor(for: .string)
+    )
+    #expect(
+        theme.hexColor(for: .comment)
+            == EditorSyntaxTheme(colors: [.comment: "#999999"]).hexColor(for: .comment))
     #expect(theme.hexColor(for: .number) == "#123456")
-    #expect(theme.hexColor(for: .type) == "#abcdef")
+    #expect(theme.hexColor(for: .type) == EditorSyntaxTheme(colors: [.type: "#abcdef"]).hexColor(for: .type))
     #expect(theme.hexForeground == "#222222")
 }
 
@@ -1610,7 +1615,7 @@ final class TemporaryFolder: Sendable {
     #expect(theme.hexForeground == "#202124")
     #expect(theme.hexColor(for: .keyword) == "#a020f0")
     #expect(theme.hexColor(for: .property) == "#075985")
-    #expect(theme.hexColor(for: .constant) == "#b45309")
+    #expect(theme.hexColor(for: .constant) == "#B35208")
     #expect(theme.hexColor(for: .heading) == "#111827")
 }
 

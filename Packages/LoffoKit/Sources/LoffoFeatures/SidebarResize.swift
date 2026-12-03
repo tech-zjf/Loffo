@@ -9,6 +9,10 @@ enum SidebarResize {
     static let minimumWidth: CGFloat = 220
     static let collapseDragThreshold: CGFloat = 20
 
+    static func maximumWidth(for availableWidth: CGFloat) -> CGFloat {
+        min(440, max(minimumWidth, availableWidth - 435))
+    }
+
     static func resolve(startWidth: CGFloat, translation: CGFloat, maximumWidth: CGFloat)
         -> SidebarResizeResolution
     {

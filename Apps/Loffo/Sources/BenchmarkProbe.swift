@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import LoffoFeatures
 import SwiftUI
 
@@ -80,6 +81,26 @@ import SwiftUI
                     }
                     _ = arrangeWindows()
                 }
+                if arguments.contains("--benchmark-verify-reading") {
+                    // This opt-in preflight ends before the external readiness/idle clock starts.
+                    let deadline = ContinuousClock.now + .seconds(75)
+                    while ContinuousClock.now < deadline {
+                        let count = requestedWindowCount ?? 1
+                        if entries.count == count,
+                            entries.allSatisfy({ $0.model?.presentation?.syntax.count == 80_000 }),
+                            placement?.matches(entries.compactMap(\.window)) == true,
+                            record(
+                                to: destination, requireReading: true,
+                                note: "Verified native reading state before the external settling interval.")
+                        {
+                            return
+                        }
+                        if placement?.matches(entries.compactMap(\.window)) != true { _ = arrangeWindows() }
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    }
+                    record(to: destination, note: "Native reading preflight expired.")
+                    return
+                }
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 // SwiftUI or a display change can replace an early window frame. When a
                 // specific display was requested, reapply once and settle on that display.
@@ -145,7 +166,7 @@ import SwiftUI
 
     private static func tileFrames(for count: Int, in area: NSRect) -> [NSRect]? {
         guard count > 0 else { return nil }
-        let minimum = NSSize(width: 960, height: 540)
+        let minimum = WorkspaceView.minimumWindowSize
         let maximum = NSSize(width: 1280, height: 720)
         let columns = (1...count).compactMap { columnCount -> (Int, Int, CGFloat)? in
             let rowCount = (count + columnCount - 1) / columnCount
@@ -191,11 +212,11 @@ import SwiftUI
         }
     #endif
 
-    private static func record(
-        to destination: URL,
+    @discardableResult private static func record(
+        to destination: URL, requireReading: Bool = false,
         note: String =
             "One observation after a 30-second settling period; native readiness is not frame-presented evidence. Overlap sums are diagnostic, not OS-wide visible-area measurements."
-    ) {
+    ) -> Bool {
         let live = entries.filter { $0.model != nil }
         let windows = live.compactMap(\.window).filter { $0.isVisible && $0.contentView != nil }
         let reports: [[String: Any]] = live.compactMap { entry in
@@ -223,7 +244,7 @@ import SwiftUI
                 "changesError": model.changesError ?? "",
             ]
             let comparisonLayout = model.sideBySideEnabled ? "side-by-side" : "unified"
-            return [
+            var reading: [String: Any] = [
                 "project": model.root?.path ?? "", "listedFiles": model.files.count,
                 "git": git,
                 "selected": model.selected ?? "", "mode": model.showsDiff ? comparisonLayout : "reading",
@@ -240,6 +261,43 @@ import SwiftUI
                     ? (editor?.frame.height ?? 0) / viewportHeight : 0,
                 "verticallyResizable": editor?.isVerticallyResizable ?? false,
             ]
+            if requireReading, let editor, let storage = editor.textStorage, storage.length > 0 {
+                // Inspect a laid-out line and its actual text colors without archiving source text.
+                let bounds = editor.visibleRect
+                let point = NSPoint(
+                    x: max(editor.textContainerOrigin.x + 2, bounds.minX + 2),
+                    y: bounds.minY + 10)
+                if bounds.contains(point) {
+                    let index = editor.characterIndexForInsertion(at: point)
+                    let source = storage.string as NSString
+                    if index < source.length {
+                        let range = source.lineRange(for: NSRange(location: index, length: 0))
+                        let line = source.substring(with: range).trimmingCharacters(in: .newlines)
+                        var colors = Set<NSColor>()
+                        storage.enumerateAttribute(.foregroundColor, in: range) { value, _, _ in
+                            if let color = value as? NSColor { colors.insert(color) }
+                        }
+                        reading["visibleLineIndex"] = storage.string.utf16.prefix(range.location).reduce(0) {
+                            $0 + ($1 == 10 ? 1 : 0)
+                        }
+                        reading["visibleLineSHA256"] = SHA256.hash(data: Data(line.utf8)).map {
+                            String(format: "%02x", $0)
+                        }.joined()
+                        reading["highlightedSyntax"] = colors.count >= 2
+                    }
+                }
+            }
+            return reading
+        }
+        if requireReading
+            && !reports.allSatisfy({ row in
+                let git = row["git"] as? [String: Any]
+                return row["highlightedSyntax"] as? Bool == true && row["nativeTextMatches"] as? Int == 1
+                    && row["updating"] as? Bool == false && git?["changesCount"] as? Int == 100
+                    && git?["monitoring"] as? Bool == true && git?["refreshing"] as? Bool == false
+            })
+        {
+            return false
         }
         let windowReports: [[String: Any]] = windows.map { window in
             let overlap = windows.filter { $0 !== window }.reduce(CGFloat.zero) {
@@ -280,7 +338,11 @@ import SwiftUI
                 withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: destination, options: .atomic)
             print("BENCHMARK: \(destination.path)")
-        } catch { print("BENCHMARK FAILED: \(error.localizedDescription)") }
+        } catch {
+            print("BENCHMARK FAILED: \(error.localizedDescription)")
+            return false
+        }
+        return true
     }
 
     private static func rectangle(_ rect: NSRect) -> [CGFloat] {

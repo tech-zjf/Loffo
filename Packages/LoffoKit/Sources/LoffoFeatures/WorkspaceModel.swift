@@ -2,11 +2,13 @@ import Combine
 import Foundation
 import LoffoDomain
 import LoffoEditorUI
+import LoffoProcessing
 import OSLog
 
 public enum ChangesIndicator: Equatable {
     case hidden, checking, unavailable, clean
     case count(Int)
+    case partial(Int)
 }
 
 @MainActor public final class WorkspaceModel: ObservableObject {
@@ -18,6 +20,7 @@ public enum ChangesIndicator: Equatable {
     private var changedFilesRevision = UUID()
     var quickOpenRevision: UUID { showsDiff ? changedFilesRevision : fileTreeRevision }
     @Published public private(set) var changesError: String?
+    @Published public private(set) var changesWarning: String?
     @Published public private(set) var history: [FileCommit] = []
     @Published public private(set) var historyError: String?
     enum HistoryTab { case closed, background, active }
@@ -28,6 +31,8 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var repositoryHistoryError: String?
     @Published public private(set) var repositoryHistoryIsLoading = false
     @Published public private(set) var repositoryHistoryHasMore = false
+    private var isFileHistoryPresented = false
+    private var historyRefreshRequested = false
     private var historyWorker: Task<Void, Never>?
     private var historyRequest = UUID()
     private var repositoryHistoryWorker: Task<Void, Never>?
@@ -79,6 +84,7 @@ public enum ChangesIndicator: Equatable {
         if changesError != nil || !monitoringAvailable { return .unavailable }
         if isRefreshingFiles { return .checking }
         guard changesRevision != nil else { return .unavailable }
+        if changesWarning != nil { return .partial(changedFiles.count) }
         return changedFiles.isEmpty ? .clean : .count(changedFiles.count)
     }
     /// The last complete nonempty count can stay visible while a newer scan is pending.
@@ -94,7 +100,18 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var showsDiff = false
     @Published public private(set) var navigation: CodeNavigation?
     @Published public private(set) var hunkCursor = 0
-    @Published public private(set) var reviewed = false
+    private struct ReviewedVersion {
+        let head: String
+        let content: UInt64
+    }
+    @Published private var reviewedFiles: [String: ReviewedVersion] = [:]
+    public var reviewed: Bool { selected.map { canReview && isReviewed($0) } ?? false }
+
+    public func isReviewed(_ path: String) -> Bool { reviewedFiles[path] != nil }
+
+    private func invalidateReviews() {
+        if !reviewedFiles.isEmpty { reviewedFiles.removeAll() }
+    }
     @Published public private(set) var expandsContext = false
     @Published public private(set) var isPreparingSideBySide = false
     @Published public private(set) var sideBySidePreparationError: String?
@@ -104,6 +121,8 @@ public enum ChangesIndicator: Equatable {
     private var openingTask: Task<Void, Never>?
     private var openingWorkspaceEpoch: UUID?
     private var openingNeedsRescan = false
+    private var openingHasContentChanges = false
+    private var openingListingRetries = 0
     private let workspace: any WorkspaceReading
     let editorThemes: EditorThemeSettings
     private let syntax: any SyntaxProviding
@@ -117,7 +136,7 @@ public enum ChangesIndicator: Equatable {
     let processingAdmission: WorkAdmission
     let editorContentIndexCache: EditorContentIndexCache
     let thumbnailDisplay: ThumbnailDisplayStore
-    let outlineProjectionCache: OutlineProjectionCache
+    let outlineProjectionCache: OutlineProjectionCache?
     private var repositoryLeases: [any ObservationLease] = []
     private var repositoryFileLeases: [URL: any ObservationLease] = [:]
     private var monitoringRetry: Task<Void, Never>?
@@ -153,12 +172,18 @@ public enum ChangesIndicator: Equatable {
     private var comparisonWorker: Task<DiffResult, any Error>?
     private var comparisonWorkerID = UUID()
     private var refinementWorker: Task<Void, Never>?
+    private struct DiffRefinement {
+        let stamp: PresentationStamp
+        var completed: (presentation: CodePresentation, limited: Bool)?
+    }
+    private var diffRefinement: DiffRefinement?
     private var refreshRequested = false
     private var userRefreshRequested = false
     private let previews: PreviewCache
     private let videoPreviewProvider: (any VideoPreviewProviding)?
-    private var previewWorkspace: URL?
-    private var baseline: BaselineSnapshot?
+    private(set) var previewWorkspace: OpenedWorkspaceRoot?
+    private struct BaselineSelection { let revision: String? }
+    private var baseline: BaselineSelection?
     private var changesRevision: String?
     private let openSignposter = OSSignposter(subsystem: "app.loffo", category: "Workspace")
 
@@ -191,62 +216,18 @@ public enum ChangesIndicator: Equatable {
         self.editorContentIndexCache =
             editorContentIndexCache
             ?? EditorContentIndexCache(admission: processingAdmission)
-        self.outlineProjectionCache =
-            outlineProjectionCache ?? OutlineProjectionCache(admission: processingAdmission)
+        self.outlineProjectionCache = outlineProjectionCache
         self.projectionWork = ProjectionWork(admission: processingAdmission)
     }
 
     public func open(_ requestedURL: URL) async {
         guard !Task.isCancelled else { return }
-        openingTask?.cancel()
-        let epoch = UUID()
-        projectEpoch = epoch
+        endWorkspaceSession()
+        let epoch = projectEpoch
         let openInterval = openSignposter.beginInterval("workspaceOpen")
         defer { openSignposter.endInterval("workspaceOpen", openInterval) }
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
-        isPreparingSideBySide = false
-        sideBySidePreparationError = nil
-        cancelListingRefresh()
-        publishedFileTree = nil
-        monitoringRetry?.cancel()
-        monitoringRetry = nil
-        supersedeWorker()
-        refreshRequested = false
-        userRefreshRequested = false
-        isUpdating = false
-        comparisonWorker?.cancel()
-        refinementWorker?.cancel()
-        for lease in repositoryLeases { lease.cancel() }
-        repositoryLeases = []
-        for lease in repositoryFileLeases.values { lease.cancel() }
-        repositoryFileLeases = [:]
         openingWorkspaceEpoch = epoch
-        openingNeedsRescan = false
-        lease?.cancel()
-        lease = nil
-        gate.reset()
-        selected = nil
-        presentation = nil
-        isPresentationStale = false
-        releaseVideoPreview()
-        filePreview = .none
-        baseline = nil
-        changesRevision = nil
-        setGitLogPresented(false)
-        files = []
-        clearChangedFiles()
-        changesError = nil
-        repositorySupportsChanges = false
-        fileListingWarning = nil
-        fileTree = .empty
-        fileTreeRevision = UUID()
         rootState = .requested(requestedURL)
-        monitoringAvailable = false
-        branchLabel = L10n.text("Local folder")
-        rootMissingRetryCount = 0
-        error = nil
         let task = Task { await openWorkspace(requestedURL, epoch: epoch) }
         openingTask = task
         await withTaskCancellationHandler {
@@ -262,6 +243,8 @@ public enum ChangesIndicator: Equatable {
             if openingWorkspaceEpoch == epoch {
                 openingWorkspaceEpoch = nil
                 openingNeedsRescan = false
+                openingHasContentChanges = false
+                openingListingRetries = 0
             }
         }
         guard projectEpoch == epoch, !Task.isCancelled else { return }
@@ -280,7 +263,7 @@ public enum ChangesIndicator: Equatable {
         }
         guard projectEpoch == epoch else { return }
         let url = opened.url
-        bindPreviewWorkspace(url)
+        bindPreviewWorkspace(opened)
         rootState = .opened(opened)
         let rootLease = await traceOpenStage("rootWatcherSetup") {
             await observer.observeWorkspaceChanges(url) { [weak self] change in
@@ -312,6 +295,11 @@ public enum ChangesIndicator: Equatable {
                 let metadataLease = await traceOpenStage("metadataWatcherSetup") {
                     await observer.observeWorkspaceChanges(metadataRoot) { [weak self] change in
                         guard let self, self.projectEpoch == epoch else { return }
+                        if url.path.hasPrefix(metadataRoot.path + "/"),
+                            !Self.affectsNestedProject(change, project: url, ancestor: metadataRoot)
+                        {
+                            return
+                        }
                         self.workspaceChanged(change)
                     }
                 }
@@ -324,7 +312,6 @@ public enum ChangesIndicator: Equatable {
             }
             if !metadataRoots.isEmpty {
                 while true {
-                    openingNeedsRescan = false
                     listingEpoch = listingGeneration
                     let watchesReady = try await traceOpenStage("repositoryFileWatchBinding") {
                         try await bindStableRepositoryFiles(
@@ -335,7 +322,7 @@ public enum ChangesIndicator: Equatable {
                         continue
                     }
                     guard projectEpoch == epoch else { return }
-                    guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                    guard listingGeneration == listingEpoch else { continue }
                     break
                 }
             }
@@ -350,7 +337,7 @@ public enum ChangesIndicator: Equatable {
                     try await workspace.files(in: url)
                 }
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 try await validateWorkspaceRootIdentity(
                     url, epoch: epoch, failure: .workspaceRootChangedWhileOpening)
                 branch =
@@ -358,7 +345,7 @@ public enum ChangesIndicator: Equatable {
                     ? try await traceOpenStage("branchLookup") { try await workspace.branch(in: url) }
                     : L10n.text("Local folder")
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 if metadataRoots.isEmpty, listing.usesGitIgnore {
                     let watchesReady = try await traceOpenStage("repositoryFileWatchBinding") {
                         try await bindStableRepositoryFiles(
@@ -369,31 +356,40 @@ public enum ChangesIndicator: Equatable {
                         continue
                     }
                     guard projectEpoch == epoch else { return }
-                    guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                    if shouldRestartInitialListing(after: listingEpoch) { continue }
                 }
                 fileIndex = try await traceOpenStage("initialFileTreeProjection") {
                     try await navigationIndices.snapshot(for: listing, previous: nil)
                 }
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 try await validateWorkspaceRootIdentity(
                     url, epoch: epoch, failure: .workspaceRootChangedWhileOpening)
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 break
             }
 
+            let needsFollowupListing = openingNeedsRescan || listingGeneration != listingEpoch
             branchLabel = branch
             repositorySupportsChanges = listing.usesGitIgnore
             publishFileTree(fileIndex)
             fileListingWarning = warning(for: listing)
-            if listing.usesGitIgnore || showsDiff {
-                enqueueListingRefresh(immediate: true, initialListing: listing)
+            if listing.usesGitIgnore || showsDiff || needsFollowupListing {
+                if openingHasContentChanges { workspace.invalidateRepositoryScans(in: url) }
+                enqueueListingRefresh(
+                    immediate: true,
+                    initialListing: needsFollowupListing ? nil : listing,
+                    full: needsFollowupListing)
             }
         } catch is CancellationError {
             return
         } catch {
             guard projectEpoch == epoch, listingGeneration == listingEpoch else { return }
+            if Self.isWorkspaceRootReplacement(error) {
+                invalidateWorkspaceAfterRootReplacement(url)
+                return
+            }
             if let failure = error as? WorkspaceFailure,
                 case .workspaceRootTemporarilyUnavailable = failure
             {
@@ -421,7 +417,7 @@ public enum ChangesIndicator: Equatable {
     }
 
     public func select(_ path: String) {
-        guard let root else { return }
+        guard let root, let previewWorkspace else { return }
         do {
             _ = try WorkspaceRelativePath.components(of: path)
         } catch {
@@ -437,27 +433,20 @@ public enum ChangesIndicator: Equatable {
         supersedeWorker()
         gate.reset()
         baseline = nil
-        reviewed = false
         selected = path
         isPresentationStale = false
         hunkCursor = 0
         navigation = nil
-        history = []
-        historyError = nil
-        refreshHistory(in: root, path: path)
+        resetFileHistory()
+        if isFileHistoryPresented { refreshHistory(in: root, path: path) }
         error = nil
-        presentation =
-            showsDiff && changesError != nil
-            ? nil
-            : previews.value(
-                workspace: root, path: path, comparison: showsDiff, expanded: expandsContext,
-                sideBySide: showsDiff && sideBySideEnabled)
+        presentation = cachedPresentation(path: path)
         if PreviewMediaKind.classify(path: path) == .image,
-            let cached = previews.imageValue(workspace: root, path: path)
+            let cached = previews.imageValue(workspace: previewWorkspace, path: path)
         {
             filePreview = .image(cached)
         } else if PreviewMediaKind.classify(path: path) == .pdf,
-            let cached = previews.pdfValue(workspace: root, path: path)
+            let cached = previews.pdfValue(workspace: previewWorkspace, path: path)
         {
             filePreview = .pdf(cached)
         } else {
@@ -486,13 +475,13 @@ public enum ChangesIndicator: Equatable {
             !repositoryLeases.isEmpty && repositoryLeases.allSatisfy(\.isActive)
             && repositoryFileLeases.values.allSatisfy(\.isActive)
             && (lease?.isActive ?? true)
-        if !monitoringAvailable { reviewed = false }
+        if !monitoringAvailable { invalidateReviews() }
         if !monitoringAvailable && root != nil { scheduleMonitoringRetry() }
     }
 
     private func noteWorkspaceRootTemporarilyUnavailable() {
         monitoringAvailable = false
-        reviewed = false
+        invalidateReviews()
         scheduleMonitoringRetry()
     }
 
@@ -548,22 +537,62 @@ public enum ChangesIndicator: Equatable {
         }
     }
 
-    private func refreshHistory(in root: URL, path: String) {
+    public func setFileHistoryPresented(_ presented: Bool) {
+        guard isFileHistoryPresented != presented else { return }
+        isFileHistoryPresented = presented
+        resetFileHistory()
+        if presented, let root, let selected { refreshHistory(in: root, path: selected) }
+    }
+
+    private func resetFileHistory() {
+        historyWorker?.cancel()
+        historyWorker = nil
+        historyRequest = UUID()
+        history = []
+        historyError = nil
+    }
+
+    private func refreshHistory(in root: URL, path: String, allowCache: Bool = true) {
+        guard let previewWorkspace, let cacheGeneration = previews.generation(for: previewWorkspace)
+        else { return }
         historyWorker?.cancel()
         let epoch = projectEpoch
         historyRequest = UUID()
         let request = historyRequest
+        let cacheKey = WorkspaceRevisionKey(
+            workspace: previewWorkspace, revision: changesRevision, path: path)
+        let cached =
+            allowCache && monitoringAvailable && !historyRefreshRequested
+            ? cacheKey.flatMap { previews.fileHistories.value(for: $0) } : nil
         historyWorker = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if self.projectEpoch == epoch && self.historyRequest == request { self.historyWorker = nil }
+            }
             do {
-                let entries = try await self.workspace.history(in: root, path: path)
+                let history: FileHistorySnapshot
+                if let cached {
+                    history = FileHistorySnapshot(commits: cached, revision: cacheKey?.revision)
+                } else {
+                    history = try await self.workspace.fileHistory(in: root, path: path)
+                }
                 guard self.projectEpoch == epoch && self.selected == path && self.historyRequest == request
                 else { return }
                 try await self.validateWorkspaceRootIdentity(root, epoch: epoch)
                 guard !Task.isCancelled, self.projectEpoch == epoch, self.selected == path,
                     self.historyRequest == request
                 else { return }
-                self.history = entries
+                if cached == nil, self.previews.isCurrent(cacheGeneration, workspace: previewWorkspace),
+                    let key = WorkspaceRevisionKey(
+                        workspace: previewWorkspace, revision: history.revision, path: path)
+                {
+                    let bytes = history.commits.reduce(0) {
+                        $0 + $1.subject.utf8.count + $1.id.utf8.count + $1.author.utf8.count
+                            + $1.parents.reduce(0) { $0 + $1.utf8.count } + 128
+                    }
+                    self.previews.fileHistories.insert(history.commits, for: key, estimatedBytes: bytes)
+                }
+                self.history = history.commits
                 self.historyError = nil
             } catch is CancellationError { return } catch {
                 if self.projectEpoch == epoch && self.selected == path && self.historyRequest == request {
@@ -617,13 +646,13 @@ public enum ChangesIndicator: Equatable {
     }
 
     private func loadRepositoryHistory(reset: Bool) {
-        guard isGitLogPresented, let root, let changesRevision else { return }
+        guard isGitLogPresented, let root else { return }
         if !reset && (repositoryHistoryIsLoading || !repositoryHistoryHasMore) { return }
         if reset { resetRepositoryHistory() }
         let epoch = projectEpoch
         let request = UUID()
         repositoryHistoryRequest = request
-        let revision = reset ? changesRevision : repositoryHistoryRevision
+        let revision = reset ? nil : repositoryHistoryRevision
         let offset = reset ? 0 : repositoryHistoryOffset
         repositoryHistoryIsLoading = true
         repositoryHistoryWorker = Task { [weak self] in
@@ -638,11 +667,11 @@ public enum ChangesIndicator: Equatable {
                 let page = try await self.workspace.repositoryHistory(
                     in: root, revision: revision, offset: offset, limit: 30)
                 guard self.projectEpoch == epoch, self.repositoryHistoryRequest == request,
-                    self.showsDiff, self.changesRevision == page.revision
+                    self.isGitLogPresented, revision == nil || revision == page.revision
                 else { return }
                 try await self.validateWorkspaceRootIdentity(root, epoch: epoch)
                 guard self.projectEpoch == epoch, self.repositoryHistoryRequest == request,
-                    self.isGitLogPresented, self.changesRevision == page.revision
+                    self.isGitLogPresented, revision == nil || revision == page.revision
                 else { return }
                 let prior = self.graphLayout
                 let graph = try await self.projectionWork.run(bytes: 512 * 1024) {
@@ -651,7 +680,7 @@ public enum ChangesIndicator: Equatable {
                     return layout
                 }
                 guard self.projectEpoch == epoch, self.repositoryHistoryRequest == request,
-                    self.isGitLogPresented, self.changesRevision == page.revision
+                    self.isGitLogPresented, revision == nil || revision == page.revision
                 else { return }
                 self.graphLayout = graph
                 if reset {
@@ -698,12 +727,7 @@ public enum ChangesIndicator: Equatable {
         baseline = nil
         error = nil
         isPresentationStale = false
-        presentation = selected.flatMap { path in
-            guard let root, !(enabled && changesError != nil) else { return nil }
-            return previews.value(
-                workspace: root, path: path, comparison: enabled, expanded: expandsContext,
-                sideBySide: enabled && sideBySideEnabled)
-        }
+        presentation = selected.flatMap { cachedPresentation(path: $0) }
         refresh(immediate: true)
     }
 
@@ -724,7 +748,7 @@ public enum ChangesIndicator: Equatable {
             }
         } else if current.sideBySide != nil {
             presentation = current.withSideBySide(nil)
-            if let root, let generation = previews.generation(for: root) {
+            if let previewWorkspace, let generation = previews.generation(for: previewWorkspace) {
                 cachePresentation(
                     path: selected ?? "", version: gate.accepted?.contentVersion ?? 0,
                     generation: generation)
@@ -734,9 +758,10 @@ public enum ChangesIndicator: Equatable {
 
     private func prepareSideBySideProjection() {
         guard sideBySideEnabled, showsDiff, let current = presentation, let result = current.diff,
-            let comparisonSyntax = current.comparisonSyntax, let root, let selected, let stamp = gate.accepted
+            let comparisonSyntax = current.comparisonSyntax, let previewWorkspace, let selected,
+            let stamp = gate.accepted
         else { return }
-        guard let cacheGeneration = previews.generation(for: root) else { return }
+        guard let cacheGeneration = previews.generation(for: previewWorkspace) else { return }
         let request = sideBySideRequest
         let intent = gate.intent
         let generation = refreshGeneration
@@ -797,6 +822,7 @@ public enum ChangesIndicator: Equatable {
     private func enqueueSelectedRefresh(immediate: Bool = false, reason: SelectedRefreshReason) {
         guard selected != nil else { return }
         if case .file = reason {
+            if let selected, reviewedFiles[selected] != nil { reviewedFiles.removeValue(forKey: selected) }
             releaseVideoPreview()
             filePreview = .none
         }
@@ -809,16 +835,16 @@ public enum ChangesIndicator: Equatable {
         sideBySidePreparationError = nil
         updateMonitoringStatus()
         refreshGeneration = UUID()
-        refinementWorker?.cancel()
+        if !showsDiff || gate.accepted == nil { cancelRefinement() }
         if !reason.preservesComparisonWork { invalidateComparisonWork() }
         userRefreshRequested = userRefreshRequested || immediate
-        guard visible || userRefreshRequested else {
-            refreshRequested = true
-            return
-        }
         refreshRequested = true
+        startSelectedRefreshIfNeeded(immediate: immediate)
+    }
+
+    private func startSelectedRefreshIfNeeded(immediate: Bool = false) {
+        guard refreshRequested, visible || userRefreshRequested else { return }
         isUpdating = true
-        reviewed = false
         guard worker == nil else { return }
         let id = UUID()
         workerID = id
@@ -850,7 +876,7 @@ public enum ChangesIndicator: Equatable {
                 if self.refreshRequested, self.worker?.isCancelled == true { self.supersedeWorker() }
             }
             if self.worker == nil && self.refreshRequested && (self.visible || self.userRefreshRequested) {
-                self.enqueueSelectedRefresh(immediate: self.userRefreshRequested, reason: .validate)
+                self.startSelectedRefreshIfNeeded(immediate: self.userRefreshRequested)
             }
         }
     }
@@ -859,7 +885,12 @@ public enum ChangesIndicator: Equatable {
         comparisonValidation = UUID()
         confirmedComparisonGeneration = nil
         comparisonWorker?.cancel()
-        if showsDiff { refinementWorker?.cancel() }
+    }
+
+    private func cancelRefinement() {
+        refinementWorker?.cancel()
+        refinementWorker = nil
+        diffRefinement = nil
     }
 
     private func supersedeWorker() {
@@ -873,13 +904,13 @@ public enum ChangesIndicator: Equatable {
     }
 
     private func updateSelected() async {
-        guard let root, let selected else { return }
+        guard let root, let selected, let previewWorkspace else { return }
         let intent = gate.intent
         let generation = refreshGeneration
         let validation = comparisonValidation
         let epoch = projectEpoch
         let comparison = showsDiff
-        guard let cacheGeneration = previews.generation(for: root) else { return }
+        guard let cacheGeneration = previews.generation(for: previewWorkspace) else { return }
         isUpdating = true
         do {
             if comparison && changesError != nil {
@@ -919,14 +950,14 @@ public enum ChangesIndicator: Equatable {
                     guard gate.intent == intent, refreshGeneration == generation else { return }
                     filePreview = .image(preview)
                     previews.insertImage(
-                        preview, workspace: root, path: selected, generation: cacheGeneration)
+                        preview, workspace: previewWorkspace, path: selected, generation: cacheGeneration)
                 case .pdf:
                     let preview = try await workspace.pdfPreview(
                         in: root, path: selected, expectedRootIdentity: rootIdentity)
                     guard gate.intent == intent, refreshGeneration == generation else { return }
                     filePreview = .pdf(preview)
                     previews.insertPDF(
-                        preview, workspace: root, path: selected, generation: cacheGeneration)
+                        preview, workspace: previewWorkspace, path: selected, generation: cacheGeneration)
                 case .video:
                     guard let videoPreviewProvider else {
                         throw VideoPreviewFailure.providerUnavailable
@@ -958,32 +989,56 @@ public enum ChangesIndicator: Equatable {
                         "File mode changes are not yet supported. This change cannot be reviewed here.")
                 }
                 try snapshot.content.validateComparisonLineEndings()
-                let base: BaselineSnapshot
-                if let baseline, baseline.intent == intent {
+                if let revision = baseline?.revision, revision == changesRevision,
+                    let accepted = gate.accepted, accepted.contentVersion == snapshot.version,
+                    accepted.refinement > 0 || diffRefinement?.stamp == accepted
+                {
                     try await workspace.validateComparison(in: root, path: selected)
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }
-                    base = baseline
+                    error = nil
+                    confirmedComparisonGeneration = generation
+                    publishValidatedRefinement(path: selected, cacheGeneration: cacheGeneration)
+                    if isPreparingSideBySide, sideBySideWorker == nil { prepareSideBySideProjection() }
+                    return
+                }
+                cancelRefinement()
+                try await baselineAdmission.acquire(bytes: BaselineLease.reservedBytes)
+                let baselineLease = BaselineLease(admission: baselineAdmission)
+                guard !Task.isCancelled, gate.intent == intent, refreshGeneration == generation,
+                    comparisonValidation == validation
+                else { return }
+                let base: BaselineSnapshot
+                if let key = WorkspaceRevisionKey(
+                    workspace: previewWorkspace, revision: changesRevision, path: selected),
+                    let cached = previews.baselines.value(for: key),
+                    try await workspace.validateComparisonRevision(
+                        in: root, path: selected, revision: key.revision)
+                {
+                    guard gate.intent == intent, refreshGeneration == generation,
+                        comparisonValidation == validation
+                    else { return }
+                    base = cached
                 } else {
-                    try await baselineAdmission.acquire(bytes: BaselineLease.reservedBytes)
-                    let lease = BaselineLease(admission: baselineAdmission)
                     guard !Task.isCancelled, gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
-                    else {
-                        return
-                    }
+                    else { return }
                     let input = try await workspace.baseline(
                         in: root, path: selected, workingText: snapshot.text)
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }
-                    base = try await BaselineSnapshot.capture(
-                        input, intent: intent, lease: lease, work: projectionWork)
+                    base = try await BaselineSnapshot.capture(input, work: projectionWork)
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }
-                    baseline = base
+                    if previews.isCurrent(cacheGeneration, workspace: previewWorkspace),
+                        let key = WorkspaceRevisionKey(
+                            workspace: previewWorkspace, revision: base.revision, path: selected)
+                    {
+                        previews.baselines.insert(base, for: key, estimatedBytes: base.estimatedBytes)
+                    }
                 }
                 if let changesRevision, let revision = base.revision, changesRevision != revision {
                     // The active repository scan owns publication of its revision. Replacing it
@@ -995,7 +1050,8 @@ public enum ChangesIndicator: Equatable {
                 }
                 let stamp = PresentationStamp(intent: intent, contentVersion: snapshot.version)
                 if let accepted = gate.accepted, accepted.intent == intent,
-                    accepted.contentVersion == snapshot.version, accepted.refinement > 0
+                    accepted.contentVersion == snapshot.version, accepted.refinement > 0,
+                    baseline?.revision == base.revision
                 {
                     error = nil
                     confirmedComparisonGeneration = generation
@@ -1014,8 +1070,8 @@ public enum ChangesIndicator: Equatable {
                             && base.revision == changesRevision)
                 }
                 let diff = diff
-                let comparison = Task { [base] in
-                    defer { withExtendedLifetime(base.lease) {} }
+                let comparison = Task { [base, baselineLease] in
+                    defer { withExtendedLifetime(baselineLease) {} }
                     return try await diff.compare(before: base.text, after: snapshot.text)
                 }
                 let comparisonID = UUID()
@@ -1051,6 +1107,7 @@ public enum ChangesIndicator: Equatable {
                 let isCurrent = refreshGeneration == generation
                 error = nil
                 if gate.accept(stamp) {
+                    baseline = BaselineSelection(revision: base.revision)
                     presentation = CodePresentation(result: result, unified: initialProjection)
                     isPreparingSideBySide = sideBySideEnabled
                     baselineLabel = base.label
@@ -1059,14 +1116,30 @@ public enum ChangesIndicator: Equatable {
                 }
                 guard isCurrent else { return }
                 confirmedComparisonGeneration = generation
+                if let reviewed = reviewedFiles[selected],
+                    reviewed.head != base.revision || reviewed.content != snapshot.version
+                {
+                    reviewedFiles.removeValue(forKey: selected)
+                }
                 cachePresentation(path: selected, version: snapshot.version, generation: cacheGeneration)
                 scheduleDiffRefinement(
                     snapshot: snapshot, result: result, initial: initialProjection, baseline: base,
+                    baselineLease: baselineLease,
                     path: selected,
-                    intent: intent, generation: generation, cacheGeneration: cacheGeneration)
+                    stamp: stamp, cacheGeneration: cacheGeneration)
             } else {
                 let stamp = PresentationStamp(intent: intent, contentVersion: snapshot.version)
                 error = nil
+                if let cached = previews.refinedReading(
+                    workspace: previewWorkspace, path: selected, snapshot: snapshot)
+                {
+                    if gate.accept(.init(intent: intent, contentVersion: snapshot.version, refinement: 1)),
+                        presentation?.id != cached.id
+                    {
+                        presentation = cached
+                    }
+                    return
+                }
                 if gate.accept(stamp) {
                     presentation = CodePresentation(reading: snapshot)
                     cachePresentation(path: selected, version: snapshot.version, generation: cacheGeneration)
@@ -1084,6 +1157,10 @@ public enum ChangesIndicator: Equatable {
             guard gate.intent == intent, refreshGeneration == generation,
                 !comparison || comparisonValidation == validation
             else { return }
+            if Self.isWorkspaceRootReplacement(error) {
+                invalidateWorkspaceAfterRootReplacement(root)
+                return
+            }
             if let failure = error as? WorkspaceFailure,
                 case .workspaceRootTemporarilyUnavailable = failure
             {
@@ -1092,12 +1169,13 @@ public enum ChangesIndicator: Equatable {
             let keepsLastReadablePresentation =
                 !comparison && presentation != nil && PreviewMediaKind.classify(path: selected) == nil
             gate.reset()
+            cancelRefinement()
             baseline = nil
             if !keepsLastReadablePresentation { presentation = nil }
             isPresentationStale = keepsLastReadablePresentation
             releaseVideoPreview()
             isPreparingSideBySide = false
-            previews.remove(workspace: root, path: selected, comparison: comparison)
+            previews.remove(workspace: previewWorkspace, path: selected, comparison: comparison)
             self.error = error.localizedDescription
             if let mediaKind = PreviewMediaKind.classify(path: selected) {
                 filePreview = .unavailable(mediaKind, error.localizedDescription)
@@ -1147,21 +1225,22 @@ public enum ChangesIndicator: Equatable {
 
     private func scheduleDiffRefinement(
         snapshot: TextSnapshot, result: DiffResult, initial: UnifiedProjection,
-        baseline: BaselineSnapshot, path: String,
-        intent: UUID, generation: UUID, cacheGeneration: PreviewCacheGeneration
+        baseline: BaselineSnapshot, baselineLease: BaselineLease, path: String,
+        stamp: PresentationStamp, cacheGeneration: PreviewCacheGeneration
     ) {
-        refinementWorker?.cancel()
+        cancelRefinement()
+        diffRefinement = DiffRefinement(stamp: stamp)
         let syntax = syntax
         let projectionWork = projectionWork
         refinementWorker = Task { [weak self] in
-            defer { withExtendedLifetime(baseline.lease) {} }
+            defer { withExtendedLifetime(baselineLease) {} }
             let before = baseline.text
             let oldSpans = await syntax.transientHighlightsWithStatus(
                 for: TextSnapshot(url: snapshot.url, version: snapshot.version, content: baseline.content))
-            guard !Task.isCancelled, self?.gate.intent == intent, self?.refreshGeneration == generation
+            guard !Task.isCancelled, self?.gate.accepted == stamp
             else { return }
             let newSpans = await syntax.highlightsWithStatus(for: snapshot)
-            guard !Task.isCancelled, self?.gate.intent == intent, self?.refreshGeneration == generation,
+            guard !Task.isCancelled, self?.gate.accepted == stamp,
                 let expanded = self?.expandsContext
             else { return }
             let sourceSyntax = ComparisonSyntax(
@@ -1185,40 +1264,63 @@ public enum ChangesIndicator: Equatable {
                 projection = initial
                 projectionLimited = true
             }
-            guard let self, !Task.isCancelled, self.gate.intent == intent,
-                self.refreshGeneration == generation
+            guard let self, !Task.isCancelled, self.gate.accepted == stamp,
+                self.diffRefinement?.stamp == stamp
             else { return }
-            let stamp = PresentationStamp(intent: intent, contentVersion: snapshot.version)
-            if projectionLimited {
-                guard self.gate.accepted == stamp else { return }
-            } else {
-                guard self.gate.accept(.init(intent: intent, contentVersion: snapshot.version, refinement: 1))
-                else { return }
-            }
-            self.sideBySideWorker?.cancel()
-            self.sideBySideWorker = nil
-            self.sideBySideRequest = UUID()
-            self.presentation = CodePresentation(
+            let refined = CodePresentation(
                 result: result, unified: projection, comparisonSyntax: sourceSyntax,
                 projectionLimited: projectionLimited)
-            self.isPreparingSideBySide = self.sideBySideEnabled
-            self.cachePresentation(path: path, version: snapshot.version, generation: cacheGeneration)
-            if self.sideBySideEnabled { self.prepareSideBySideProjection() }
+            self.diffRefinement?.completed = (refined, projectionLimited)
+            self.publishValidatedRefinement(path: path, cacheGeneration: cacheGeneration)
         }
+    }
+
+    // A repository notification revokes permission to review immediately. Syntax work belongs
+    // to the immutable Diff it decorates and may finish while those inputs are being revalidated.
+    private func publishValidatedRefinement(path: String, cacheGeneration: PreviewCacheGeneration) {
+        guard !isRefreshingFiles, let refinement = diffRefinement, let result = refinement.completed,
+            gate.accepted == refinement.stamp, confirmedComparisonGeneration == refreshGeneration
+        else { return }
+        diffRefinement = nil
+        let stamp = refinement.stamp
+        if !result.limited {
+            guard
+                gate.accept(.init(intent: stamp.intent, contentVersion: stamp.contentVersion, refinement: 1))
+            else { return }
+        }
+        sideBySideWorker?.cancel()
+        sideBySideWorker = nil
+        sideBySideRequest = UUID()
+        presentation = result.presentation
+        isPreparingSideBySide = sideBySideEnabled
+        cachePresentation(path: path, version: stamp.contentVersion, generation: cacheGeneration)
+        if sideBySideEnabled { prepareSideBySideProjection() }
     }
 
     private func cachePresentation(
         path: String, version: UInt64, generation: PreviewCacheGeneration
     ) {
-        guard let presentation, let root else { return }
+        guard let presentation, let previewWorkspace else { return }
+        let revision = showsDiff ? baseline?.revision : nil
+        guard !showsDiff || revision != nil else { return }
         previews.insert(
-            presentation, workspace: root, path: path, comparison: showsDiff,
-            expanded: expandsContext, sideBySide: showsDiff && presentation.sideBySide != nil,
-            version: version, generation: generation)
+            presentation, workspace: previewWorkspace, path: path, comparison: showsDiff,
+            comparisonRevision: revision, expanded: showsDiff && expandsContext,
+            sideBySide: showsDiff && presentation.sideBySide != nil, version: version,
+            refinement: gate.accepted?.refinement ?? 0, generation: generation)
     }
 
-    private func bindPreviewWorkspace(_ next: URL?) {
-        guard previewWorkspace?.path != next?.path else { return }
+    private func cachedPresentation(path: String) -> CodePresentation? {
+        guard let previewWorkspace, !showsDiff || (changesError == nil && changesRevision != nil)
+        else { return nil }
+        return previews.value(
+            workspace: previewWorkspace, path: path, comparison: showsDiff,
+            comparisonRevision: showsDiff ? changesRevision : nil, expanded: showsDiff && expandsContext,
+            sideBySide: showsDiff && sideBySideEnabled)
+    }
+
+    private func bindPreviewWorkspace(_ next: OpenedWorkspaceRoot?) {
+        guard previewWorkspace != next else { return }
         if let previewWorkspace { previews.release(workspace: previewWorkspace) }
         previewWorkspace = next
         if let next { previews.acquire(workspace: next) }
@@ -1250,8 +1352,9 @@ public enum ChangesIndicator: Equatable {
             }
     }
     public func markReviewed() {
-        guard canReview else { return }
-        reviewed = true
+        guard canReview, let selected, let head = changesRevision, let content = gate.accepted?.contentVersion
+        else { return }
+        reviewedFiles[selected] = ReviewedVersion(head: head, content: content)
     }
 
     public func toggleContext() {
@@ -1264,7 +1367,14 @@ public enum ChangesIndicator: Equatable {
         guard visible != value else { return }
         visible = value
         if value {
-            reload()
+            guard root != nil, openingWorkspaceEpoch == nil else { return }
+            if !monitoringAvailable {
+                reload()
+            } else {
+                startListingRefreshIfNeeded()
+                startSelectedRefreshIfNeeded(immediate: true)
+                if listingWorker == nil { refreshOpenHistoriesIfNeeded() }
+            }
             return
         }
 
@@ -1273,7 +1383,7 @@ public enum ChangesIndicator: Equatable {
         // Invalidate any media open that is suspended across an async boundary. If it finishes
         // later, updateSelected closes the returned playback instead of retaining it offscreen.
         refreshGeneration = UUID()
-        refreshRequested = false
+        refreshRequested = true
         userRefreshRequested = false
         supersedeWorker()
         switch mediaKind {
@@ -1295,7 +1405,7 @@ public enum ChangesIndicator: Equatable {
         }
         for path in desired where repositoryFileLeases[path] == nil {
             repositoryFileLeases[path] = observer.observe(
-                path, onChange: { [weak self] in self?.refreshFiles() },
+                path, onChange: { [weak self] in self?.workspaceChanged(.rescan) },
                 onStatusChange: { [weak self] in self?.updateMonitoringStatus() })
         }
         updateMonitoringStatus()
@@ -1332,8 +1442,10 @@ public enum ChangesIndicator: Equatable {
     }
 
     private func clearChangedFiles() {
+        changesWarning = nil
         publishedChanges = nil
         changedFiles = []
+        invalidateReviews()
     }
 
     private func publishFileTree(_ snapshot: FileTreeSnapshot) {
@@ -1346,26 +1458,98 @@ public enum ChangesIndicator: Equatable {
         }
     }
 
+    private static func affectsNestedProject(_ change: WorkspaceChange, project: URL, ancestor: URL) -> Bool {
+        let paths: [URL]
+        switch change {
+        case .rescan: return true
+        case .fileContents(let changed), .fileStructure(let changed): paths = changed
+        }
+        return paths.contains { url in
+            let path = url.standardizedFileURL
+            let gitDirectory = ancestor.appendingPathComponent(".git").path
+            if path.path == gitDirectory || path.path.hasPrefix(gitDirectory + "/") { return true }
+            let parent = path.deletingLastPathComponent().path
+            return project.path.hasPrefix(parent + "/")
+                && [".gitattributes", ".gitignore", ".gitmodules", ".git"].contains(path.lastPathComponent)
+        }
+    }
+
     private func workspaceChanged(_ change: WorkspaceChange) {
-        if openingWorkspaceEpoch == projectEpoch {
-            openingNeedsRescan = true
+        guard let root else { return }
+        let paths: [URL]
+        let structural: Bool
+        switch change {
+        case .rescan:
+            invalidateRepositoryState()
+            if openingWorkspaceEpoch == projectEpoch {
+                openingNeedsRescan = true
+                listingGeneration = UUID()
+            } else {
+                refreshFiles()
+            }
             return
+        case .fileContents(let urls):
+            paths = urls
+            structural = false
+        case .fileStructure(let urls):
+            paths = urls
+            structural = true
         }
-        guard case .fileContents(let paths) = change, let root, completeListing != nil,
-            !paths.isEmpty, fileListingWarning == nil, changesError == nil
-        else {
-            refreshFiles()
-            return
-        }
-        let prefix = root.standardizedFileURL.path + "/"
-        let isKnownContent = paths.allSatisfy { url in
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        var full = structural || completeListing == nil || fileListingWarning != nil || changesError != nil
+        var policy = paths.isEmpty
+        for url in paths {
             let path = url.standardizedFileURL.path
-            guard path.hasPrefix(prefix) else { return false }
+            guard path.hasPrefix(prefix) else {
+                policy = true
+                break
+            }
             let relative = String(path.dropFirst(prefix.count))
-            guard !Self.isRepositoryPolicyPath(relative) else { return false }
-            return publishedFileTree?.completePaths?.contains(relative) == true
+            if Self.isRepositoryPolicyPath(relative) {
+                policy = true
+                break
+            }
+            if reviewedFiles[relative] != nil { reviewedFiles.removeValue(forKey: relative) }
+            if publishedFileTree?.completePaths?.contains(relative) != true { full = true }
         }
-        enqueueListingRefresh(immediate: false, initialListing: nil, full: !isKnownContent)
+        if policy { invalidateRepositoryState() }
+        if openingWorkspaceEpoch == projectEpoch {
+            if structural || policy {
+                openingNeedsRescan = true
+                listingGeneration = UUID()
+            } else {
+                openingHasContentChanges = true
+            }
+            return
+        }
+        enqueueListingRefresh(immediate: false, initialListing: nil, full: full || policy)
+    }
+
+    private func shouldRestartInitialListing(after epoch: UUID) -> Bool {
+        guard listingGeneration != epoch || openingNeedsRescan else { return false }
+        guard openingListingRetries < 2 else {
+            openingNeedsRescan = true
+            return false
+        }
+        openingListingRetries += 1
+        return true
+    }
+
+    private func invalidateRepositoryState() {
+        invalidateReviews()
+        if let previewWorkspace { previews.fileHistories.remove(workspace: previewWorkspace) }
+        historyRefreshRequested = isFileHistoryPresented || isGitLogPresented
+        if isFileHistoryPresented { resetFileHistory() }
+        if isGitLogPresented { resetRepositoryHistory() }
+    }
+
+    private func refreshOpenHistoriesIfNeeded() {
+        guard visible, historyRefreshRequested, let root else { return }
+        historyRefreshRequested = false
+        if isFileHistoryPresented, let selected {
+            refreshHistory(in: root, path: selected, allowCache: false)
+        }
+        if isGitLogPresented { loadRepositoryHistory(reset: true) }
     }
 
     private static func isRepositoryPolicyPath(_ path: String) -> Bool {
@@ -1391,14 +1575,18 @@ public enum ChangesIndicator: Equatable {
             initialListing: initialListing)
         listingGeneration = UUID()
         if showsDiff && !contentOnly && initialListing == nil {
-            baseline = nil
             invalidateComparisonWork()
         }
         if initialListing == nil { workspace.invalidateRepositoryScans(in: root) }
         updateMonitoringStatus()
         isRefreshingFiles = true
-        reviewed = false
-        guard visible || userRequested, listingWorker == nil else { return }
+        startListingRefreshIfNeeded()
+    }
+
+    private func startListingRefreshIfNeeded() {
+        guard let root, let pendingListingRefresh, visible || pendingListingRefresh.immediate,
+            listingWorker == nil
+        else { return }
         let workerID = UUID()
         let epoch = projectEpoch
         listingWorkerID = workerID
@@ -1479,29 +1667,49 @@ public enum ChangesIndicator: Equatable {
                                 self.fileListingWarning = self.warning(for: listing)
                                 continue
                             }
-                            if let previous = self.changesRevision, previous != changes.revision,
+                            if self.isFileHistoryPresented, !self.historyRefreshRequested,
+                                let previous = self.changesRevision, previous != changes.revision,
                                 let path = self.selected
                             {
                                 self.history = []
                                 self.historyError = nil
-                                self.refreshHistory(in: root, path: path)
+                                self.refreshHistory(in: root, path: path, allowCache: false)
                             }
                             let revisionChanged = self.changesRevision != changes.revision
                             if (self.changesRevision != nil && revisionChanged && self.showsDiff)
                                 || (self.baseline != nil && self.baseline?.revision != changes.revision)
                             {
                                 self.invalidateComparisonWork()
+                                self.cancelRefinement()
                                 self.gate.reset()
                                 self.baseline = nil
                                 self.presentation = nil
                                 self.isPresentationStale = false
-                                self.reviewed = false
+                                self.invalidateReviews()
                             }
                             self.changesRevision = changes.revision
+                            self.changesWarning =
+                                changes.issue == .filteredPathsOmitted
+                                ? L10n.text("Paths with Git filters are excluded from Changes.") : nil
                             self.publishedChanges = changes
-                            if changedListing { self.changedFiles = changes.files }
+                            if changedListing {
+                                self.changedFiles = changes.files
+                                if !self.reviewedFiles.isEmpty {
+                                    let reviewable = Set(
+                                        changes.files.filter {
+                                            $0.changeKind != .conflicted && !$0.hasModeChange
+                                                && !$0.hasUnsupportedGitType
+                                        }.map(\.path))
+                                    self.reviewedFiles = self.reviewedFiles.filter {
+                                        reviewable.contains($0.key)
+                                    }
+                                }
+                            }
                             self.changesError = nil
-                            if self.isGitLogPresented && revisionChanged {
+                            if self.isGitLogPresented && !self.historyRefreshRequested
+                                && self.repositoryHistoryRevision != changes.revision
+                                && !self.repositoryHistoryIsLoading
+                            {
                                 self.loadRepositoryHistory(reset: true)
                             }
                         } catch {
@@ -1562,6 +1770,7 @@ public enum ChangesIndicator: Equatable {
             guard self.listingWorkerID == workerID else { return }
             self.listingWorker = nil
             self.isRefreshingFiles = self.pendingListingRefresh != nil
+            if !self.isRefreshingFiles { self.refreshOpenHistoriesIfNeeded() }
         }
     }
 
@@ -1580,11 +1789,14 @@ public enum ChangesIndicator: Equatable {
         clearChangedFiles()
         gate.reset()
         invalidateComparisonWork()
+        cancelRefinement()
         baseline = nil
         presentation = nil
         isPresentationStale = false
-        reviewed = false
-        if let path = selected { previews.remove(workspace: root, path: path, comparison: true) }
+        invalidateReviews()
+        if let path = selected, let previewWorkspace {
+            previews.remove(workspace: previewWorkspace, path: path, comparison: true)
+        }
     }
 
     private func invalidateChanges(in root: URL) {
@@ -1594,7 +1806,6 @@ public enum ChangesIndicator: Equatable {
             changesRevision = nil
             clearChangedFiles()
         }
-        resetRepositoryHistory()
     }
 
     private static func isWorkspaceRootReplacement(_ failure: WorkspaceFailure) -> Bool {
@@ -1610,45 +1821,12 @@ public enum ChangesIndicator: Equatable {
     }
 
     private func invalidateWorkspaceAfterRootReplacement(_ root: URL) {
+        if let previewWorkspace { previews.invalidate(workspace: previewWorkspace) }
+        endWorkspaceSession()
+        rootState = .requested(root)
         let message = WorkspaceFailure.workspaceRootChanged.localizedDescription
+        changesError = message
         error = message
-        branchLabel = L10n.text("Local folder")
-        changesError = message
-        reviewed = false
-        supersedeWorker()
-        refreshRequested = false
-        userRefreshRequested = false
-        isUpdating = false
-        gate.reset()
-        baseline = nil
-        cancelListingRefresh()
-        files = []
-        fileTree = .empty
-        fileTreeRevision = UUID()
-        publishedFileTree = nil
-        fileListingWarning = nil
-        repositorySupportsChanges = false
-        selected = nil
-        presentation = nil
-        isPresentationStale = false
-        historyWorker?.cancel()
-        historyWorker = nil
-        historyRequest = UUID()
-        history = []
-        historyError = nil
-        lease?.cancel()
-        lease = nil
-        monitoringRetry?.cancel()
-        monitoringRetry = nil
-        for lease in repositoryLeases { lease.cancel() }
-        repositoryLeases = []
-        for lease in repositoryFileLeases.values { lease.cancel() }
-        repositoryFileLeases = [:]
-        monitoringAvailable = false
-        rootMissingRetryCount = 0
-        previews.invalidate(workspace: root)
-        invalidateChanges(in: root)
-        changesError = message
     }
 
     public func reload() {
@@ -1663,12 +1841,15 @@ public enum ChangesIndicator: Equatable {
         }
         guard root != nil else { return }
         supersedeWorker()
+        invalidateRepositoryState()
         refreshFiles(immediate: true)
         gate.reset()
         baseline = nil
         refresh(immediate: true, selectedFileChanged: true)
     }
-    public func close() {
+    public func close() { endWorkspaceSession() }
+
+    private func endWorkspaceSession() {
         openingTask?.cancel()
         openingTask = nil
         monitoringRetry?.cancel()
@@ -1679,9 +1860,18 @@ public enum ChangesIndicator: Equatable {
         isPreparingSideBySide = false
         sideBySidePreparationError = nil
         comparisonWorker?.cancel()
-        refinementWorker?.cancel()
+        cancelRefinement()
         projectEpoch = UUID()
+        openingWorkspaceEpoch = nil
+        openingNeedsRescan = false
+        openingHasContentChanges = false
         rootState = .closed
+        branchLabel = L10n.text("Local folder")
+        error = nil
+        invalidateReviews()
+        navigation = nil
+        hunkCursor = 0
+        isUpdating = false
         rootMissingRetryCount = 0
         baseline = nil
         changesRevision = nil
@@ -1703,13 +1893,16 @@ public enum ChangesIndicator: Equatable {
         repositoryLeases = []
         for lease in repositoryFileLeases.values { lease.cancel() }
         repositoryFileLeases = [:]
-        historyWorker?.cancel()
+        setFileHistoryPresented(false)
+        resetFileHistory()
+        historyRefreshRequested = false
         cancelListingRefresh()
         publishedFileTree = nil
         userRefreshRequested = false
         gate.reset()
         refreshRequested = false
-        worker?.cancel()
+        supersedeWorker()
+        selectedObservation = UUID()
         lease?.cancel()
         lease = nil
         monitoringAvailable = false

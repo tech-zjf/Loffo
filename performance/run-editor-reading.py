@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from reading_fixture import clean_environment, fixture_metadata
+from reading_fixture import activate_window, clean_environment, document_evidence, measurement_environment, read_fixtures, settle
 
 APPS = {
     "zed": Path("/Applications/Zed.app/Contents/MacOS/zed"),
@@ -60,7 +60,15 @@ def git_diagnostics(profile, root):
     return report
 
 
-def await_ui(output, process, fixture, probe):
+def verify_profiles(profile, projects):
+    results = {str(root): git_diagnostics(profile, root) for root in set(projects)}
+    for result in results.values():
+        if "reason" in result:
+            raise ValueError(result["reason"])
+    return results
+
+
+def await_ui(output, process, fixtures, probe):
     deadline = time.monotonic() + 180
     next_session_check = time.monotonic()
     while True:
@@ -72,15 +80,7 @@ def await_ui(output, process, fixture, probe):
             raise ValueError("Dedicated editor process exited before UI confirmation")
         path = output / "verified-ui.json"
         if path.exists():
-            evidence = json.loads(path.read_text())
-            if (evidence["pid"] != process.pid or Path(evidence.get("document") or "").resolve() !=
-                    Path(fixture["root"]) / "reading.ts" or evidence["branch"] != "benchmark"
-                    or evidence["trust"] != "trusted" or not evidence["visibleCode"]
-                    or evidence["oneEditorWindow"] is not True):
-                raise ValueError("UI evidence differs from the trusted single-window reading workload")
-            if evidence.get("changedFiles") != fixture["changed"]:
-                raise ValueError("The editor did not show the fixture's expected changed-file count")
-            return
+            return document_evidence(json.loads(path.read_text()), process.pid, fixtures, native=False)
         if time.monotonic() >= deadline:
             raise ValueError("Trusted workspace, branch and active code were not confirmed in time")
         time.sleep(0.5)
@@ -91,10 +91,12 @@ def main():
     parser.add_argument("editor", choices=APPS)
     parser.add_argument("project", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--additional-project", type=Path, action="append", default=[],
+                        help="repeat four times and open each requested folder in its own dedicated editor window")
     parser.add_argument("--window-probe", required=True, type=Path)
     parser.add_argument("--display-id", type=int, help="require the verified editor to be on this display")
     parser.add_argument("--activate-once", action="store_true",
-                        help="request foreground once after the verified editor finishes settling")
+                        help="request foreground once when the first test window appears")
     args = parser.parse_args()
     if args.display_id is not None and not 0 < args.display_id < 2**32:
         parser.error("Expected a positive UInt32 display ID")
@@ -104,16 +106,17 @@ def main():
     exe = APPS[args.editor]
     env = clean_environment()
     root = args.project.resolve()
-    fixture = fixture_metadata(root, env)
+    projects = [root, *[p.resolve() for p in args.additional_project]]
+    fixtures = read_fixtures(projects, env)
+    environment = measurement_environment()
     output = args.output.resolve()
     output.mkdir(mode=0o700, exist_ok=False)
     info = plistlib.loads((exe.parents[1]/"Info.plist").read_bytes())
     profile_dir = tempfile.TemporaryDirectory(prefix=f"loffo-{args.editor}-trial-")
     profile = Path(profile_dir.name)
-    report = dict(editor=args.editor, profile=str(profile), fixture=fixture, status="incomplete",
+    report = dict(editor=args.editor, profile=str(profile), fixtures=fixtures, environment=environment, status="incomplete",
                   version=info.get("CFBundleShortVersionString"), binarySHA256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                   requestedDisplayID=args.display_id, activation="not requested", fixtureRechecked=False,
-                  osBuild=subprocess.check_output(["/usr/bin/sw_vers", "-buildVersion"], text=True).strip(),
                   cacheCondition="fresh application process and isolated profile; OS file cache unchanged")
     launch = [str(exe), "--user-data-dir", str(profile)]
     is_vscode = args.editor == "vscode"
@@ -134,24 +137,16 @@ def main():
             report["pid"] = process.pid
             try:
                 (output/"instance.json").write_text(json.dumps(report, indent=2))
-                await_ui(output, process, fixture, probe)
-                # Allow normal post-trust Git and language services to warm up.
-                try:
-                    process.wait(timeout=30)
-                    raise ValueError("Editor exited while settling")
-                except subprocess.TimeoutExpired:
-                    pass
-                if is_vscode:
-                    git = git_diagnostics(profile, root)
-                    report["gitExtension"]["beforeSampling"] = git
-                    if "reason" in git:
-                        raise ValueError(git["reason"])
                 if args.activate_once:
-                    report["activation"] = subprocess.check_output(
-                        [probe, str(process.pid), "--activate-once"], text=True, timeout=5).strip()
+                    report["activation"] = activate_window(probe, process)
+                windows = await_ui(output, process, fixtures, probe)
+                if is_vscode:
+                    report["gitExtension"]["beforeSampling"] = verify_profiles(profile, projects)
+                report["settledSeconds"] = settle(process)
                 display_check = ["--display-id", str(args.display_id)] if args.display_id else []
                 subprocess.run([sys.executable, Path(__file__).with_name("sample-editor-idle.py"),
-                                str(process.pid), probe, output/"idle.json", "--wait-foreground", "5", *display_check],
+                                str(process.pid), probe, output/"idle.json", "--wait-foreground", "5", *display_check,
+                                *[arg for wid in windows for arg in ("--document-window", str(wid))]],
                                env=env, timeout=150, check=False)
                 idle = json.loads((output/"idle.json").read_text())
                 report["status"] = idle["status"]
@@ -171,16 +166,16 @@ def main():
     finally:
         if is_vscode:
             try:
-                git = git_diagnostics(profile, root)
-            except OSError as error:
-                git = {"reason": str(error)}
-            report["gitExtension"]["afterTrial"] = git
-            if report["status"] == "sampled" and "reason" in git:
-                report.update(status="incomplete", reason=git["reason"])
+                report["gitExtension"]["afterTrial"] = verify_profiles(profile, projects)
+            except (ValueError, OSError) as error:
+                report.update(status="incomplete", reason=str(error))
         try:
             profile_dir.cleanup()
             report["profileRemoved"] = True
-            if fixture_metadata(root, env) != fixture:
+            report['endEnvironment'] = measurement_environment()
+            if report['endEnvironment'] != environment:
+                raise ValueError('Measurement environment changed during the trial')
+            if read_fixtures(projects, env) != fixtures:
                 raise ValueError("Fixture changed during the trial")
             report["fixtureRechecked"] = True
         except (ValueError, OSError, subprocess.SubprocessError) as err:

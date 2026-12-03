@@ -7,6 +7,7 @@ import ImageIO
 import LoffoDiff
 import LoffoDomain
 import LoffoFeatures
+import LoffoProcessing
 import LoffoSyntax
 import PDFKit
 import Testing
@@ -406,6 +407,33 @@ import Testing
     #expect(provider.closeCount == 1)
     guard case .video = model.filePreview else {
         Issue.record("The replacement video session was not published.")
+        return
+    }
+}
+
+@Test @MainActor func replacingWorkspaceAtTheSamePathClosesItsVideoAndClearsThePreview() async throws {
+    let folder = try TemporaryFolder()
+    let root = folder.url.appendingPathComponent("project", isDirectory: true)
+    let files = FileManager.default
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    try Data("original".utf8).write(to: root.appendingPathComponent("clip.mp4"))
+    let provider = StubVideoPreviewProvider()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: nil), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub(), videoPreviewProvider: provider)
+    defer { model.close() }
+    await model.open(root)
+    model.select("clip.mp4")
+    for _ in 0..<300 where provider.openCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(provider.openCount == 1)
+    try files.moveItem(at: root, to: folder.url.appendingPathComponent("old-project"))
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    model.refreshFiles(immediate: true)
+    for _ in 0..<300 where model.selected != nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.selected == nil)
+    #expect(provider.closeCount == provider.openCount)
+    guard case .none = model.filePreview else {
+        Issue.record("A retired workspace retained its video preview")
         return
     }
 }

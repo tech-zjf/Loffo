@@ -124,7 +124,8 @@ import LoffoDomain
                     let owner = Unmanaged<RepositoryEventRelay>.fromOpaque(context)
                         .takeUnretainedValue()
                     let paths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as NSArray
-                    let batch = RepositoryObservation.classify(paths: paths, flags: flags, count: count)
+                    guard let batch = RepositoryObservation.classify(paths: paths, flags: flags, count: count)
+                    else { return }
                     let rootChanged = (0..<count).contains {
                         flags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged) != 0
                     }
@@ -141,20 +142,31 @@ import LoffoDomain
 
     nonisolated static func classify(
         paths: NSArray, flags: UnsafePointer<FSEventStreamEventFlags>, count: Int
-    ) -> WorkspaceChange {
+    ) -> WorkspaceChange? {
         guard count > 0, count <= 512, paths.count == count else { return .rescan }
         let modified = FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
         let file = FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile)
-        let allowed = modified | file
+        let structural = FSEventStreamEventFlags(
+            kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved
+                | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemInodeMetaMod
+                | kFSEventStreamEventFlagItemFinderInfoMod | kFSEventStreamEventFlagItemChangeOwner
+                | kFSEventStreamEventFlagItemXattrMod)
+        let allowed = modified | file | structural
+        var hasStructure = false
         var urls: [URL] = []
         for index in 0..<count {
             let value = flags[index]
-            guard value & modified != 0, value & file != 0, value & ~allowed == 0,
+            // FSEvents includes this cursor marker when replay reaches live events. Its path
+            // has no filesystem meaning. A dropped-event or root-change flag still forces a rescan.
+            if value == FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone) { continue }
+            guard value & (modified | structural) != 0, value & file != 0, value & ~allowed == 0,
                 let path = paths[index] as? String, path.hasPrefix("/")
             else { return .rescan }
+            hasStructure = hasStructure || value & structural != 0
             urls.append(URL(fileURLWithPath: path).standardizedFileURL)
         }
-        return .fileContents(urls)
+        guard !urls.isEmpty else { return nil }
+        return hasStructure ? .fileStructure(urls) : .fileContents(urls)
     }
 }
 /// Coalesces event batches and bounds main-actor delivery to one pending task per repository root.
@@ -164,6 +176,7 @@ final class RepositoryEventRelay: @unchecked Sendable {
     private let token: UUID
     private var paths: Set<URL> = []
     private var requiresRescan = false
+    private var hasStructure = false
     private var rootChanged = false
     private var isScheduled = false
 
@@ -179,7 +192,8 @@ final class RepositoryEventRelay: @unchecked Sendable {
                 case .rescan:
                     paths.removeAll(keepingCapacity: false)
                     requiresRescan = true
-                case .fileContents(let changedPaths):
+                case .fileContents(let changedPaths), .fileStructure(let changedPaths):
+                    if case .fileStructure = change { hasStructure = true }
                     paths.formUnion(changedPaths)
                     if paths.count > 512 {
                         paths.removeAll(keepingCapacity: false)
@@ -198,10 +212,13 @@ final class RepositoryEventRelay: @unchecked Sendable {
 
     @MainActor private func deliver() {
         let (change, rootChanged) = lock.withLock { () -> (WorkspaceChange, Bool) in
-            let change: WorkspaceChange = requiresRescan ? .rescan : .fileContents(Array(paths))
+            let change: WorkspaceChange =
+                requiresRescan
+                ? .rescan : (hasStructure ? .fileStructure(Array(paths)) : .fileContents(Array(paths)))
             let rootChanged = self.rootChanged
             paths.removeAll(keepingCapacity: true)
             requiresRescan = false
+            hasStructure = false
             self.rootChanged = false
             isScheduled = false
             return (change, rootChanged)

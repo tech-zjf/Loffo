@@ -8,17 +8,23 @@ package struct SnapshotText: Sendable {
 
     package let containsCarriageReturn: Bool
     package let validatedLineCount: Int?
+    package let validatedUTF16Length: Int?
 
-    init(_ text: String, lineStarts: [Int]?, containsCarriageReturn: Bool, validatedLineCount: Int?) {
+    init(
+        _ text: String, lineStarts: [Int]?, containsCarriageReturn: Bool, validatedLineCount: Int?,
+        validatedUTF16Length: Int?
+    ) {
         self.text = text
         self.lineStarts = lineStarts
         self.containsCarriageReturn = containsCarriageReturn
         self.validatedLineCount = validatedLineCount
+        self.validatedUTF16Length = validatedUTF16Length
     }
 
     package init(_ text: String) {
         self.init(
-            text, lineStarts: nil, containsCarriageReturn: text.utf8.contains(13), validatedLineCount: nil)
+            text, lineStarts: nil, containsCarriageReturn: text.utf8.contains(13), validatedLineCount: nil,
+            validatedUTF16Length: nil)
     }
 
     package func validateComparisonLineEndings() throws {
@@ -230,6 +236,7 @@ public enum FileChangeKind: Sendable, Hashable {
     case deleted
     case renamed
     case conflicted
+    case indexDeleted
 
     public var marker: String {
         switch self {
@@ -238,6 +245,7 @@ public enum FileChangeKind: Sendable, Hashable {
         case .modified: "M"
         case .deleted: "D"
         case .renamed: "R"
+        case .indexDeleted: "D?"
         case .conflicted: "C"
         }
     }
@@ -249,6 +257,7 @@ public enum FileChangeKind: Sendable, Hashable {
         case .modified: "Modified"
         case .deleted: "Deleted"
         case .renamed: "Renamed"
+        case .indexDeleted: "Staged deletion with a local copy"
         case .conflicted: "Conflicted"
         }
     }
@@ -256,6 +265,7 @@ public enum FileChangeKind: Sendable, Hashable {
 
 public enum FileListingIssue: Sendable, Equatable {
     case gitListingFailed
+    case filteredPathsOmitted
 }
 
 public final class FileListing: Sendable {
@@ -310,7 +320,7 @@ public struct WorkspaceRootIdentity: Sendable, Hashable {
 }
 
 /// A provider binds its usable root URL and directory identity in one open operation.
-public struct OpenedWorkspaceRoot: Sendable {
+public struct OpenedWorkspaceRoot: Sendable, Hashable {
     public let url: URL
     public let identity: WorkspaceRootIdentity?
 
@@ -378,30 +388,23 @@ public protocol SyntaxProviding: Sendable {
     func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights
 }
 
-extension SyntaxProviding {
-    public func highlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
-        SyntaxHighlights(spans: await highlights(for: snapshot), isLimited: false)
-    }
-
-    /// Providers that retain regular inputs must override this method to release transient inputs.
-    public func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
-        await highlightsWithStatus(for: snapshot)
-    }
-}
-
 public protocol WorkspaceReading: Sendable {
     func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot
     func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity?
     func invalidateRepositoryScans(in root: URL)
+    /// Returns the actual Git working-tree changes. Providers must not substitute the full file tree.
     func changes(in root: URL) async throws -> FileListing
     func repositoryObservationRoots(in root: URL) async throws -> [URL]
     func repositoryObservationFiles(in root: URL) async throws -> [URL]
     func revalidateRepositoryObservationFiles(in root: URL) async throws -> [URL]
     func history(in root: URL, path: String) async throws -> [FileCommit]
+    func fileHistory(in root: URL, path: String) async throws -> FileHistorySnapshot
     func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage
+    /// Returns the repository's real branch or detached `HEAD` label after validating Git metadata.
     func branch(in root: URL) async throws -> String
+    /// Revalidates the comparison policy and source identity before cached or current content is trusted.
     func validateComparison(in root: URL, path: String) async throws
     func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
     func files(in root: URL) async throws -> FileListing
@@ -421,30 +424,6 @@ public protocol WorkspaceReading: Sendable {
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> PDFPreview
     func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput
-}
-
-extension WorkspaceReading {
-    public func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data {
-        throw CocoaError(.featureUnsupported)
-    }
-
-    public func imagePreview(
-        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
-    ) async throws -> ImagePreview {
-        throw ImagePreviewFailure.unsupportedFormat
-    }
-
-    public func pdfPreview(
-        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
-    ) async throws -> PDFPreview {
-        throw PDFPreviewFailure.unsupportedFormat
-    }
-
-    public func repositoryHistory(
-        in root: URL, revision: String?, offset: Int, limit: Int
-    ) async throws -> RepositoryHistoryPage {
-        RepositoryHistoryPage(revision: revision, commits: [], nextOffset: offset, hasMore: false)
-    }
 }
 
 public struct ComparisonInput: Sendable {
@@ -475,6 +454,8 @@ public struct ComparisonInput: Sendable {
 /// Unknown, structural, dropped or coalesced events require a full rescan.
 public enum WorkspaceChange: Sendable {
     case fileContents([URL])
+    /// Known file paths were created, replaced or removed. Rebuild the listing while invalidating only those reviews.
+    case fileStructure([URL])
     case rescan
 }
 
@@ -484,10 +465,6 @@ public enum ObservedFileChange: Sendable {
     case requiresValidation
 }
 
-extension ObservationLease {
-    public func waitUntilReady() async {}
-    public func retry() async {}
-}
 @MainActor public protocol FileObserving: AnyObject {
     func observeWorkspace(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) async
         -> any ObservationLease
@@ -503,68 +480,4 @@ extension ObservationLease {
     func observeWorkspaceChanges(
         _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
     ) async -> any ObservationLease
-}
-
-extension FileObserving {
-    public func observe(
-        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
-        onStatusChange: @escaping @MainActor @Sendable () -> Void
-    ) -> any ObservationLease {
-        observe(url, onChange: onChange)
-    }
-
-    public func observeFileChanges(
-        _ url: URL, onChange: @escaping @MainActor @Sendable (ObservedFileChange) -> Void,
-        onStatusChange: @escaping @MainActor @Sendable () -> Void
-    ) -> any ObservationLease {
-        observe(url, onChange: { onChange(.requiresValidation) }, onStatusChange: onStatusChange)
-    }
-
-    public func observeWorkspaceChanges(
-        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
-    ) async -> any ObservationLease {
-        await observeWorkspace(url) { onChange(.rescan) }
-    }
-    public func observeWorkspace(
-        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void
-    ) async -> any ObservationLease {
-        observe(url, onChange: onChange)
-    }
-}
-
-extension WorkspaceReading {
-    public func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot {
-        OpenedWorkspaceRoot(url: url, identity: try await rootIdentity(at: url))
-    }
-
-    public func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? { nil }
-    public func read(
-        in root: URL, path: String, allowMissing: Bool,
-        expectedRootIdentity: WorkspaceRootIdentity?
-    ) async throws -> TextSnapshot {
-        guard expectedRootIdentity == nil else {
-            throw WorkspaceFailure.unavailable(
-                DomainStrings.text("This workspace provider cannot verify folder identity."))
-        }
-        return try await read(in: root, path: path, allowMissing: allowMissing)
-    }
-    public func invalidateRepositoryScans(in root: URL) {}
-    public func repositoryObservationRoots(in root: URL) async throws -> [URL] { [] }
-    public func repositoryObservationFiles(in root: URL) async throws -> [URL] { [] }
-    public func revalidateRepositoryObservationFiles(in root: URL) async throws -> [URL] {
-        try await repositoryObservationFiles(in: root)
-    }
-    public func readDeletedOrCurrent(_ url: URL) async throws -> TextSnapshot { try await read(url) }
-    public func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot {
-        let url = root.appendingPathComponent(path)
-        return try await allowMissing ? readDeletedOrCurrent(url) : read(url)
-    }
-    public func changes(in root: URL) async throws -> FileListing { try await files(in: root) }
-    public func history(in root: URL, path: String) async throws -> [FileCommit] { [] }
-    public func branch(in root: URL) async throws -> String { "HEAD" }
-    public func validateComparison(in root: URL, path: String) async throws {}
-    public func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
-    {
-        false
-    }
 }

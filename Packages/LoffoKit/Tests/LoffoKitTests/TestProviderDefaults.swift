@@ -1,0 +1,52 @@
+import Foundation
+import LoffoDomain
+
+/// Minimal syntax behavior is available only to deterministic test doubles.
+protocol TestSyntaxProviding: SyntaxProviding {}
+
+extension TestSyntaxProviding {
+    func highlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
+        SyntaxHighlights(spans: await highlights(for: snapshot), isLimited: false)
+    }
+
+    func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
+        await highlightsWithStatus(for: snapshot)
+    }
+}
+
+@MainActor protocol TestObservationLease: ObservationLease {}
+
+extension TestObservationLease {
+    func waitUntilReady() async {}
+    func retry() async {}
+}
+
+@MainActor protocol TestFileObserving: FileObserving {}
+
+extension TestFileObserving {
+    func observe(
+        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease {
+        observe(url, onChange: onChange)
+    }
+
+    func observeFileChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (ObservedFileChange) -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) -> any ObservationLease {
+        observe(url, onChange: { onChange(.requiresValidation) }, onStatusChange: onStatusChange)
+    }
+
+    func observeWorkspaceChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
+    ) async -> any ObservationLease {
+        await observeWorkspace(url) { onChange(.rescan) }
+    }
+
+    func observeWorkspace(
+        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void
+    ) async -> any ObservationLease {
+        observe(url, onChange: onChange)
+    }
+}

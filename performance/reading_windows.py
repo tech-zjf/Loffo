@@ -1,0 +1,72 @@
+"""Document-window checks shared by live capture and offline aggregation."""
+import math
+
+
+def edges(rectangle):
+    (x, y), (w, h) = rectangle
+    if not all(type(n) in (int, float) and math.isfinite(n) for n in (x, y, w, h)) or min(w, h) <= 0:
+        raise ValueError("Window bounds are invalid")
+    return x, y, x + w, y + h
+
+
+def contains(outer, inner, *, padding=0):
+    return (outer[0] - padding <= inner[0] and outer[1] - padding <= inner[1]
+            and outer[2] + padding >= inner[2] and outer[3] + padding >= inner[3])
+
+
+def auxiliary_titlebars(state, document_numbers):
+    """Only exempt a target-owned surface that tightly encloses its document's three AX titlebar buttons."""
+    windows = {window["number"]: edges(window["bounds"]) for window in state["windows"]}
+    auxiliaries = {}
+    for row in state.get("documentTitlebars", []):
+        document = row["documentNumber"]
+        if document not in document_numbers or document not in windows or len(row["buttonBounds"]) != 3:
+            continue
+        buttons = [edges(rect) for rect in row["buttonBounds"]]
+        cluster = (min(b[0] for b in buttons), min(b[1] for b in buttons),
+                   max(b[2] for b in buttons), max(b[3] for b in buttons))
+        for number, bounds in windows.items():
+            if (number not in document_numbers and contains(windows[document], bounds)
+                    and contains(bounds, cluster) and contains(cluster, bounds, padding=5)):
+                auxiliaries[number] = document
+    return auxiliaries
+
+
+def window_layout(state, document_numbers=None, display_id=None, require_frontmost=True):
+    if not state["consoleAvailable"]:
+        raise ValueError("Console locked or unavailable")
+    if require_frontmost and not state["frontmost"]:
+        raise ValueError("Target must be foreground")
+    windows = state["windows"]
+    auxiliaries = auxiliary_titlebars(state, document_numbers) if document_numbers else {}
+    windows = [w for w in windows if w["number"] not in auxiliaries]
+    numbers = [row["number"] for row in windows]
+    if not numbers or len(set(numbers)) != len(numbers):
+        raise ValueError("Missing or duplicate document window")
+    if document_numbers is None:
+        if len(numbers) != 1:
+            raise ValueError("Expected one target window")
+    elif set(document_numbers) != set(numbers):
+        raise ValueError("Visible windows differ from the verified documents")
+    result = {}
+    for window in windows:
+        if len(window["displays"]) != 1:
+            raise ValueError("Document window must be on one display")
+        display = window["displays"][0]
+        if display_id is not None and display["id"] != display_id:
+            raise ValueError(f"Target window is on display {display['id']}, expected display {display_id}")
+        if display["awake"] is not True or display["containsWindow"] is not True:
+            raise ValueError("Window is partly offscreen or display asleep")
+        if any(not (overlap.get("ownedByTarget") is True
+                    and auxiliaries.get(overlap.get("windowNumber")) == window["number"])
+               for overlap in window["overlaps"]):
+            raise ValueError("Document window overlapped at observation time")
+        hz = display.get("currentModeHz")
+        if type(hz) not in (float, int) or not math.isfinite(hz) or hz <= 0:
+            raise ValueError("Current display refresh rate was not verified")
+        origin, size = window["bounds"]
+        if (len(origin) != 2 or len(size) != 2 or not all(type(n) in (int, float) and math.isfinite(n)
+                                                         for n in [*origin, *size]) or min(size) <= 0):
+            raise ValueError("Window bounds are invalid")
+        result[window["number"]] = {"id": display["id"], "refreshHz": hz, "bounds": [origin, size]}
+    return result

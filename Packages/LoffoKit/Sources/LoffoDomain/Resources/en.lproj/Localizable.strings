@@ -26,10 +26,13 @@
 "No readable HEAD commit. Initial and untracked-file comparisons will be added later." = "No readable HEAD commit. Initial and untracked-file comparisons will be added later.";
 "Only regular files can be opened in this prototype." = "Only regular files can be opened in this prototype.";
 "Only stable regular files can be previewed." = "Only stable regular files can be previewed.";
+"Outline grammar unavailable." = "Outline grammar unavailable.";
+"Outline parser unavailable." = "Outline parser unavailable.";
 "PDF page %@" = "PDF page %@";
 "PDF preview" = "PDF preview";
 "PDF preview unavailable" = "PDF preview unavailable";
 "Password-protected PDFs cannot be previewed." = "Password-protected PDFs cannot be previewed.";
+"Repository history is unavailable." = "Repository history is unavailable.";
 "Showing the first 12 pages. Scroll to review them." = "Showing the first 12 pages. Scroll to review them.";
 "Symbolic links and submodules cannot be reviewed as text files." = "Symbolic links and submodules cannot be reviewed as text files.";
 "Symbolic links cannot be opened as files." = "Symbolic links cannot be opened as files.";
@@ -37,6 +40,7 @@
 "The baseline exceeds the 30,000-line prototype limit." = "The baseline exceeds the 30,000-line prototype limit.";
 "The baseline object is not available locally." = "The baseline object is not available locally.";
 "The baseline tree is not available locally." = "The baseline tree is not available locally.";
+"The comparison exceeds the processing budget." = "The comparison exceeds the processing budget.";
 "The file is changing during reading. Waiting for the next update." = "The file is changing during reading. Waiting for the next update.";
 "The file path is outside the opened folder." = "The file path is outside the opened folder.";
 "The folder cannot be read." = "The folder cannot be read.";

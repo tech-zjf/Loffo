@@ -41,8 +41,11 @@ import Testing
     #expect(!model.canReview)
     model.markReviewed()
     #expect(!model.reviewed)
+    let scope = try #require(model.previewWorkspace)
+    let revision = try await fixture.git(["rev-parse", "HEAD"])
     let cached = fixture.previews.value(
-        workspace: fixture.root, path: "sample.swift", comparison: true, expanded: false)
+        workspace: scope, path: "sample.swift", comparison: true,
+        comparisonRevision: revision, expanded: false)
     #expect(cached == nil)
     #expect(await diff.inputs.map(\.after) == [fixture.captured, fixture.latest])
 
@@ -168,7 +171,7 @@ private actor ComparisonResultBarrier: DiffComputing {
     }
 }
 
-@MainActor private final class ComparisonTestObserver: FileObserving {
+@MainActor private final class ComparisonTestObserver: TestFileObserving {
     private var selected: [String: @MainActor @Sendable (ObservedFileChange) -> Void] = [:]
     private var repository: [String: @MainActor @Sendable (WorkspaceChange) -> Void] = [:]
 
@@ -202,7 +205,7 @@ private actor ComparisonResultBarrier: DiffComputing {
         callback(.rescan)
     }
 
-    private final class ActiveLease: ObservationLease {
+    private final class ActiveLease: TestObservationLease {
         private(set) var isActive = true
         func cancel() { isActive = false }
     }

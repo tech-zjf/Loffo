@@ -1,0 +1,283 @@
+{
+  "hardware": "Apple M5, 16 GiB",
+  "system": "macOS 26.7.1 (25G241), arm64",
+  "toolchain": "Xcode 27.1, Swift 6.4, -O",
+  "driver": "measure-diff-prefix.swift",
+  "driverSHA256": "0ab51253c4e8dbb4743f7088a8ae3c88b53688d099154328fbbfba5a42811ffb",
+  "compile": "LineDiff.swift compiled as a Swift 6 module with -O -parse-as-library against the same Release LoffoDomain.o. Driver linked with -O.",
+  "domainObjectSHA256": "026bea78356a125c159fa516bada4892587159a7d9dbc5fa7a894c8fcd8effe4",
+  "processOrder": [
+    "before",
+    "after",
+    "after",
+    "before",
+    "before",
+    "after"
+  ],
+  "discardedWarmupPairsPerProcess": 2,
+  "beforeSourceRevision": "682926ab6e106b9cdb8c21fd8c7a0a7b3ec1bb64",
+  "bytesPerSide": 610090,
+  "runs": {
+    "before": {
+      "lineDiffSourceSHA256": "4965eab73f5cbca72fa128e1a71ce6d7bc9c5b9d81041d9f558071ed87e1cfb5",
+      "binarySHA256": "298ad884320f40c465d48914690045b3828dc8164dde3aa0a4b6ea8659d065f1",
+      "processesNanoseconds": [
+        {
+          "early": [
+            7106333,
+            6872250,
+            6847791,
+            6975875,
+            6845041,
+            6821792
+          ],
+          "late": [
+            66085291,
+            65079292,
+            65324500,
+            69888834,
+            65035917,
+            65891250
+          ]
+        },
+        {
+          "early": [
+            7187458,
+            11557375,
+            9452250,
+            10509291,
+            8955500,
+            7130667
+          ],
+          "late": [
+            66639125,
+            81261625,
+            88101791,
+            86586458,
+            86220500,
+            71206750
+          ]
+        },
+        {
+          "early": [
+            7029792,
+            7400208,
+            7338208,
+            7153584,
+            6901583,
+            6781583
+          ],
+          "late": [
+            69020333,
+            69220083,
+            71200417,
+            69466375,
+            67642750,
+            68424125
+          ]
+        }
+      ],
+      "processMediansMilliseconds": {
+        "early": [
+          6.86,
+          9.204,
+          7.092
+        ],
+        "late": [
+          65.608,
+          83.741,
+          69.12
+        ]
+      }
+    },
+    "after": {
+      "lineDiffSourceSHA256": "86262b0458e2855599ce5008da654995ac607ab12eb2d0f45cde6c746343f1af",
+      "binarySHA256": "818e4d323aa789e4adbdc2c48df775f5db9f663711eed833330c263dd7f0bff9",
+      "processesNanoseconds": [
+        {
+          "early": [
+            3369458,
+            2620709,
+            3004417,
+            2745292,
+            2858041,
+            2569416
+          ],
+          "late": [
+            2655500,
+            3038334,
+            2734041,
+            2583959,
+            2502541,
+            2493750
+          ]
+        },
+        {
+          "early": [
+            2455625,
+            2597375,
+            2548875,
+            2526167,
+            2532666,
+            2535459
+          ],
+          "late": [
+            2697334,
+            2631000,
+            2662750,
+            2649625,
+            2661375,
+            2672417
+          ]
+        },
+        {
+          "early": [
+            2419167,
+            2276334,
+            2282041,
+            2979834,
+            2697834,
+            2466083
+          ],
+          "late": [
+            3717709,
+            3076292,
+            3042875,
+            2658833,
+            4049417,
+            2693541
+          ]
+        }
+      ],
+      "processMediansMilliseconds": {
+        "early": [
+          2.802,
+          2.534,
+          2.443
+        ],
+        "late": [
+          2.62,
+          2.662,
+          3.06
+        ]
+      }
+    }
+  },
+  "scope": "Local engine timings on a development machine with other project work running. These are not presented-frame, idle-resource or competitor measurements.",
+  "sparseControl": {
+    "driver": "measure-line-diff.swift",
+    "driverSHA256": "2e5be5668183cad8ea55a2b7ef753fd6ba871916462e35464bd0ca1901273746",
+    "fixture": {
+      "trackedFiles": 10000,
+      "changedFiles": 100,
+      "activeBytes": 1120000,
+      "activeLines": 20000,
+      "localEdits": 100,
+      "git": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+      "variant": null,
+      "activeSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d"
+    },
+    "before": {
+      "binarySHA256": "0f06520055ceeffd39fef709e734a9fa852681267a702862a11122d653739f77",
+      "processesNanoseconds": [
+        [
+          12490750,
+          12617667,
+          8762458,
+          13555083,
+          11603333,
+          11814292,
+          8802291,
+          8032375,
+          12205375,
+          12073000
+        ],
+        [
+          19125375,
+          11089209,
+          10444625,
+          11033209,
+          7077458,
+          6172541,
+          11545500,
+          11393083,
+          13125458,
+          12278500
+        ],
+        [
+          10750959,
+          12237292,
+          9831208,
+          8065292,
+          11093875,
+          9156708,
+          9884209,
+          11538584,
+          9048416,
+          12908542
+        ]
+      ],
+      "processMediansMilliseconds": [
+        11.944,
+        11.241,
+        10.318
+      ],
+      "linesAddedRemoved": [
+        20000,
+        100,
+        100
+      ]
+    },
+    "after": {
+      "binarySHA256": "b10e46ea48976c9e081e6c29041daf77c600e34d7d0b501c3a3cd04a5829f454",
+      "processesNanoseconds": [
+        [
+          7689750,
+          10424167,
+          8415917,
+          10779834,
+          11241333,
+          9261958,
+          11602709,
+          7586916,
+          9594917,
+          10249458
+        ],
+        [
+          48452875,
+          66727166,
+          14591666,
+          12214833,
+          10414917,
+          12690917,
+          12350125,
+          8894709,
+          10046000,
+          8130708
+        ],
+        [
+          10393292,
+          10257042,
+          7786958,
+          6173625,
+          6740667,
+          6499709,
+          6700333,
+          7246375,
+          6337208,
+          9635084
+        ]
+      ],
+      "processMediansMilliseconds": [
+        9.922,
+        12.282,
+        6.994
+      ],
+      "linesAddedRemoved": [
+        20000,
+        100,
+        100
+      ]
+    }
+  }
+}

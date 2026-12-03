@@ -1,5 +1,6 @@
 // Read-only WindowServer preflight. Output contains only the target's window geometry.
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
@@ -16,6 +17,7 @@ struct Overlap: Encodable {
     let layer: Int
     let area: CGRect
     let ownedByTarget: Bool
+    let windowNumber: Int
 }
 
 struct Window: Encodable {
@@ -32,6 +34,7 @@ struct Observation: Encodable {
     let foregroundSource: String
     let sampledAt: Date
     let windows: [Window]
+    let documentTitlebars: [Titlebar]
 }
 
 struct ProcessUsage: Encodable {
@@ -130,7 +133,64 @@ else {
     throw CocoaError(.fileReadUnknown)
 }
 
-var above: [(bounds: CGRect, layer: Int, ownedByTarget: Bool)] = []
+/// AX identifies the native traffic-light controls belonging to a document window.
+/// Some apps host these controls on a separate layer-zero WindowServer surface.
+struct Titlebar: Encodable {
+    let documentNumber: Int
+    let buttonBounds: [CGRect]
+}
+
+func documentTitlebars(pid: pid_t, items: [[String: Any]]) -> [Titlebar] {
+    let owned = items.compactMap { item -> (number: Int, bounds: CGRect)? in
+        guard (item[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+            (item[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+            let number = item[kCGWindowNumber as String] as? Int,
+            let dictionary = item[kCGWindowBounds as String] as? NSDictionary,
+            let bounds = CGRect(dictionaryRepresentation: dictionary)
+        else { return nil }
+        return (number, bounds)
+    }
+    guard owned.count >= 2, AXIsProcessTrusted() else { return [] }
+    func attribute(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+    }
+    func frame(_ element: AXUIElement) -> CGRect? {
+        guard let position = attribute(element, kAXPositionAttribute),
+            CFGetTypeID(position) == AXValueGetTypeID(),
+            let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID()
+        else { return nil }
+        var point = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &point),
+            AXValueGetValue(unsafeDowncast(size, to: AXValue.self), .cgSize, &dimensions)
+        else { return nil }
+        return CGRect(origin: point, size: dimensions)
+    }
+
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.2)
+    guard let windows = attribute(app, kAXWindowsAttribute) as? [AXUIElement] else { return [] }
+    var titlebars: [Titlebar] = []
+    for window in windows {
+        guard let document = frame(window),
+            let surface = owned.first(where: { $0.bounds.equalTo(document) })
+        else { continue }
+        let buttons = [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute].compactMap
+        {
+            name -> CGRect? in
+            guard let value = attribute(window, name), CFGetTypeID(value) == AXUIElementGetTypeID()
+            else { return nil }
+            return frame(unsafeDowncast(value, to: AXUIElement.self))
+        }
+        guard buttons.count == 3 else { continue }
+        titlebars.append(Titlebar(documentNumber: surface.number, buttonBounds: buttons))
+    }
+    return titlebars
+}
+
+let titlebars = documentTitlebars(pid: pid, items: list)
+var above: [(bounds: CGRect, layer: Int, ownedByTarget: Bool, number: Int)] = []
 var windows: [Window] = []
 for item in list {
     guard let geometry = item[kCGWindowBounds as String] as? NSDictionary,
@@ -157,11 +217,14 @@ for item in list {
                 overlaps: above.compactMap {
                     let area = $0.bounds.intersection(bounds)
                     return area.isEmpty
-                        ? nil : Overlap(layer: $0.layer, area: area, ownedByTarget: $0.ownedByTarget)
+                        ? nil
+                        : Overlap(
+                            layer: $0.layer, area: area, ownedByTarget: $0.ownedByTarget,
+                            windowNumber: $0.number)
                 },
                 displays: displays))
     }
-    above.append((bounds, layer, ownedByTarget))
+    above.append((bounds, layer, ownedByTarget, (item[kCGWindowNumber as String] as? Int) ?? -1))
 }
 
 let foreground = NSWorkspace.shared.frontmostApplication
@@ -180,6 +243,6 @@ if frontmost {
 }
 let observation = Observation(
     pid: pid, consoleAvailable: consoleAvailable, frontmost: frontmost, foregroundSource: foregroundSource,
-    sampledAt: Date(), windows: windows)
+    sampledAt: Date(), windows: windows, documentTitlebars: titlebars)
 FileHandle.standardOutput.write(try encoder.encode(observation))
 FileHandle.standardOutput.write(Data([0x0a]))

@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 import os
 
 /// Blocking file work stays off both MainActor and Swift's cooperative executor.

@@ -1,10 +1,15 @@
 import Foundation
+import LoffoDomain
 
 /// Shared admission for bounded application work. Queue entries retain inputs, not derived output.
 public actor WorkAdmission {
     package enum MemoryRequest: Sendable {
         case bytes(Int)
         case estimate(Int)
+    }
+
+    package enum Urgency: Equatable, Sendable {
+        case normal, interactive
     }
 
     private struct Reservation {
@@ -15,6 +20,7 @@ public actor WorkAdmission {
     private struct Waiter {
         let id: UUID
         let reservation: Reservation
+        let urgency: Urgency
         let continuation: CheckedContinuation<Void, any Error>
         var bypasses = 0
     }
@@ -37,7 +43,7 @@ public actor WorkAdmission {
         try await acquire(Reservation(bytes: requested))
     }
 
-    private func acquire(_ reservation: Reservation) async throws {
+    private func acquire(_ reservation: Reservation, urgency: Urgency = .normal) async throws {
         try Task.checkCancellation()
         guard reservation.bytes >= 0, reservation.bytes <= maximumBytes, waiting.count < 32 else {
             throw WorkspaceFailure.unavailable(
@@ -46,7 +52,8 @@ public actor WorkAdmission {
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                waiting.append(Waiter(id: id, reservation: reservation, continuation: continuation))
+                waiting.append(
+                    Waiter(id: id, reservation: reservation, urgency: urgency, continuation: continuation))
                 drain()
             }
         } onCancel: {
@@ -77,7 +84,7 @@ public actor WorkAdmission {
     /// An estimate above the current pool size runs alone, so sizing uncertainty does not
     /// reject a supported input. The reservation covers the running worker's lifetime.
     package func run<T: Sendable>(
-        memory: MemoryRequest, priority: TaskPriority = .userInitiated,
+        memory: MemoryRequest, urgency: Urgency = .normal, priority: TaskPriority = .userInitiated,
         operation: @escaping @Sendable () throws -> T
     ) async throws -> T {
         let reservation =
@@ -87,7 +94,7 @@ public actor WorkAdmission {
             case .estimate(let requested):
                 Reservation(bytes: min(requested, maximumBytes), exclusive: requested > maximumBytes)
             }
-        try await acquire(reservation)
+        try await acquire(reservation, urgency: urgency)
         let worker = Task.detached(priority: priority) {
             try Task.checkCancellation()
             return try operation()
@@ -109,17 +116,23 @@ public actor WorkAdmission {
     private func drain() {
         while !exclusive, jobs < maximumJobs, let first = waiting.first {
             let index: Int
-            if fits(first.reservation) {
+            if first.urgency == .normal, first.bypasses < 2,
+                let interactive = waiting.indices.dropFirst().first(where: {
+                    waiting[$0].urgency == .interactive && fits(waiting[$0].reservation)
+                })
+            {
+                index = interactive
+            } else if fits(first.reservation) {
                 index = 0
             } else if first.bypasses < 2,
                 let fitting = waiting.indices.dropFirst().first(where: { fits(waiting[$0].reservation) })
             {
-                // Limit bypasses so a large request eventually gets the capacity it needs.
-                waiting[0].bypasses += 1
                 index = fitting
             } else {
                 break
             }
+            // A waiting request can be bypassed for latency or capacity, but both share a limit.
+            if index != 0 { waiting[0].bypasses += 1 }
             let next = waiting.remove(at: index)
             jobs += 1
             bytes += next.reservation.bytes

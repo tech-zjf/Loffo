@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 import Testing
 
 @testable import LoffoEditorUI
@@ -123,6 +124,7 @@ import Testing
     let decoded = try #require(content.lineStarts)
     #expect(decoded.count == 20_001)
     #expect(plain.id != refined.id && plain.readingContentID == refined.readingContentID)
+    #expect(plain.readingUTF16Length == snapshot.text.utf16.count)
     for presentation in [plain, refined] {
         let index = try await cache.index(
             for: presentation,
@@ -136,4 +138,20 @@ import Testing
     let other = TextSnapshot(url: snapshot.url, version: 1, text: "other text")
     #expect(CodePresentation(reading: other).readingContentID != refined.readingContentID)
     #expect(CodePresentation(text: snapshot.text).readingContentID == nil)
+}
+
+@Test func verifiedPlainReadingDoesNotQueueAnIndexBuild() async throws {
+    let admission = WorkAdmission(maximumJobs: 1, maximumBytes: 1)
+    let cache = EditorContentIndexCache(admission: admission)
+    let content = try TextLimits.decodeIndexed(Data("😀\r\n中".utf8))
+    let presentation = CodePresentation(
+        reading: TextSnapshot(
+            url: URL(fileURLWithPath: "/fixture.txt"), version: 1, content: content))
+
+    let index = try await cache.index(
+        for: presentation, key: .init(presentationID: presentation.id, side: nil), estimatedBytes: 1_024)
+
+    #expect(index.lineStarts == [0, 4])
+    #expect(presentation.readingUTF16Length == 5)
+    #expect(await cache.diagnosticBuildCount == 0)
 }

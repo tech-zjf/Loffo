@@ -5,6 +5,7 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 | Module | Where to make a change |
 | --- | --- |
 | LoffoDomain | Immutable snapshots, version identities, UTF-16 text ranges, capability protocols and explicit limits. |
+| LoffoProcessing | Shared bounded CPU/memory admission and subscriber-aware immutable projection caching. |
 | LoffoDocument | Read bounded snapshots, validate and index text, and parse Markdown into preview content with Foundation. |
 | LoffoSyntax | Register languages, select queries, refine source highlighting with bounded Tree-sitter workers, and handle embedded languages. |
 | LoffoDiff | Compare immutable input and return changed lines while preserving their terminators. |
@@ -20,7 +21,8 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 | File extensions, grammar bindings and query selection | [Language registry](Sources/LoffoSyntax/Languages/SyntaxGrammar.swift) |
 | Highlight captures and shared query fragments | [Syntax queries](Sources/LoffoSyntax/SyntaxQueries/) |
 | Embedded script and style regions in Vue | [Vue syntax](Sources/LoffoSyntax/Languages/VueSyntax.swift) |
-| Parser ownership, work admission, cancellation and UTF-16 projection | [Syntax engine](Sources/LoffoSyntax/Engine/) |
+| Parser ownership, cancellation and UTF-16 projection | [Syntax engine](Sources/LoffoSyntax/Engine/) |
+| Shared CPU/memory work admission and projection cache | [Processing module](Sources/LoffoProcessing/) |
 | Pinned SwiftPM grammar dependencies and vendored C parser targets | [Package manifest](Package.swift) · [Vendored grammars](Sources/LoffoSyntax/Vendor/) |
 
 The app constructs `LoffoSyntax.SyntaxPool` and injects it as `LoffoDomain.SyntaxProviding`. The engine receives immutable `TextSnapshot` values and returns `SyntaxHighlights` with UTF-16 ranges. Workspace features use that protocol, and the editor renders the resulting spans. Source highlighting for `.md` follows this path. Markdown preview separately uses `LoffoDocument.MarkdownPreviewParser` to produce document blocks through `MarkdownPreviewing`.

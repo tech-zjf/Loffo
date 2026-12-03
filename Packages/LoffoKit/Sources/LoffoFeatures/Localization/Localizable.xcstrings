@@ -21,6 +21,16 @@
         }
       }
     },
+    "%ld reviewable changes; some paths are unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ld reviewable changes; some paths are unavailable"
+          }
+        }
+      }
+    },
     "+%ld Added": {
       "localizations": {
         "en": {
@@ -751,16 +761,6 @@
         }
       }
     },
-    "No declarations in this file": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No declarations in this file"
-          }
-        }
-      }
-    },
     "No local history": {
       "localizations": {
         "en": {
@@ -787,6 +787,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No preview"
+          }
+        }
+      }
+    },
+    "No recognized declarations in this file.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recognized declarations in this file."
           }
         }
       }
@@ -871,6 +881,16 @@
         }
       }
     },
+    "Outline is unavailable for this file type.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline is unavailable for this file type."
+          }
+        }
+      }
+    },
     "PDF page %@": {
       "localizations": {
         "en": {
@@ -897,6 +917,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "PDF preview unavailable"
+          }
+        }
+      }
+    },
+    "Paths with Git filters are excluded from Changes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paths with Git filters are excluded from Changes."
           }
         }
       }
@@ -1071,6 +1101,16 @@
         }
       }
     },
+    "Select a source file to view its outline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a source file to view its outline."
+          }
+        }
+      }
+    },
     "Selected": {
       "localizations": {
         "en": {
@@ -1097,6 +1137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Markdown preview"
+          }
+        }
+      }
+    },
+    "Showing a partial outline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing a partial outline."
           }
         }
       }
@@ -1167,6 +1217,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Split diff is not available yet"
+          }
+        }
+      }
+    },
+    "Staged deletion with a local copy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staged deletion with a local copy"
           }
         }
       }

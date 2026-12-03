@@ -1,5 +1,6 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 import OSLog
 import TreeSitter
 
@@ -224,7 +225,7 @@ public actor TreeSyntax: SyntaxProviding {
         return !ts_node_is_null(parent) && String(cString: ts_node_type(parent)) == "import_statement"
     }
 
-    private static func parse(
+    static func parse(
         _ bytes: [UInt8], with parser: OpaquePointer, oldTree: OpaquePointer?, deadline: UInt64
     ) -> OpaquePointer? {
         bytes.withUnsafeBytes { raw in

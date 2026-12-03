@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import LoffoDomain
+import LoffoProcessing
 
 /// A decoded bitmap is shared only while at least one presentation uses this prepared thumbnail.
 @MainActor public final class ThumbnailDisplayStore {

@@ -8,15 +8,15 @@ public enum LoffoPalette {
     public static let surface = Color.white
     public static let comparisonSurface = Color.white
     public static let accent = Color(red: 1.0, green: 0.38, blue: 0.06)
-    public static let selection = Color(red: 0.993, green: 0.940, blue: 0.920)
+    public static let selection = ReadingRGB.selection.color
     public static let text = Color(red: 0.08, green: 0.08, blue: 0.10)
-    public static let secondary = Color(red: 0.49, green: 0.48, blue: 0.50)
+    public static let secondary = Color(red: 0.42, green: 0.41, blue: 0.43)
     public static let border = Color(red: 0.91, green: 0.90, blue: 0.91)
     public static let added = Color(red: 0.0, green: 0.47, blue: 0.04)
     public static let modified = Color(red: 0.67, green: 0.45, blue: 0.18)
     public static let removed = Color(red: 0.85, green: 0.02, blue: 0.03)
-    public static let addedBackground = Color(red: 0.945, green: 0.975, blue: 0.947)
-    public static let removedBackground = Color(red: 0.994, green: 0.943, blue: 0.950)
+    public static let addedBackground = ReadingRGB.added.color
+    public static let removedBackground = ReadingRGB.removed.color
 }
 
 public enum LoffoMetrics {
