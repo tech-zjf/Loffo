@@ -1,0 +1,192 @@
+{
+  "source": {
+    "commit": "5e9b4ba099e21745072156af7d91553377f6815f",
+    "inputsSHA256": {
+      "Packages/LoffoKit/Package.resolved": "e6f7384e120287a16e766c7cc09e3ca55a98c8edbf8892defa28d9373ec8b15a",
+      "Packages/LoffoKit/Package.swift": "6d9be4bc7a4374e353d56434c41103e1604f31c7ea47a5195fd2235b1741b0e7",
+      "Packages/LoffoKit/Sources/LoffoDiff/LineDiff.swift": "86262b0458e2855599ce5008da654995ac607ab12eb2d0f45cde6c746343f1af",
+      "Packages/LoffoKit/Sources/LoffoDomain/CodeNavigation.swift": "b3d827b8c6727a7ffd1b55578e555e368a90cfaf3c9468df7c5f5d3ba8a59a67",
+      "Packages/LoffoKit/Sources/LoffoDomain/DiffDisplayLine.swift": "191778c6250e450d763abb51e40ee7e05c484f96c93a7120bf6ee8b00749ee07",
+      "Packages/LoffoKit/Sources/LoffoDomain/DiffSyntaxProjection.swift": "6e72cd1e23becfa69e2c567220491901cd59859494803c81d6be960db8f15d8c",
+      "Packages/LoffoKit/Sources/LoffoDomain/Document.swift": "2bd0d15f30e45429149da1bebeabded14fccd90b4cbe20ebe9bfd1c9875bb058",
+      "Packages/LoffoKit/Sources/LoffoDomain/DocumentOutline.swift": "2ab32acdb4756e7c13137ea29b7383ab09958cd84237ede7d22df4031297e501",
+      "Packages/LoffoKit/Sources/LoffoDomain/FileHistory.swift": "ef840a4167b30cada1393424a3f69c345e01ba753d994bd7c74abb7a96d43a2a",
+      "Packages/LoffoKit/Sources/LoffoDomain/Localization.swift": "66530780695467e503a320c4e3d71c6424c231a787665d64267f54eb6503d1cb",
+      "Packages/LoffoKit/Sources/LoffoDomain/Localization/Localizable.xcstrings": "5b367eb3b6fdd23737162b8429df8bcbc0ac5d2474eecdceb1c6c51d442c7c7a",
+      "Packages/LoffoKit/Sources/LoffoDomain/MarkdownPreview.swift": "01bf1ff6e84b267e361606fd8af1c17099bc4eccfefce70d0729d8a119b234dd",
+      "Packages/LoffoKit/Sources/LoffoDomain/Presentation.swift": "eeed404d09d688f6c117d87c136fbe43a7d3b29e428e7f3dee75449b7164b07d",
+      "Packages/LoffoKit/Sources/LoffoDomain/Resources/en.lproj/Localizable.strings": "a5522c25f89dd6324062bbf19afe6e38a84de1b256ab0f4a74db4e3572399c30",
+      "Packages/LoffoKit/Sources/LoffoDomain/SharedProjectionCache.swift": "763401516b83d55410ec5987f88ea7b9ffec22fa64b82e59c53d3d968c2b2397",
+      "Packages/LoffoKit/Sources/LoffoDomain/SideBySideProjection.swift": "4d088019949e7f4bb32cc7853ce8cdb6306ec34d357293d9c06941f42c585166",
+      "Packages/LoffoKit/Sources/LoffoDomain/TextLimits.swift": "8c1c55a28f851c599c185572d784fed045348981b2a516358e4928ef801ee12b",
+      "Packages/LoffoKit/Sources/LoffoDomain/UnifiedProjection.swift": "d00d14a3733cd9303df1adf250cf48c9e2a36f419520b2587ab00b6d66cf5ea7",
+      "Packages/LoffoKit/Sources/LoffoDomain/WorkAdmission.swift": "e2163849c0bb93284621b3b1f3491cf67396f2e8555f45e68735a0a8e87b6695",
+      "Packages/LoffoKit/Sources/LoffoDomain/WorkspaceRelativePath.swift": "9ff980c2a01e6f2ace11c5982adc5c2d552c4667aba75aeaa822adcfa383509f",
+      "performance/engine-samples.json": "c10b671fce38f0ce9f9a235a80369a1b051b9da1650a188ce92ddba531d4ddc1",
+      "performance/measure-diff-prefix.swift": "0ab51253c4e8dbb4743f7088a8ae3c88b53688d099154328fbbfba5a42811ffb",
+      "performance/measure-line-diff.swift": "2e5be5668183cad8ea55a2b7ef753fd6ba871916462e35464bd0ca1901273746",
+      "performance/measure-reading-lines.swift": "efa4434c6a8ea33885cec75bf1b30881bca89f95a29562a184d4a3021bc3893d",
+      "performance/reading_fixture.py": "b517fb678a41f247875e223970c18de2aba10a57b6206987071fe62e951c9a25",
+      "performance/run-engines.py": "94bea0e7a0fc8d08cee9cf6ab2d78829725f52feb6586f81c9a0d4293d8d59f0",
+      "performance/standard-fixtures.json": "1d3d28df81274e3fc86c30674a5d2830bdd4510a211dd5838aaa10672bdd5d53"
+    },
+    "sourceOverridesUTF8": {},
+    "dirtyMeasuredInputs": false
+  },
+  "environment": {
+    "machine": "Mac17,2",
+    "chip": "Apple M5",
+    "memoryBytes": 17179869184,
+    "powerSource": "AC Power",
+    "osBuild": "25G241",
+    "bootSessionSHA256": "2511bcb4f261e66ee2f33755ae13084aedc2e475bd94b4a870275087a7a4a44b"
+  },
+  "longCommonPrefix": {
+    "bytesPerSide": 610090,
+    "samplesNanoseconds": {
+      "early": [
+        3204709,
+        2769458,
+        2653250,
+        2433250,
+        2419625,
+        2315375
+      ],
+      "late": [
+        3349708,
+        3130084,
+        2910583,
+        2673708,
+        2627084,
+        2501292
+      ]
+    }
+  },
+  "driverBinariesSHA256": {
+    "read": "0842aa08dce061588dea7ce17beda6e3d256eb75d9076bdf59b014a67875cfaa",
+    "diff": "97a44d4f27c57d62f36311243f3676699335f31bc48b5ee662d1aebfd1db0d58",
+    "prefix": "c8f62e327fa8c9ba02b114eb9d436d198fb8ca508079190604687b77d288c0d4"
+  },
+  "recipe": {
+    "optimization": "-O",
+    "configuration": "release",
+    "freshProcesses": 3,
+    "buildSystemRequested": "toolchain default"
+  },
+  "buildSystem": "swiftbuild",
+  "swift": "Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx26.0",
+  "fixture": {
+    "baseTree": "31d93e1d2a9388a0c82336f96e02369b54a96437",
+    "changesSHA256": "ce91321ef9b930c76c19d06b25ce0f0ee04b6750d6681d8b73a9558e4422a3d6",
+    "baseSHA256": "d6d994ba0996499f520b7a216047c9c56cfe2ac5860306d4fdd13e554ba266b6",
+    "sha256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d",
+    "lines": 20000,
+    "bytes": 1120000,
+    "tracked": 10000,
+    "changed": 100
+  },
+  "verifiedCounts": {
+    "decodeAndIndex": {
+      "bytes": 1120000,
+      "lineStarts": 20001,
+      "sumOfOffsets": 11200560000
+    },
+    "compareLines": {
+      "beforeBytes": 1120000,
+      "afterBytes": 1120000,
+      "linesAddedRemoved": [
+        20000,
+        100,
+        100
+      ]
+    }
+  },
+  "samplesNanoseconds": {
+    "decodeAndIndex": [
+      [
+        6598709,
+        6120958,
+        5815875,
+        5549167,
+        5314334,
+        5144250,
+        5127792,
+        4852167,
+        4674459,
+        4694792,
+        4688209,
+        4641791
+      ],
+      [
+        4644375,
+        4535209,
+        4489917,
+        4575791,
+        4723333,
+        4574000,
+        4576959,
+        4502000,
+        4615666,
+        4714875,
+        4744292,
+        4793667
+      ],
+      [
+        4739459,
+        4563084,
+        4615500,
+        4564167,
+        4554250,
+        4584291,
+        4735167,
+        4656542,
+        4666959,
+        4727125,
+        4751000,
+        4748916
+      ]
+    ],
+    "compareLines": [
+      [
+        5793666,
+        5321709,
+        5488750,
+        5227292,
+        5217875,
+        5197833,
+        5196625,
+        5131584,
+        5544667,
+        5065834
+      ],
+      [
+        5280375,
+        5750792,
+        5704000,
+        5837834,
+        5320542,
+        5724292,
+        5235917,
+        5341458,
+        5676667,
+        5719417
+      ],
+      [
+        5411500,
+        5393500,
+        5733250,
+        5607458,
+        5812541,
+        5640708,
+        5684375,
+        5229000,
+        5370792,
+        5829458
+      ]
+    ]
+  },
+  "medianOfProcessMediansMs": {
+    "decodeAndIndex": 4.6617505,
+    "compareLines": 5.624083
+  }
+}
