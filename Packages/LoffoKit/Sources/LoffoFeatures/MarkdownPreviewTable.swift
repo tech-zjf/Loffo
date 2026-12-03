@@ -54,7 +54,7 @@ struct MarkdownTableView: View {
                     .accessibilityAddTraits(heading ? .isHeader : [])
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 
     private func cellAlignment(_ column: Int) -> (text: TextAlignment, frame: Alignment) {

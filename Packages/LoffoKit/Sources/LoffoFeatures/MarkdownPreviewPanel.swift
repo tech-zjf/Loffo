@@ -37,9 +37,9 @@ struct MarkdownPreviewPanel: View {
                             }
                         }
                         .frame(maxWidth: 640, alignment: .leading)
-                        .padding(.horizontal, 28)
-                        .padding(.top, 27)
-                        .padding(.bottom, 36)
+                        .padding(.horizontal, MarkdownPreviewSpacing.pageHorizontal)
+                        .padding(.top, MarkdownPreviewSpacing.pageTop)
+                        .padding(.bottom, MarkdownPreviewSpacing.pageBottom)
                         .frame(maxWidth: .infinity)
                     }
                     .textSelection(.enabled)

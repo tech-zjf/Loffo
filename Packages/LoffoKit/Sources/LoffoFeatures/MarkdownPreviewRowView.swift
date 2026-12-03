@@ -125,7 +125,7 @@ struct MarkdownPreviewRowView: View {
             Text(verbatim: visibleText)
                 .font(.system(size: 12.5, design: .monospaced))
                 .foregroundStyle(MarkdownPreviewPalette.codeInk)
-                .lineSpacing(3.5)
+                .lineSpacing(MarkdownPreviewSpacing.codeLine)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 13)
                 .padding(.vertical, 9)
@@ -143,17 +143,22 @@ struct MarkdownPreviewRowView: View {
         guard let previous else { return 0 }
         if row.nesting.contains(.quote), previous.nesting.contains(.quote) { return 0 }
         if case .heading = previous.block {
-            if case .heading = row.block { return 11 }
-            return 9
+            if case .heading = row.block { return MarkdownPreviewSpacing.headingAfterHeading }
+            return MarkdownPreviewSpacing.headingContent
         }
-        if case .heading(let level, _) = row.block { return level <= 2 ? 25 : 17 }
+        if case .heading(let level, _) = row.block {
+            if level <= 2 { return MarkdownPreviewSpacing.headingBefore }
+            return MarkdownPreviewSpacing.compactHeadingBefore
+        }
         if row.nesting.contains(.list), previous.nesting.contains(.list) {
-            return row.marker == nil && row.nesting == previous.nesting ? 8 : 5
+            return row.marker == nil && row.nesting == previous.nesting
+                ? MarkdownPreviewSpacing.listContinuation : MarkdownPreviewSpacing.listItem
         }
         switch (row.block, previous.block) {
-        case (.codeBlock, _), (.table, _), (_, .codeBlock), (_, .table): return 15
-        case (.thematicBreak, _), (_, .thematicBreak): return 17
-        default: return 12
+        case (.codeBlock, _), (.table, _), (_, .codeBlock), (_, .table):
+            return MarkdownPreviewSpacing.structuredBlock
+        case (.thematicBreak, _), (_, .thematicBreak): return MarkdownPreviewSpacing.thematicBreak
+        default: return MarkdownPreviewSpacing.paragraph
         }
     }
 }
