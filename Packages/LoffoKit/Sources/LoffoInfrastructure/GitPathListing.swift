@@ -3,6 +3,19 @@ import LoffoDomain
 
 /// Git paths are byte strings. Only expose paths the reader can identify unambiguously.
 enum GitPathListing {
+    /// Split Git's NUL-delimited byte output without relying on `Data.split`, whose
+    /// Sequence and Collection overloads are ambiguous with the current Swift toolchain.
+    static func nulSeparatedRecords(in data: Data) -> [Data.SubSequence] {
+        var records: [Data.SubSequence] = []
+        var start = data.startIndex
+        for index in data.indices where data[index] == 0 {
+            if start < index { records.append(data[start..<index]) }
+            start = data.index(after: index)
+        }
+        if start < data.endIndex { records.append(data[start..<data.endIndex]) }
+        return records
+    }
+
     struct IndexEntries {
         var unmerged = Data()
         var gitlinks: [String] = []
@@ -12,7 +25,7 @@ enum GitPathListing {
     /// `ls-files --format=%(objectmode) %(stage)%x09%(path) -z` avoids loading every object ID.
     static func indexEntries(_ data: Data) -> IndexEntries {
         var result = IndexEntries()
-        for record in data.split(separator: 0) {
+        for record in nulSeparatedRecords(in: data) {
             guard record.count > 9, record[record.startIndex + 8] == 9 else {
                 result.isLimited = true
                 continue
@@ -74,7 +87,7 @@ enum GitPathListing {
 
     static func decode(_ data: Data) -> FileListing {
         var paths = Paths()
-        for record in data.split(separator: 0) {
+        for record in nulSeparatedRecords(in: data) {
             if let path = String(data: record, encoding: .utf8) {
                 paths.record(ProjectFile(path: path))
             } else {
@@ -86,10 +99,10 @@ enum GitPathListing {
 
     /// Before the first commit, index entries that still exist in the working tree are additions.
     static func initial(cached: Data, missing: Data, untracked: Data, unmerged: Data) -> FileListing {
-        let missingPaths = Set(missing.split(separator: 0).map(Data.init))
+        let missingPaths = Set(nulSeparatedRecords(in: missing).map(Data.init))
         var tracked = Data()
         var invalid = false
-        for record in cached.split(separator: 0) {
+        for record in nulSeparatedRecords(in: cached) {
             guard let tab = record.firstIndex(of: 9) else {
                 invalid = true
                 continue
@@ -112,10 +125,10 @@ enum GitPathListing {
 
     /// Decode `git diff --raw --no-renames -z` plus the NUL-delimited untracked listing.
     static func changes(tracked: Data, untracked: Data, unmerged: Data = Data()) -> FileListing {
-        let untrackedRecords = untracked.split(separator: 0)
+        let untrackedRecords = nulSeparatedRecords(in: untracked)
         var paths = Paths()
         var index = 0
-        let trackedRecords = tracked.split(separator: 0)
+        let trackedRecords = nulSeparatedRecords(in: tracked)
         while index + 1 < trackedRecords.count {
             let metadata = String(decoding: trackedRecords[index], as: UTF8.self).split(separator: " ")
             let pathData = Data(trackedRecords[index + 1])
@@ -149,7 +162,7 @@ enum GitPathListing {
             }
             paths.record(ProjectFile(path: path, changeKind: .untracked))
         }
-        let unmergedRecords = unmerged.split(separator: 0)
+        let unmergedRecords = nulSeparatedRecords(in: unmerged)
         for record in unmergedRecords {
             guard let separator = record.firstIndex(of: 9),
                 let path = String(data: Data(record[record.index(after: separator)...]), encoding: .utf8)

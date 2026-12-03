@@ -59,7 +59,7 @@ struct GitChangeContext: Sendable {
         sha256 = revision.count == 64
 
         var arguments: [String] = []
-        for record in settings.data.split(separator: 0) {
+        for record in GitPathListing.nulSeparatedRecords(in: settings.data) {
             guard let entry = String(data: record, encoding: .utf8) else {
                 throw WorkspaceFailure.unavailable("Changed files could not be listed.")
             }

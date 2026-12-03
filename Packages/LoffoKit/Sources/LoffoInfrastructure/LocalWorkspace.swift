@@ -719,7 +719,7 @@ public actor LocalWorkspace: WorkspaceReading {
         guard tree.status == 0 else {
             throw WorkspaceFailure.unavailable("The baseline tree is not available locally.")
         }
-        guard let entry = tree.data.split(separator: 0).first else {
+        guard let entry = GitPathListing.nulSeparatedRecords(in: tree.data).first else {
             return ComparisonInput(
                 before: "", after: workingText, label: String(commit.prefix(7)), revision: commit)
         }
@@ -852,7 +852,7 @@ public actor LocalWorkspace: WorkspaceReading {
             guard ignored.status == 0 else {
                 throw WorkspaceFailure.unavailable("Untracked files could not be listed.")
             }
-            copies.formUnion(ignored.data.split(separator: UInt8(0)).map(Data.init))
+            copies.formUnion(GitPathListing.nulSeparatedRecords(in: ignored.data).map(Data.init))
         }
         guard !copies.isEmpty else { return files }
         return files.map { file in
@@ -873,7 +873,7 @@ public actor LocalWorkspace: WorkspaceReading {
         var isLimited = gitlinks.count > maximumDirectWorktrees
         var tracked = tracked
         let alreadyChanged = Set(
-            tracked.split(separator: 0).dropFirst().enumerated().compactMap {
+            GitPathListing.nulSeparatedRecords(in: tracked).dropFirst().enumerated().compactMap {
                 $0.offset.isMultiple(of: 2) ? Data($0.element) : nil
             })
         for path in gitlinks.prefix(maximumDirectWorktrees) where !alreadyChanged.contains(Data(path.utf8)) {
