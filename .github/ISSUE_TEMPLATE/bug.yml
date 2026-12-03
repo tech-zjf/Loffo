@@ -1,0 +1,24 @@
+name: Behavior or visual bug
+description: Report a problem in the native app.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your macOS version, Mac architecture and Loffo version or commit.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Use the smallest project or file that shows the issue. Include Git attributes or line endings when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Attach a cropped screenshot or relevant log if it helps. Strip local paths, credentials and private source.
+    validations:
+      required: true

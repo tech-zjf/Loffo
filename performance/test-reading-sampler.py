@@ -1,6 +1,7 @@
 """Offline regressions for foreground sampling, with no editor or display needed."""
 import contextlib
 import errno
+import hashlib
 import importlib.util
 import io
 import json
@@ -13,7 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from reading_fixture import clean_environment
+from reading_fixture import clean_environment, document_evidence, expected_line, fixture_metadata
 
 
 def load(name):
@@ -30,7 +31,8 @@ loffo = load("run-loffo-reading")
 
 def visible():
     return dict(consoleAvailable=True, frontmost=True,
-                windows=[dict(displays=[dict(id=3, awake=True, containsWindow=True)], overlaps=[])])
+                windows=[dict(number=1, bounds=[[0, 0], [1280, 720]],
+                              displays=[dict(id=3, currentModeHz=60, awake=True, containsWindow=True)], overlaps=[])])
 
 
 def reading(own_ticks=0, reaped_ticks=0, pid=123, start=100):
@@ -52,6 +54,43 @@ class ReadingSamplerTests(unittest.TestCase):
         state["windows"][0]["overlaps"].append(dict(layer=20))
         self.assertIsNotNone(sampler.visibility_issue(state))
         self.assertIsNone(sampler.visibility_issue(visible()))
+
+    def test_titlebar_control_requires_matching_ax_buttons_and_preserves_occlusion(self):
+        state = visible()
+        document = state["windows"][0]
+        document["number"] = 17
+        control = dict(document, number=18, bounds=[[6, 6], [66, 20]])
+        state["windows"].insert(0, control)
+        document["overlaps"] = [dict(layer=0, ownedByTarget=True, windowNumber=18)]
+        self.assertIsNotNone(sampler.visibility_issue(state, 3, [17]))
+        state["documentTitlebars"] = [dict(documentNumber=17, buttonBounds=[
+            [[9, 8], [15, 15]], [[32, 8], [15, 15]], [[55, 8], [15, 15]]])]
+        self.assertIsNone(sampler.visibility_issue(state, 3, [17]))
+        document["overlaps"].append(dict(layer=0, ownedByTarget=False, windowNumber=55))
+        self.assertIsNotNone(sampler.visibility_issue(state, 3, [17]))
+        document["overlaps"].pop()
+        control["bounds"] = [[4, 6], [90, 20]]
+        self.assertIsNotNone(sampler.visibility_issue(state, 3, [17]))
+
+    def test_companion_process_tree_is_measured_as_a_union(self):
+        process_rows = '10 1\n11 10\n20 1\n21 20\n22 21\n99 1'
+        with patch.object(sampler, "run", return_value=process_rows):
+            self.assertEqual(sampler.process_tree((10, 20)), {10, 11, 20, 21, 22})
+            with self.assertRaisesRegex(ValueError, "exited"):
+                sampler.process_tree((10, 200))
+
+    def test_both_companion_windows_must_remain_visible(self):
+        main = visible()
+        side = visible()
+        side["frontmost"] = False
+        side["windows"][0]["number"] = 2
+        with patch.object(sampler, "run", side_effect=[json.dumps(main), json.dumps(side)]):
+            state, reason = sampler.visible_window("probe", 123, 3, [1], (124, 2))
+            self.assertIsNone(reason)
+            self.assertEqual(sampler.geometry(state)[1], side["windows"])
+        side["windows"][0]["overlaps"].append({"ownedByTarget": False})
+        with patch.object(sampler, "run", side_effect=[json.dumps(main), json.dumps(side)]):
+            self.assertIn("overlap", sampler.visible_window("probe", 123, 3, [1], (124, 2))[1])
 
     def test_requested_display_is_required_even_if_the_window_is_otherwise_visible(self):
         self.assertIsNone(sampler.visibility_issue(visible(), 3))
@@ -243,21 +282,22 @@ class VSCodeGitEvidenceTests(unittest.TestCase):
         self.assertIn("No completed git status", editor.git_diagnostics(self.profile, self.root)["reason"])
 
     def test_competitor_readiness_requires_the_expected_changed_file_count(self):
-        fixture = dict(root=str(self.root), changed=100)
+        fixture = dict(root=str(self.root), changed=100, brand="Loffo", branch="benchmark", lines=20000)
         evidence = dict(pid=123, document=str(self.root / "reading.ts"), branch="benchmark", trust="trusted",
-                        visibleCode=True, oneEditorWindow=True)
+                        visibleCode=expected_line("Loffo", 0), visibleLineIndex=0, windowNumber=11,
+                        highlightedSyntax=True, verificationMethod="visual")
         process = Mock(pid=123)
         process.poll.return_value = None
         path = self.profile / "verified-ui.json"
         with patch.object(editor.subprocess, "check_output", return_value="available"):
             for count in (None, 99, 100):
                 with self.subTest(changedFiles=count):
-                    path.write_text(json.dumps(dict(evidence, changedFiles=count)))
+                    path.write_text(json.dumps(dict(pid=123, windowCount=1, documents=[dict(evidence, changedFiles=count)])))
                     if count == 100:
-                        editor.await_ui(self.profile, process, fixture, "probe")
+                        editor.await_ui(self.profile, process, [fixture], "probe")
                     else:
-                        with self.assertRaisesRegex(ValueError, "expected changed-file count"):
-                            editor.await_ui(self.profile, process, fixture, "probe")
+                        with self.assertRaisesRegex(ValueError, "changed-file count"):
+                            editor.await_ui(self.profile, process, [fixture], "probe")
 
     def test_trial_status_requires_git_evidence_at_both_boundaries(self):
         probe = self.profile / "window-state"
@@ -280,7 +320,7 @@ class VSCodeGitEvidenceTests(unittest.TestCase):
                 profile.name = str(self.profile)
                 process = Mock(pid=123, returncode=0)
                 process.poll.return_value = None
-                process.wait.side_effect = [subprocess.TimeoutExpired("Code", 30), 0]
+                process.wait.return_value = 0
 
                 def run_sample(*args, **kwargs):
                     events.append("sample")
@@ -301,8 +341,9 @@ class VSCodeGitEvidenceTests(unittest.TestCase):
                 argv = ["run-editor-reading", "vscode", str(self.root), str(output), "--window-probe", str(probe),
                         "--activate-once"]
                 with patch.object(sys, "argv", argv), patch.dict(editor.APPS, {"vscode": binary}), \
-                        patch.object(editor, "subprocess", commands), patch.object(editor, "await_ui"), \
-                        patch.object(editor, "fixture_metadata",
+                        patch.object(editor, "activate_window", side_effect=lambda *_: events.append("activate") or "requested"), \
+                        patch.object(editor, "subprocess", commands), patch.object(editor, "await_ui", return_value=[11]), patch.object(editor, "settle", return_value=30), \
+                        patch.object(editor, "measurement_environment", return_value={}), patch.object(editor, "read_fixtures",
                                      side_effect=[{}, {} if fixture_rechecked else {"changed": True}]), \
                         patch.object(editor.tempfile, "TemporaryDirectory", return_value=profile), \
                         patch.object(editor, "git_diagnostics", side_effect=[before, after]), \
@@ -311,9 +352,10 @@ class VSCodeGitEvidenceTests(unittest.TestCase):
                 report = json.loads((output / "trial.json").read_text())
                 self.assertEqual(report["status"], status)
                 self.assertEqual(report["fixtureRechecked"], fixture_rechecked)
-                self.assertEqual(report["gitExtension"], {"beforeSampling": before, "afterTrial": after})
+                self.assertEqual("beforeSampling" in report["gitExtension"], "reason" not in before)
+                self.assertEqual("afterTrial" in report["gitExtension"], "reason" not in after)
                 self.assertEqual((output / "idle.json").exists(), starts_sampling)
-                self.assertEqual(events, ["activate", "sample"] if starts_sampling else [])
+                self.assertEqual(events, ["activate", "sample"] if starts_sampling else ["activate"])
                 launch_args = commands.Popen.call_args.args[0]
                 for flag in ("--user-data-dir", "--extensions-dir", "--shared-data-dir", "--agent-plugins-dir",
                              "--agents-user-data-dir", "--agents-extensions-dir"):
@@ -375,52 +417,80 @@ class LoffoLaunchOrderTests(unittest.TestCase):
             if activate:
                 args.append("--activate-once")
             with patch.object(sys, "argv", args), patch.object(loffo, "subprocess", commands), \
-                    patch.object(loffo, "fixture_metadata", side_effect=verify_fixture), \
-                    patch.object(loffo, "verify_native", side_effect=lambda *_: events.append("ready")), \
+                    patch.object(loffo, "activate_window", side_effect=lambda *_: events.append("activate") or "requested"), \
+                    patch.object(loffo, "measurement_environment", return_value={}), patch.object(loffo, "settle", side_effect=lambda _: events.append("settle") or 30), \
+                    patch.object(loffo, "read_fixtures", side_effect=verify_fixture), \
+                    patch.object(loffo, "document_evidence", side_effect=lambda *_, **kwargs: events.append("ready") or [11]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 exit_code = loffo.main()
             process.terminate.assert_called_once_with()
-            self.assertEqual(metadata_reads, [fixture, fixture])
+            self.assertEqual(metadata_reads, [[fixture], [fixture]])
             return exit_code, events, json.loads((output / "trial.json").read_text())
 
     def test_default_does_not_request_activation(self):
         exit_code, events, report = self.trial()
-        self.assertEqual((exit_code, events), (0, ["ready", "sample"]))
+        self.assertEqual((exit_code, events), (0, ["ready", "settle", "sample"]))
         self.assertEqual(report["activation"], "not requested")
         self.assertEqual(report["version"], "test")
         self.assertIs(report["fixtureRechecked"], True)
 
-    def test_requests_activation_once_after_readiness(self):
+    def test_requests_activation_once_before_readiness(self):
         exit_code, events, report = self.trial(activate=True)
-        self.assertEqual((exit_code, events), (0, ["ready", "activate", "sample"]))
+        self.assertEqual((exit_code, events), (0, ["activate", "ready", "settle", "sample"]))
         self.assertEqual(report["activation"], "requested")
 
-    def test_unconfirmed_placement_prevents_activation_and_sampling(self):
+    def test_unconfirmed_placement_prevents_sampling(self):
         exit_code, events, report = self.trial(activate=True, placement_confirmed=False)
-        self.assertEqual((exit_code, events), (1, ["ready"]))
+        self.assertEqual((exit_code, events), (1, ["activate", "ready"]))
         self.assertIn("did not verify placement", report["reason"])
 
     def test_changed_fixture_invalidates_a_sampled_interval(self):
         exit_code, events, report = self.trial(final_fixture_changed=True)
-        self.assertEqual((exit_code, events), (1, ["ready", "sample"]))
+        self.assertEqual((exit_code, events), (1, ["ready", "settle", "sample"]))
         self.assertEqual(report["status"], "incomplete")
         self.assertIs(report["fixtureRechecked"], False)
         self.assertIn("Fixture changed", report["cleanupOrFixtureError"])
+
+
+class StandardFixtureTests(unittest.TestCase):
+    def test_committed_tree_and_every_modified_file_are_part_of_workload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, TMPDIR=tmp)
+            generator = Path(__file__).with_name("generate-standard.py")
+            managed = json.loads(subprocess.check_output([sys.executable, generator], env=env))
+            root = Path(managed["root"])
+            self.assertTrue(root.resolve().is_relative_to(Path(tmp).resolve()))
+            fixture_metadata(root, clean_environment())
+            secondary = root / "files/group000/file00000.txt"
+            original = secondary.read_bytes()
+            for altered in (original.upper(), original + b"x" * 65536):
+                secondary.write_bytes(altered)
+                with self.assertRaisesRegex(ValueError, "standard"):
+                    fixture_metadata(root, clean_environment())
+            secondary.write_bytes(original)
+            untouched = root / "files/group010/file01000.txt"
+            untouched.write_text("changed baseline\n")
+            cmds = [["add", str(untouched)], ["-c", "core.hooksPath=/dev/null", "commit", "-m", "baseline changed"]]
+            for args in cmds:
+                subprocess.run(["git", "-C", root, *args], check=True, stdout=subprocess.DEVNULL)
+            with self.assertRaisesRegex(ValueError, "Committed tree"):
+                fixture_metadata(root, clean_environment())
 
 
 class LoffoReadinessTests(unittest.TestCase):
     def test_document_match_requires_settled_git_listing_and_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            fixture = dict(root=str(root), tracked=10000, bytes=1120000, branch="benchmark", changed=100)
+            fixture = dict(root=str(root), tracked=10000, bytes=1120000, branch="benchmark", changed=100, brand="Loffo", lines=20000)
             git = dict(branch="benchmark", usesGitListing=True, monitoring=True, changesCount=100,
                        refreshing=False, listingWarning="", changesError="")
             model = dict(project=str(root), listedFiles=10000, selected="reading.ts", bytes=1120000,
                          mode="reading", updating=False, error="", textKit2=True, nativeTextMatches=1,
-                         syntaxSpans=80000, git=git)
+                         syntaxSpans=80000, git=git, windowNumber=11, highlightedSyntax=True, visibleLineIndex=0,
+                         visibleLineSHA256=hashlib.sha256(expected_line("Loffo", 0).encode()).hexdigest())
             native = dict(pid=123, windowCount=1, models=[model])
             process = Mock(pid=123)
-            loffo.verify_native(native, process, fixture)
+            document_evidence(native, process.pid, [fixture], native=True)
 
             for key, value in (("branch", "main"), ("usesGitListing", False), ("monitoring", False),
                                ("changesCount", None), ("changesCount", 99), ("changesCount", 100.0),
@@ -428,10 +498,10 @@ class LoffoReadinessTests(unittest.TestCase):
                                ("listingWarning", "fallback listing"), ("changesError", "incomplete")):
                 with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "Native Git"):
                     model["git"] = {**git, key: value}
-                    loffo.verify_native(native, process, fixture)
+                    document_evidence(native, process.pid, [fixture], native=True)
             del model["git"]
             with self.assertRaisesRegex(ValueError, "Native Git"):
-                loffo.verify_native(native, process, fixture)
+                document_evidence(native, process.pid, [fixture], native=True)
 
 
 if __name__ == "__main__":

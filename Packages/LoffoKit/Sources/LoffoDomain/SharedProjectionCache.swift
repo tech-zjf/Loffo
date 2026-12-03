@@ -51,7 +51,8 @@ package actor SharedProjectionCache<Key: Hashable & Sendable, Value: Sendable> {
     }
 
     package func value(
-        for key: Key, memory: WorkAdmission.MemoryRequest, build: @escaping @Sendable () throws -> Value
+        for key: Key, memory: WorkAdmission.MemoryRequest, urgency: WorkAdmission.Urgency = .normal,
+        build: @escaping @Sendable () throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
         if let entry = entries[key] {
@@ -75,7 +76,8 @@ package actor SharedProjectionCache<Key: Hashable & Sendable, Value: Sendable> {
                     let id = UUID()
                     let task = Task {
                         do {
-                            let value = try await admission.run(memory: memory, operation: build)
+                            let value = try await admission.run(
+                                memory: memory, urgency: urgency, operation: build)
                             finish(key, id: id, result: .success(value))
                         } catch {
                             finish(key, id: id, result: .failure(error))

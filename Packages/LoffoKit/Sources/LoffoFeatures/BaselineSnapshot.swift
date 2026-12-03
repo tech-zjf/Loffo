@@ -1,7 +1,7 @@
 import Foundation
 import LoffoDomain
 
-/// Reserves a conservative estimated allowance before loading. Copies retain the same lease.
+/// Accounts for a running comparison until its last worker releases the input.
 final class BaselineLease: Sendable {
     static let reservedBytes = 8 * 1_024 * 1_024
     private let admission: WorkAdmission
@@ -13,17 +13,17 @@ final class BaselineLease: Sendable {
 }
 
 struct BaselineSnapshot: Sendable {
-    let intent: UUID
     let content: SnapshotText
     var text: String { content.text }
     let label: String
     let revision: String?
-    let lease: BaselineLease
+    var estimatedBytes: Int { content.text.utf8.count + 256 }
 
     /// Validate a provider's pinned baseline once, before publishing it to a window.
     static func capture(
-        _ input: ComparisonInput, intent: UUID, lease: BaselineLease, work: ProjectionWork
+        _ input: ComparisonInput, work: ProjectionWork
     ) async throws -> Self {
+        guard input.before.utf8.count <= TextLimits.bytes else { throw WorkspaceFailure.tooLarge }
         try input.baseline.validateComparisonLineEndings()
         // The Git adapter already validated every terminator when decoding the immutable blob.
         if input.baseline.validatedLineCount == nil && !input.before.isEmpty {
@@ -39,8 +39,6 @@ struct BaselineSnapshot: Sendable {
                 }
             }
         }
-        return Self(
-            intent: intent, content: input.baseline, label: input.label, revision: input.revision,
-            lease: lease)
+        return Self(content: input.baseline, label: input.label, revision: input.revision)
     }
 }

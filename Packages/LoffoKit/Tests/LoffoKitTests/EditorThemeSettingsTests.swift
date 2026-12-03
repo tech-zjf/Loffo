@@ -21,7 +21,7 @@ import Testing
     try encoded.write(to: url)
     try await settings.importFile(url)
     #expect(settings.theme.hexForeground == "#884422")
-    #expect(settings.theme.hexColor(for: .keyword) == "#11aa22")
+    #expect(settings.theme.hexColor(for: .keyword) == "#0C8019")
     let restored = EditorThemeSettings(workspace: workspace, admission: admission, defaults: defaults)
     for _ in 0..<200 where restored.theme == .standard { try await Task.sleep(for: .milliseconds(5)) }
     #expect(restored.theme == settings.theme)
@@ -47,4 +47,29 @@ import Testing
     let legacy = EditorThemeSettings(workspace: workspace, admission: admission, defaults: defaults)
     for _ in 0..<200 where legacy.theme == .standard { try await Task.sleep(for: .milliseconds(5)) }
     #expect(legacy.theme == restored.theme)
+}
+
+@Test func importedDarkAndDefaultInkRemainReadableOnDiffAndSelectionSurfaces() throws {
+    func luminance(_ digits: String) throws -> Double {
+        let rgb = try #require(
+            UInt32(digits.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16))
+        func channel(_ shift: UInt32) -> Double {
+            let value = Double((rgb >> shift) & 255) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+    let json =
+        ##"{"colors":{"editor.foreground":"#D4D4D4"},"tokenColors":[{"scope":"keyword","settings":{"foreground":"#FFFFFF"}}]}"##
+    let imported = try EditorSyntaxTheme(importing: Data(json.utf8))
+    for ink in [
+        imported.hexForeground, imported.hexColor(for: .keyword),
+        EditorSyntaxTheme.standard.hexColor(for: .number),
+        EditorSyntaxTheme.standard.hexColor(for: .parameter),
+    ] {
+        for canvas in ["FFFFFF", "F1F9F1", "FDF0F2", "FDEFEB"] {
+            let ratio = (try luminance(canvas) + 0.05) / (try luminance(ink) + 0.05)
+            #expect(ratio >= 4.5)
+        }
+    }
 }

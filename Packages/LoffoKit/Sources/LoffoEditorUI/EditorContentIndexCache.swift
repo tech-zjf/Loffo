@@ -28,12 +28,18 @@ public actor EditorContentIndexCache {
         for presentation: CodePresentation, key: EditorContentIndexKey, estimatedBytes: Int,
         currentReadingLineStarts: [Int]? = nil
     ) async throws -> EditorContentIndex {
-        try await cache.value(for: key, memory: .bytes(max(64 * 1_024, estimatedBytes))) {
+        let knownStarts =
+            presentation.readingLineStarts ?? currentReadingLineStarts ?? presentation.diffLineStarts
+        if let knownStarts, presentation.syntax.isEmpty {
+            try Task.checkCancellation()
+            return EditorContentIndex(lineStarts: knownStarts, syntax: SyntaxSpanIndex([]), estimatedBytes: 0)
+        }
+        return try await cache.value(
+            for: key, memory: .bytes(max(64 * 1_024, estimatedBytes)), urgency: .interactive
+        ) {
             let starts: [Int]
-            if let source = presentation.readingLineStarts ?? currentReadingLineStarts
-                ?? presentation.diffLineStarts
-            {
-                starts = source
+            if let knownStarts {
+                starts = knownStarts
             } else if let rows = presentation.rows {
                 starts = try UnifiedProjection.rowOffsets(rows) { try Task.checkCancellation() }
             } else {

@@ -1,6 +1,7 @@
 import AppKit
 import LoffoDesignSystem
 import LoffoDiff
+import LoffoDocument
 import LoffoDomain
 import LoffoInfrastructure
 import LoffoSyntax
@@ -294,7 +295,7 @@ import Testing
     model.select(path)
     let host = NSHostingView(rootView: WorkspaceView(model: model))
     let window = NSWindow(
-        contentRect: NSRect(x: 50, y: 50, width: 960, height: 540),
+        contentRect: NSRect(x: 50, y: 50, width: 720, height: 540),
         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = host
@@ -313,7 +314,9 @@ import Testing
     #expect(text.accessibilityLabel() == path)
     let surface = try #require(text.enclosingScrollView?.superview as? EditorSurface)
     let diffFrame = surface.convert(surface.bounds, to: host)
-    #expect(diffFrame.minX >= 348)
+    #expect(host.bounds.width == 720)
+    #expect(diffFrame.width >= 400)
+    #expect(diffFrame.minX >= LoffoMetrics.rail + SidebarResize.minimumWidth)
     #expect(
         host.bounds.maxX - diffFrame.maxX <= 24,
         "Changes Diff should use the workspace width without a right-side detail panel")
@@ -331,7 +334,9 @@ import Testing
     #expect(readingText.accessibilityLabel() == path)
     #expect(readingText.string.utf8.elementsEqual(expected.utf8))
     let readingSurface = try #require(readingText.enclosingScrollView?.superview as? EditorSurface)
-    #expect(readingSurface.convert(readingSurface.bounds, to: host).minX >= 348)
+    #expect(
+        readingSurface.convert(readingSurface.bounds, to: host).minX >= LoffoMetrics.rail
+            + SidebarResize.minimumWidth)
     let readingScroll = try #require(readingText.enclosingScrollView)
     #expect(readingSurface.gutter.frame.maxX <= readingScroll.frame.minX)
     model.setDiff(true)
@@ -662,4 +667,62 @@ private struct LayoutWorkspace: WorkspaceReading {
     func baseline(in root: URL, path: String, workingText: String) -> ComparisonInput {
         .init(before: "", after: workingText, label: "fixture")
     }
+}
+
+@Test func changedFileTitlesUseTheShortestDistinguishingDirectories() throws {
+    let paths = [
+        "left/src/Config.swift", "right/src/Config.swift", "tests/Config.swift", "Config.swift",
+        "src/Other.swift",
+    ]
+    let titles = try ChangedFileTitles.distinguishingParents(paths.map { ProjectFile(path: $0) })
+    #expect(
+        titles == [
+            "left/src/Config.swift": "left/src", "right/src/Config.swift": "right/src",
+            "tests/Config.swift": "tests", "Config.swift": ".",
+        ])
+}
+
+@Test @MainActor func compactMarkdownRestoresFocusedSelectionAcrossHiddenSourceEdits() async throws {
+    _ = NSApplication.shared
+    let parser = MarkdownPreviewParser()
+    let original = (0..<230).map { "value-\($0)\n" }.joined()
+    let updated = "new heading\n" + original
+    var presentation = CodePresentation(text: original)
+    func document(_ preview: Bool) -> some View {
+        let current = presentation
+        return MarkdownDocumentSurface(
+            presentation: current, parser: parser, isPreviewing: .constant(preview),
+            isWindowVisible: true, navigationID: nil
+        ) { session in
+            CodeEditor(presentation: current, readingSession: session)
+        }
+    }
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 450, height: 300),
+        styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: document(false))
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func findText() -> NSTextView? {
+        viewDescendants(host).compactMap { $0 as? NSTextView }.first
+    }
+    for _ in 0..<200 where findText()?.string != original { try await Task.sleep(for: .milliseconds(5)) }
+    let text = try #require(findText())
+    let scroll = try #require(text.enclosingScrollView)
+    let originalSelection = (original as NSString).range(of: "value-55")
+    text.setSelectedRange(originalSelection)
+    window.makeFirstResponder(text)
+    EditorSurface.scrollDocument(in: scroll, to: CGPoint(x: 0, y: 900))
+    host.rootView = document(true)
+    for _ in 0..<200 where findText() != nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(findText() == nil)
+    presentation = CodePresentation(text: updated)
+    host.rootView = document(false)
+    for _ in 0..<200 where findText()?.string != updated { try await Task.sleep(for: .milliseconds(5)) }
+    let restored = try #require(findText())
+    #expect(restored.selectedRange() == (updated as NSString).range(of: "value-55"))
+    #expect(restored.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line)
+    #expect(window.firstResponder === restored)
 }

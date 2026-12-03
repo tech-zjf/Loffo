@@ -1,5 +1,6 @@
 "%ld file changed" = "%ld file changed";
 "%ld files changed" = "%ld files changed";
+"%ld reviewable changes; some paths are unavailable" = "%ld reviewable changes; some paths are unavailable";
 "+%ld Added" = "+%ld Added";
 "A clear view of your code." = "A clear view of your code.";
 "Added" = "Added";
@@ -73,10 +74,10 @@
 "Next change" = "Next change";
 "No changes" = "No changes";
 "No commits yet" = "No commits yet";
-"No declarations in this file" = "No declarations in this file";
 "No local history" = "No local history";
 "No matching files" = "No matching files";
 "No preview" = "No preview";
+"No recognized declarations in this file." = "No recognized declarations in this file.";
 "Not reviewed" = "Not reviewed";
 "Not selected" = "Not selected";
 "OK" = "OK";
@@ -85,9 +86,11 @@
 "Open a local project to read files and follow changes." = "Open a local project to read files and follow changes.";
 "Open folder" = "Open folder";
 "Outline" = "Outline";
+"Outline is unavailable for this file type." = "Outline is unavailable for this file type.";
 "PDF page %@" = "PDF page %@";
 "PDF preview" = "PDF preview";
 "PDF preview unavailable" = "PDF preview unavailable";
+"Paths with Git filters are excluded from Changes." = "Paths with Git filters are excluded from Changes.";
 "Pause video" = "Pause video";
 "Play video" = "Play video";
 "Preparing Markdown preview…" = "Preparing Markdown preview…";
@@ -105,9 +108,11 @@
 "Revision comparison is not available yet" = "Revision comparison is not available yet";
 "Search files by name" = "Search files by name";
 "Select a file" = "Select a file";
+"Select a source file to view its outline." = "Select a source file to view its outline.";
 "Selected" = "Selected";
 "Show Full File" = "Show Full File";
 "Show Markdown preview" = "Show Markdown preview";
+"Showing a partial outline." = "Showing a partial outline.";
 "Showing only the first frame." = "Showing only the first frame.";
 "Showing the first 12 pages. Scroll to review them." = "Showing the first 12 pages. Scroll to review them.";
 "Showing the last readable version." = "Showing the last readable version.";
@@ -115,6 +120,7 @@
 "Side-by-side diff" = "Side-by-side diff";
 "Side-by-side view unavailable" = "Side-by-side view unavailable";
 "Split diff is not available yet" = "Split diff is not available yet";
+"Staged deletion with a local copy" = "Staged deletion with a local copy";
 "Switch to side-by-side diff" = "Switch to side-by-side diff";
 "Switch to unified diff" = "Switch to unified diff";
 "Syntax highlighting is incomplete for this file." = "Syntax highlighting is incomplete for this file.";

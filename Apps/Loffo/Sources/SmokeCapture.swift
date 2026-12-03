@@ -40,8 +40,9 @@
                             let window = NSApp.windows.first(where: { $0.isVisible })
                         {
                             let parts = destination.split(separator: "x").compactMap { Double($0) }
-                            if parts.count == 2, (960...1920).contains(parts[0]),
-                                (540...1080).contains(parts[1])
+                            if parts.count == 2,
+                                (Double(WorkspaceView.minimumWindowSize.width)...1920).contains(parts[0]),
+                                (Double(WorkspaceView.minimumWindowSize.height)...1080).contains(parts[1])
                             {
                                 window.setContentSize(NSSize(width: parts[0], height: parts[1]))
                             }

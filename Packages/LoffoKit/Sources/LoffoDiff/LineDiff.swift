@@ -2,9 +2,8 @@ import Foundation
 import LoffoDomain
 import OSLog
 
-/// A bounded LCS core for the spike. Prefix/suffix trimming keeps localized edits small.
-/// Large rewrites produce a complete coarse diff instead of unbounded quadratic work.
-public actor LineDiff: DiffComputing {
+/// Each comparison owns its scratch storage. Shared admission bounds concurrent CPU and memory use.
+public struct LineDiff: DiffComputing {
     private enum Step {
         case context(String)
         case added(String)
@@ -24,18 +23,19 @@ public actor LineDiff: DiffComputing {
     }
 
     public func compare(before: String, after: String) async throws -> DiffResult {
-        let cost = (before.utf8.count + after.utf8.count) * 6 + cellBudget * 4
-        try await admission.acquire(bytes: cost)
-        let result: DiffResult
-        do {
-            result = try compute(before: before, after: after)
-        } catch {
-            await admission.release(bytes: cost)
-            throw error
+        let beforeBytes = before.utf8.count
+        let afterBytes = after.utf8.count
+        // Each nonempty line has at least one byte. A tiny input never needs the entire matrix budget.
+        let cellLimit = (beforeBytes + 1).multipliedReportingOverflow(by: afterBytes + 1)
+        let cells = min(cellBudget, cellLimit.overflow ? Int.max : cellLimit.partialValue)
+        let storage = (beforeBytes + afterBytes) * 6
+        guard cells <= (Int.max - storage) / MemoryLayout<Int32>.stride else {
+            throw WorkspaceFailure.unavailable("The comparison exceeds the processing budget.")
         }
-        await admission.release(bytes: cost)
-        try Task.checkCancellation()
-        return result
+        let cost = storage + cells * MemoryLayout<Int32>.stride
+        return try await admission.run(bytes: cost, priority: Task.currentPriority) {
+            try compute(before: before, after: after)
+        }
     }
 
     private func compute(before: String, after: String) throws -> DiffResult {
@@ -74,12 +74,13 @@ public actor LineDiff: DiffComputing {
         let cells = (a.count + 1).multipliedReportingOverflow(by: b.count + 1)
         let matrixFits = !cells.overflow && cells.partialValue <= cellBudget
         try Task.checkCancellation()
+        let hasBothSides = !a.isEmpty && !b.isEmpty
         let myersSteps =
-            !matrixFits
+            hasBothSides && !matrixFits
             ? try Self.myers(a, b, maximumDistance: myersDistanceBudget)
             : nil
-        let coarse = !matrixFits && myersSteps == nil
-        if coarse {
+        let coarse = hasBothSides && !matrixFits && myersSteps == nil
+        if coarse || !hasBothSides {
             for line in a { append(line, .removed) }
             for line in b { append(line, .added) }
         } else if let myersSteps {
@@ -92,23 +93,22 @@ public actor LineDiff: DiffComputing {
             }
         } else {
             let width = b.count + 1
+            let (oldIDs, newIDs) = try Self.matrixLineIDs(a, b)
             var lengths = [Int32](repeating: 0, count: cells.partialValue)
-            if !a.isEmpty && !b.isEmpty {
-                for i in stride(from: a.count - 1, through: 0, by: -1) {
-                    if i.isMultiple(of: 16) { try Task.checkCancellation() }
-                    for j in stride(from: b.count - 1, through: 0, by: -1) {
-                        lengths[i * width + j] =
-                            a[i].utf8.elementsEqual(b[j].utf8)
-                            ? 1 + lengths[(i + 1) * width + j + 1]
-                            : max(lengths[(i + 1) * width + j], lengths[i * width + j + 1])
-                    }
+            for i in stride(from: a.count - 1, through: 0, by: -1) {
+                if i.isMultiple(of: 16) { try Task.checkCancellation() }
+                for j in stride(from: b.count - 1, through: 0, by: -1) {
+                    lengths[i * width + j] =
+                        oldIDs[i] == newIDs[j]
+                        ? 1 + lengths[(i + 1) * width + j + 1]
+                        : max(lengths[(i + 1) * width + j], lengths[i * width + j + 1])
                 }
             }
             var i = 0
             var j = 0
             while i < a.count || j < b.count {
                 if (i + j).isMultiple(of: 1024) { try Task.checkCancellation() }
-                if i < a.count && j < b.count && a[i].utf8.elementsEqual(b[j].utf8) {
+                if i < a.count && j < b.count && oldIDs[i] == newIDs[j] {
                     append(a[i], .context)
                     i += 1
                     j += 1
@@ -125,6 +125,49 @@ public actor LineDiff: DiffComputing {
         }
         for line in old.suffix(suffix) { append(line, .context) }
         return DiffResult(lines: output, isCoarse: coarse)
+    }
+
+    /// Intern the smaller side of the matrix once. Swift String equality normalizes Unicode,
+    /// so both hashing and collision resolution must use the original bytes including the terminator.
+    private struct LineBytes: Hashable {
+        let text: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            var text = text
+            text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+        }
+    }
+
+    private static func matrixLineIDs(_ old: [String], _ new: [String]) throws -> ([Int], [Int]) {
+        if old.count > new.count {
+            let (right, left) = try matrixLineIDs(new, old)
+            return (left, right)
+        }
+        var identities = [LineBytes: Int](minimumCapacity: old.count)
+        var left: [Int] = []
+        left.reserveCapacity(old.count)
+        for (index, text) in old.enumerated() {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
+            let key = LineBytes(text: text)
+            let next = identities.count
+            if let id = identities[key] {
+                left.append(id)
+            } else {
+                identities[key] = next
+                left.append(next)
+            }
+        }
+        var right: [Int] = []
+        right.reserveCapacity(new.count)
+        for (index, text) in new.enumerated() {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
+            right.append(identities[LineBytes(text: text)] ?? -1)
+        }
+        return (left, right)
     }
 
     /// Myers finds small edit distances in large files without allocating an N×M matrix.

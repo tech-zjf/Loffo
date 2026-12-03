@@ -281,6 +281,26 @@
         }
       }
     },
+    "Outline grammar unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline grammar unavailable."
+          }
+        }
+      }
+    },
+    "Outline parser unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline parser unavailable."
+          }
+        }
+      }
+    },
     "PDF page %@": {
       "localizations": {
         "en": {
@@ -387,6 +407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The baseline tree is not available locally."
+          }
+        }
+      }
+    },
+    "The comparison exceeds the processing budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The comparison exceeds the processing budget."
           }
         }
       }

@@ -4,9 +4,33 @@ import Testing
 
 @testable import LoffoFeatures
 
+@Test @MainActor func comparisonPreviewRequiresTheSameHeadAndExactPath() throws {
+    let cache = PreviewCache()
+    let root = OpenedWorkspaceRoot(
+        url: URL(fileURLWithPath: "/project"), identity: .init(device: 1, inode: 5))
+    cache.acquire(workspace: root)
+    defer { cache.release(workspace: root) }
+    let generation = try #require(cache.generation(for: root))
+    let path = "caf\u{00E9}.swift"
+    cache.insert(
+        CodePresentation(text: "before", estimatedCacheBytes: 30), workspace: root, path: path,
+        comparison: true, comparisonRevision: "a", expanded: false, version: 1, generation: generation)
+
+    #expect(
+        cache.value(workspace: root, path: path, comparison: true, comparisonRevision: "b", expanded: false)
+            == nil)
+    #expect(
+        cache.value(
+            workspace: root, path: "cafe\u{0301}.swift", comparison: true,
+            comparisonRevision: "a", expanded: false) == nil)
+    #expect(
+        cache.value(workspace: root, path: path, comparison: true, comparisonRevision: "a", expanded: false)?
+            .text == "before")
+}
+
 @Test @MainActor func pdfPreviewCacheIsBudgetedAndReleasedWithWorkspaceLease() throws {
     let cache = PreviewCache()
-    let workspace = URL(fileURLWithPath: "/project-pdf")
+    let workspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project-pdf"), identity: nil)
     cache.acquire(workspace: workspace)
     let generation = try #require(cache.generation(for: workspace))
     let page = PDFPagePreview(
@@ -25,8 +49,8 @@ import Testing
 
 @Test @MainActor func previewCacheSeparatesModesAndEvictsWithinTheAppBudget() throws {
     let cache = PreviewCache(maximumEntries: 2, maximumBytes: 128)
-    let firstWorkspace = URL(fileURLWithPath: "/project-one")
-    let secondWorkspace = URL(fileURLWithPath: "/project-two")
+    let firstWorkspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project-one"), identity: nil)
+    let secondWorkspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project-two"), identity: nil)
     cache.acquire(workspace: firstWorkspace)
     cache.acquire(workspace: firstWorkspace)
     cache.acquire(workspace: secondWorkspace)
@@ -72,7 +96,7 @@ import Testing
 
 @Test @MainActor func invalidatedCacheRejectsAnOlderWindowsInFlightResult() throws {
     let cache = PreviewCache()
-    let workspace = URL(fileURLWithPath: "/project")
+    let workspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project"), identity: nil)
     cache.acquire(workspace: workspace)
     let oldGeneration = try #require(cache.generation(for: workspace))
     cache.remove(workspace: workspace, path: "file", comparison: true)
@@ -91,7 +115,7 @@ import Testing
 
 @Test @MainActor func previewCacheUsesProjectionEstimateAndReplacesTheOtherLayout() throws {
     let cache = PreviewCache(maximumEntries: 8, maximumBytes: 128)
-    let workspace = URL(fileURLWithPath: "/project")
+    let workspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project"), identity: nil)
     cache.acquire(workspace: workspace)
     let generation = try #require(cache.generation(for: workspace))
     cache.insert(
@@ -138,8 +162,8 @@ import Testing
 
 @Test @MainActor func invalidatingWorkspacePreviewsKeepsOtherWorkspaceAndRejectsOldResults() throws {
     let cache = PreviewCache()
-    let replacedWorkspace = URL(fileURLWithPath: "/replaced-project")
-    let otherWorkspace = URL(fileURLWithPath: "/other-project")
+    let replacedWorkspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/replaced-project"), identity: nil)
+    let otherWorkspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/other-project"), identity: nil)
     cache.acquire(workspace: replacedWorkspace)
     cache.acquire(workspace: otherWorkspace)
     let oldGeneration = try #require(cache.generation(for: replacedWorkspace))
@@ -179,7 +203,7 @@ import Testing
 
 @Test @MainActor func discardingPreviewsKeepsActiveValueAndRejectsOlderResults() throws {
     let cache = PreviewCache()
-    let workspace = URL(fileURLWithPath: "/project")
+    let workspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project"), identity: nil)
     cache.acquire(workspace: workspace)
     let generation = try #require(cache.generation(for: workspace))
     cache.insert(
@@ -199,8 +223,8 @@ import Testing
 
 @Test @MainActor func imagePreviewsShareWorkspaceLeasesAndStayWithinTheirOwnByteBudget() throws {
     let cache = PreviewCache(maximumEntries: 8, maximumBytes: 1_024)
-    let first = URL(fileURLWithPath: "/image-project")
-    let second = URL(fileURLWithPath: "/other-project")
+    let first = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/image-project"), identity: nil)
+    let second = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/other-project"), identity: nil)
     cache.acquire(workspace: first)
     cache.acquire(workspace: first)
     cache.acquire(workspace: second)
@@ -231,7 +255,7 @@ import Testing
 
 @Test @MainActor func releasedWorkspaceRejectsLatePresentationAndImageResults() throws {
     let cache = PreviewCache()
-    let workspace = URL(fileURLWithPath: "/closing-project")
+    let workspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/closing-project"), identity: nil)
     cache.acquire(workspace: workspace)
     let inFlightGeneration = try #require(cache.generation(for: workspace))
     cache.insert(

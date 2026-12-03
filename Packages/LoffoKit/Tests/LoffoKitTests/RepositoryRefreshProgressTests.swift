@@ -50,7 +50,10 @@ import Testing
     let clock = ContinuousClock()
     var rescans: [ContinuousClock.Instant] = []
     let probe = await hub.observeWorkspaceChanges(root) { change in
-        if case .rescan = change { rescans.append(clock.now) }
+        switch change {
+        case .rescan, .fileStructure: rescans.append(clock.now)
+        case .fileContents: break
+        }
     }
     defer { probe.cancel() }
     await closing.open(root)

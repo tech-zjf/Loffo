@@ -152,5 +152,83 @@
       "fixtureRechecked": true,
       "fixtureSHA256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d"
     }
-  ]
+  ],
+  "postFixReadiness": {
+    "appSHA256": "83a2817606d38b14ba78c571647b7d3febe95b4ed66e212cfb0414671da28a1c",
+    "version": "0.1.0",
+    "timestampUTC": "2026-12-03T03:52:33Z",
+    "environment": {
+      "chip": "Apple M5",
+      "machine": "Mac17,2",
+      "memoryBytes": 17179869184,
+      "powerSource": "AC Power",
+      "osBuild": "25G241"
+    },
+    "fixture": {
+      "tracked": 10000,
+      "changed": 100,
+      "bytes": 1120000,
+      "lines": 20000,
+      "baseTree": "31d93e1d2a9388a0c82336f96e02369b54a96437",
+      "changesSHA256": "ce91321ef9b930c76c19d06b25ce0f0ee04b6750d6681d8b73a9558e4422a3d6",
+      "sha256": "9dc67989cb17387a86c95e7f397db69570dce961489f54f81f5cd26f49fc840d"
+    },
+    "fixtureRechecked": true,
+    "screenHz": 60,
+    "windowWidthHeight": [
+      1280,
+      720
+    ],
+    "readiness": {
+      "appActive": true,
+      "unoccludedWindows": 1,
+      "nativeTextMatches": 1,
+      "textKit2": true,
+      "visibleLineIndex": 0,
+      "visibleLineSHA256": "a8a36cc148b4e28cfb1fcc85040232ce718b6ae2ba90922347613b69a262ceee",
+      "highlightedSyntax": true,
+      "syntaxSpans": 80000,
+      "git": {
+        "branch": "benchmark",
+        "changesCount": 100,
+        "changesError": "",
+        "listingWarning": "",
+        "monitoring": true,
+        "refreshing": false,
+        "usesGitListing": true
+      }
+    },
+    "settledSeconds": 30.002211583952885,
+    "initialForegroundChecks": [
+      {
+        "utc": "2026-12-03T03:53:03Z",
+        "reason": "Target must be foreground"
+      },
+      {
+        "utc": "2026-12-03T03:53:04Z",
+        "reason": "Target must be foreground"
+      },
+      {
+        "utc": "2026-12-03T03:53:05Z",
+        "reason": "Target must be foreground"
+      },
+      {
+        "utc": "2026-12-03T03:53:06Z",
+        "reason": "Target must be foreground"
+      },
+      {
+        "utc": "2026-12-03T03:53:07Z",
+        "reason": "Target must be foreground"
+      },
+      {
+        "utc": "2026-12-03T03:53:08Z",
+        "reason": "Target must be foreground"
+      }
+    ],
+    "lastObservedForeground": "another-application",
+    "sampleCount": 0,
+    "status": "incomplete",
+    "reason": "Target must be foreground",
+    "accepted60sInterval": false
+  }
 }

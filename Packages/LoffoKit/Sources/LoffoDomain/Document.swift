@@ -8,17 +8,23 @@ package struct SnapshotText: Sendable {
 
     package let containsCarriageReturn: Bool
     package let validatedLineCount: Int?
+    package let validatedUTF16Length: Int?
 
-    init(_ text: String, lineStarts: [Int]?, containsCarriageReturn: Bool, validatedLineCount: Int?) {
+    init(
+        _ text: String, lineStarts: [Int]?, containsCarriageReturn: Bool, validatedLineCount: Int?,
+        validatedUTF16Length: Int?
+    ) {
         self.text = text
         self.lineStarts = lineStarts
         self.containsCarriageReturn = containsCarriageReturn
         self.validatedLineCount = validatedLineCount
+        self.validatedUTF16Length = validatedUTF16Length
     }
 
     package init(_ text: String) {
         self.init(
-            text, lineStarts: nil, containsCarriageReturn: text.utf8.contains(13), validatedLineCount: nil)
+            text, lineStarts: nil, containsCarriageReturn: text.utf8.contains(13), validatedLineCount: nil,
+            validatedUTF16Length: nil)
     }
 
     package func validateComparisonLineEndings() throws {
@@ -230,6 +236,7 @@ public enum FileChangeKind: Sendable, Hashable {
     case deleted
     case renamed
     case conflicted
+    case indexDeleted
 
     public var marker: String {
         switch self {
@@ -238,6 +245,7 @@ public enum FileChangeKind: Sendable, Hashable {
         case .modified: "M"
         case .deleted: "D"
         case .renamed: "R"
+        case .indexDeleted: "D?"
         case .conflicted: "C"
         }
     }
@@ -249,6 +257,7 @@ public enum FileChangeKind: Sendable, Hashable {
         case .modified: "Modified"
         case .deleted: "Deleted"
         case .renamed: "Renamed"
+        case .indexDeleted: "Staged deletion with a local copy"
         case .conflicted: "Conflicted"
         }
     }
@@ -256,6 +265,7 @@ public enum FileChangeKind: Sendable, Hashable {
 
 public enum FileListingIssue: Sendable, Equatable {
     case gitListingFailed
+    case filteredPathsOmitted
 }
 
 public final class FileListing: Sendable {
@@ -310,7 +320,7 @@ public struct WorkspaceRootIdentity: Sendable, Hashable {
 }
 
 /// A provider binds its usable root URL and directory identity in one open operation.
-public struct OpenedWorkspaceRoot: Sendable {
+public struct OpenedWorkspaceRoot: Sendable, Hashable {
     public let url: URL
     public let identity: WorkspaceRootIdentity?
 
@@ -398,6 +408,7 @@ public protocol WorkspaceReading: Sendable {
     func repositoryObservationFiles(in root: URL) async throws -> [URL]
     func revalidateRepositoryObservationFiles(in root: URL) async throws -> [URL]
     func history(in root: URL, path: String) async throws -> [FileCommit]
+    func fileHistory(in root: URL, path: String) async throws -> FileHistorySnapshot
     func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage
@@ -424,6 +435,10 @@ public protocol WorkspaceReading: Sendable {
 }
 
 extension WorkspaceReading {
+    public func fileHistory(in root: URL, path: String) async throws -> FileHistorySnapshot {
+        FileHistorySnapshot(commits: try await history(in: root, path: path), revision: nil)
+    }
+
     public func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data {
         throw CocoaError(.featureUnsupported)
     }
@@ -475,6 +490,8 @@ public struct ComparisonInput: Sendable {
 /// Unknown, structural, dropped or coalesced events require a full rescan.
 public enum WorkspaceChange: Sendable {
     case fileContents([URL])
+    /// Known file paths were created, replaced or removed. Rebuild the listing while invalidating only those reviews.
+    case fileStructure([URL])
     case rescan
 }
 

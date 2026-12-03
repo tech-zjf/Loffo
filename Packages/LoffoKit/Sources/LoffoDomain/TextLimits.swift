@@ -22,7 +22,7 @@ public enum TextLimits {
         }
         return SnapshotText(
             text, lineStarts: indexed ? starts : nil, containsCarriageReturn: summary.containsCarriageReturn,
-            validatedLineCount: summary.count)
+            validatedLineCount: summary.count, validatedUTF16Length: summary.utf16Length)
     }
 
     private static func decodeUTF8(_ data: Data) throws -> String {
@@ -57,7 +57,7 @@ public enum TextLimits {
 
     @discardableResult private static func validateLines<S: Sequence>(
         in chunks: S, lineLimit: Int, onLineStart: (Int) -> Void
-    ) throws -> (count: Int, containsCarriageReturn: Bool) where S.Element == String {
+    ) throws -> (count: Int, containsCarriageReturn: Bool, utf16Length: Int) where S.Element == String {
         var hasCR = false
         var count = 1
         var width = 0
@@ -97,6 +97,6 @@ public enum TextLimits {
                 }
             }
         }
-        return (count, hasCR)
+        return (count, hasCR, offset)
     }
 }

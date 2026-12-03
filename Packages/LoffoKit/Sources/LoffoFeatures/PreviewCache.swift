@@ -10,20 +10,22 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
 /// The byte count is an estimate for cached values, not a cap on active UI or AppKit allocations.
 @MainActor public final class PreviewCache {
     private struct Key: Hashable {
-        let workspace: String
-        let path: String
+        let workspace: OpenedWorkspaceRoot
+        let path: Data
         let comparison: Bool
+        let comparisonRevision: String?
         let expanded: Bool
         let sideBySide: Bool
     }
     private struct Entry {
         let presentation: CodePresentation
         let version: UInt64
+        let refinement: UInt64
         let cost: Int
     }
     private struct ImageKey: Hashable {
-        let workspace: String
-        let path: String
+        let workspace: OpenedWorkspaceRoot
+        let path: Data
     }
     private struct ImageEntry {
         let preview: ImagePreview
@@ -40,8 +42,11 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     private var imageOrder: [ImageKey] = []
     private var pdfEntries: [ImageKey: PDFEntry] = [:]
     private var pdfOrder: [ImageKey] = []
-    private var workspaceLeases: [String: Int] = [:]
-    private var workspaceEpochs: [String: UUID] = [:]
+    private var workspaceLeases: [OpenedWorkspaceRoot: Int] = [:]
+    private var workspaceEpochs: [OpenedWorkspaceRoot: UUID] = [:]
+    let fileHistories = WorkspaceRevisionCache<[FileCommit]>(maximumBytes: 1_024 * 1_024, maximumEntries: 32)
+    let baselines = WorkspaceRevisionCache<BaselineSnapshot>(
+        maximumBytes: 8 * 1_024 * 1_024, maximumEntries: 16)
     private var cacheEpoch: UInt64 = 0
     public private(set) var bytes = 0
     public private(set) var imageBytes = 0
@@ -54,21 +59,21 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         self.maximumBytes = maximumBytes
     }
 
-    public func acquire(workspace: URL) {
-        let key = Self.workspaceKey(workspace)
+    public func acquire(workspace: OpenedWorkspaceRoot) {
+        let key = workspace
         workspaceLeases[key, default: 0] += 1
     }
 
-    public func generation(for workspace: URL) -> PreviewCacheGeneration? {
-        let key = Self.workspaceKey(workspace)
+    public func generation(for workspace: OpenedWorkspaceRoot) -> PreviewCacheGeneration? {
+        let key = workspace
         guard workspaceLeases[key] != nil else { return nil }
         let workspaceEpoch = workspaceEpochs[key] ?? UUID()
         workspaceEpochs[key] = workspaceEpoch
         return PreviewCacheGeneration(cacheEpoch: cacheEpoch, workspaceEpoch: workspaceEpoch)
     }
 
-    public func release(workspace: URL) {
-        let key = Self.workspaceKey(workspace)
+    public func release(workspace: OpenedWorkspaceRoot) {
+        let key = workspace
         guard let leases = workspaceLeases[key] else { return }
         if leases > 1 {
             workspaceLeases[key] = leases - 1
@@ -76,33 +81,53 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         }
         workspaceLeases.removeValue(forKey: key)
         workspaceEpochs.removeValue(forKey: key)
+        fileHistories.remove(workspace: key)
+        baselines.remove(workspace: key)
         removeEntries(where: { $0.workspace == key })
         removeImages(where: { $0.workspace == key })
         removePDFs(where: { $0.workspace == key })
     }
 
     public func value(
-        workspace: URL, path: String, comparison: Bool, expanded: Bool, sideBySide: Bool = false
+        workspace: OpenedWorkspaceRoot, path: String, comparison: Bool, comparisonRevision: String? = nil,
+        expanded: Bool, sideBySide: Bool = false
     ) -> CodePresentation? {
         let key = Key(
-            workspace: Self.workspaceKey(workspace), path: path,
-            comparison: comparison, expanded: expanded, sideBySide: sideBySide)
-        guard let entry = entries[key] else { return nil }
-        order.removeAll { $0 == key }
-        order.append(key)
+            workspace: workspace, path: Data(path.utf8),
+            comparison: comparison, comparisonRevision: comparisonRevision, expanded: expanded,
+            sideBySide: sideBySide)
+        return entry(for: key)?.presentation
+    }
+
+    func refinedReading(
+        workspace: OpenedWorkspaceRoot, path: String, snapshot: TextSnapshot
+    ) -> CodePresentation? {
+        let key = Key(
+            workspace: workspace, path: Data(path.utf8), comparison: false, comparisonRevision: nil,
+            expanded: false, sideBySide: false)
+        guard let entry = entry(for: key), entry.refinement > 0, entry.version == snapshot.version,
+            entry.presentation.readingContentID == snapshot.content.id
+        else { return nil }
         return entry.presentation
     }
 
-    public func imageValue(workspace: URL, path: String) -> ImagePreview? {
-        let key = ImageKey(workspace: Self.workspaceKey(workspace), path: path)
+    private func entry(for key: Key) -> Entry? {
+        guard let entry = entries[key] else { return nil }
+        order.removeAll { $0 == key }
+        order.append(key)
+        return entry
+    }
+
+    public func imageValue(workspace: OpenedWorkspaceRoot, path: String) -> ImagePreview? {
+        let key = ImageKey(workspace: workspace, path: Data(path.utf8))
         guard let entry = imageEntries[key] else { return nil }
         imageOrder.removeAll { $0 == key }
         imageOrder.append(key)
         return entry.preview
     }
 
-    public func pdfValue(workspace: URL, path: String) -> PDFPreview? {
-        let key = ImageKey(workspace: Self.workspaceKey(workspace), path: path)
+    public func pdfValue(workspace: OpenedWorkspaceRoot, path: String) -> PDFPreview? {
+        let key = ImageKey(workspace: workspace, path: Data(path.utf8))
         guard let entry = pdfEntries[key] else { return nil }
         pdfOrder.removeAll { $0 == key }
         pdfOrder.append(key)
@@ -110,12 +135,12 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     }
 
     public func insertImage(
-        _ preview: ImagePreview, workspace: URL, path: String,
+        _ preview: ImagePreview, workspace: OpenedWorkspaceRoot, path: String,
         generation expectedGeneration: PreviewCacheGeneration
     ) {
-        let workspaceKey = Self.workspaceKey(workspace)
+        let workspaceKey = workspace
         guard isCurrent(expectedGeneration, workspace: workspaceKey) else { return }
-        let key = ImageKey(workspace: workspaceKey, path: path)
+        let key = ImageKey(workspace: workspaceKey, path: Data(path.utf8))
         let cost = preview.thumbnailData.count
         guard cost > 0, cost <= 8 * 1_024 * 1_024 else { return }
         if let previous = imageEntries.removeValue(forKey: key) { imageBytes -= previous.cost }
@@ -132,12 +157,12 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     }
 
     public func insertPDF(
-        _ preview: PDFPreview, workspace: URL, path: String,
+        _ preview: PDFPreview, workspace: OpenedWorkspaceRoot, path: String,
         generation expectedGeneration: PreviewCacheGeneration
     ) {
-        let workspaceKey = Self.workspaceKey(workspace)
+        let workspaceKey = workspace
         guard isCurrent(expectedGeneration, workspace: workspaceKey) else { return }
-        let key = ImageKey(workspace: workspaceKey, path: path)
+        let key = ImageKey(workspace: workspaceKey, path: Data(path.utf8))
         let cost = preview.pages.reduce(0) { $0 + $1.thumbnailData.count }
         guard cost > 0, cost <= PDFPreviewLimits.maximumTotalThumbnailBytes else { return }
         if let previous = pdfEntries.removeValue(forKey: key) { pdfBytes -= previous.cost }
@@ -154,20 +179,21 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     }
 
     public func insert(
-        _ presentation: CodePresentation, workspace: URL, path: String, comparison: Bool,
-        expanded: Bool, sideBySide: Bool = false, version: UInt64,
+        _ presentation: CodePresentation, workspace: OpenedWorkspaceRoot, path: String, comparison: Bool,
+        comparisonRevision: String? = nil, expanded: Bool, sideBySide: Bool = false,
+        version: UInt64, refinement: UInt64 = 0,
         generation expectedGeneration: PreviewCacheGeneration
     ) {
-        let workspaceKey = Self.workspaceKey(workspace)
+        let workspaceKey = workspace
         guard isCurrent(expectedGeneration, workspace: workspaceKey) else { return }
         let key = Key(
-            workspace: workspaceKey, path: path,
-            comparison: comparison, expanded: expanded, sideBySide: sideBySide)
+            workspace: workspaceKey, path: Data(path.utf8),
+            comparison: comparison, comparisonRevision: comparisonRevision, expanded: expanded,
+            sideBySide: sideBySide)
         if let previous = entries[key],
             previous.version > version
-                || (previous.version == version && !previous.presentation.syntax.isEmpty
-                    && presentation.syntax.isEmpty
-                    && previous.presentation.text.utf8.elementsEqual(presentation.text.utf8))
+                || (previous.version == version && previous.refinement > refinement
+                    && previous.presentation.readingContentID == presentation.readingContentID)
         {
             return
         }
@@ -176,6 +202,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         if let old = entries.removeValue(forKey: key) { bytes -= old.cost }
         let otherLayout = Key(
             workspace: key.workspace, path: key.path, comparison: key.comparison,
+            comparisonRevision: key.comparisonRevision,
             expanded: key.expanded, sideBySide: !key.sideBySide)
         if let old = entries.removeValue(forKey: otherLayout) {
             bytes -= old.cost
@@ -187,13 +214,15 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
             let oldest = order.removeFirst()
             if let old = entries.removeValue(forKey: oldest) { bytes -= old.cost }
         }
-        entries[key] = Entry(presentation: presentation, version: version, cost: cost)
+        entries[key] = Entry(presentation: presentation, version: version, refinement: refinement, cost: cost)
         order.append(key)
         bytes += cost
     }
 
     public func removeAll() {
         cacheEpoch &+= 1
+        fileHistories.removeAll()
+        baselines.removeAll()
         workspaceEpochs.removeAll()
         entries.removeAll()
         order.removeAll()
@@ -206,16 +235,17 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         pdfBytes = 0
     }
 
-    public func remove(workspace: URL, path: String, comparison: Bool) {
-        let workspace = Self.workspaceKey(workspace)
+    public func remove(workspace: OpenedWorkspaceRoot, path: String, comparison: Bool) {
+        let path = Data(path.utf8)
         workspaceEpochs[workspace] = UUID()
         removeEntries { $0.workspace == workspace && $0.path == path && $0.comparison == comparison }
         removeImages { $0.workspace == workspace && $0.path == path }
         removePDFs { $0.workspace == workspace && $0.path == path }
     }
 
-    func invalidate(workspace: URL) {
-        let workspace = Self.workspaceKey(workspace)
+    func invalidate(workspace: OpenedWorkspaceRoot) {
+        fileHistories.remove(workspace: workspace)
+        baselines.remove(workspace: workspace)
         workspaceEpochs[workspace] = UUID()
         removeEntries { $0.workspace == workspace }
         removeImages { $0.workspace == workspace }
@@ -245,14 +275,10 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         pdfOrder.removeAll(where: predicate)
     }
 
-    private func isCurrent(_ generation: PreviewCacheGeneration, workspace: String) -> Bool {
+    func isCurrent(_ generation: PreviewCacheGeneration, workspace: OpenedWorkspaceRoot) -> Bool {
         workspaceLeases[workspace] != nil
             && generation.cacheEpoch == cacheEpoch
             && generation.workspaceEpoch == workspaceEpochs[workspace]
-    }
-
-    private static func workspaceKey(_ workspace: URL) -> String {
-        workspace.standardizedFileURL.path
     }
 
 }

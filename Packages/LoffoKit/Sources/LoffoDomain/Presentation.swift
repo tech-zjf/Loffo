@@ -85,6 +85,7 @@ public struct CodePresentation: Sendable {
     public let text: String
     package private(set) var readingContentID: UUID?
     package private(set) var readingLineStarts: [Int]?
+    package private(set) var readingUTF16Length: Int?
     package private(set) var diffLineStarts: [Int]?
     public let syntax: [SyntaxSpan]
     public let syntaxLimited: Bool
@@ -149,5 +150,6 @@ public struct CodePresentation: Sendable {
                 + (snapshot.content.lineStarts?.count ?? 0) * MemoryLayout<Int>.stride)
         readingContentID = snapshot.content.id
         readingLineStarts = snapshot.content.lineStarts
+        readingUTF16Length = snapshot.content.validatedUTF16Length
     }
 }

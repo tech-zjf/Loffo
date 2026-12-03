@@ -71,6 +71,14 @@ public actor LocalWorkspace: WorkspaceReading {
         environmentOverride = nil
         revalidationDelayNanoseconds = 10_000_000
     }
+
+    public init(gitCandidates: [URL], previewAdmission: WorkAdmission) {
+        documents = DocumentStore(io: BoundedIO())
+        self.previewAdmission = previewAdmission
+        git = gitCandidates.isEmpty ? nil : GitRunner(candidates: gitCandidates)
+        environmentOverride = nil
+        revalidationDelayNanoseconds = 10_000_000
+    }
     init(
         gitExecutable: URL?, environment: [String: String],
         gitTimeoutNanoseconds: UInt64 = IsolatedGitProcess.defaultTimeoutNanoseconds,
@@ -186,6 +194,15 @@ public actor LocalWorkspace: WorkspaceReading {
     public func pdfPreview(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> PDFPreview {
+        try await pdfPreview(
+            in: root, path: path, expectedRootIdentity: expectedRootIdentity,
+            decode: PDFPreviewDecoder.decode)
+    }
+
+    func pdfPreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?,
+        decode: @escaping @Sendable (Data) throws -> PDFPreview
+    ) async throws -> PDFPreview {
         let reservedBytes = PDFPreviewLimits.maximumWorkingBytes
         try await previewAdmission.acquire(bytes: reservedBytes)
         do {
@@ -200,10 +217,17 @@ public actor LocalWorkspace: WorkspaceReading {
                 throw failure
             }
             try Task.checkCancellation()
-            let decode = Task.detached(priority: .userInitiated) {
-                try PDFPreviewDecoder.decode(data)
+            let worker = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                return try decode(data)
             }
-            let preview = try await decode.value
+            let result = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: {
+                worker.cancel()
+            }
+            try Task.checkCancellation()
+            let preview = try result.get()
             await previewAdmission.release(bytes: reservedBytes)
             return preview
         } catch {
@@ -276,8 +300,7 @@ public actor LocalWorkspace: WorkspaceReading {
     public func repositoryObservationRoots(in root: URL) async throws -> [URL] {
         guard let git else { return [] }
         var roots: Set<URL> = []
-        // Parent .gitattributes files affect a project opened below the worktree root.
-        for (index, argument) in ["--absolute-git-dir", "--git-common-dir", "--show-toplevel"].enumerated() {
+        for (index, argument) in ["--absolute-git-dir", "--git-common-dir"].enumerated() {
             let result = try await git.run(["rev-parse", argument], at: root)
             if result.status != 0, index == 0 { return [] }
             guard result.status == 0, var path = String(data: result.data, encoding: .utf8),
@@ -427,6 +450,21 @@ public actor LocalWorkspace: WorkspaceReading {
         topPath.removeLast()
         let base = URL(fileURLWithPath: topPath, isDirectory: true)
         var files: Set<URL> = []
+        // Only these ancestor files affect a nested project's paths. Watching the entire parent
+        // worktree would fan out every sibling package save to all open project windows.
+        var ancestor = root.standardizedFileURL
+        let worktreePath = base.standardizedFileURL.path
+        while ancestor.path != worktreePath,
+            ancestor.path.hasPrefix(worktreePath == "/" ? "/" : worktreePath + "/")
+        {
+            ancestor.deleteLastPathComponent()
+            files.insert(ancestor.appendingPathComponent(".gitattributes"))
+            files.insert(ancestor.appendingPathComponent(".gitignore"))
+        }
+        if root.standardizedFileURL.path != worktreePath {
+            files.insert(base.appendingPathComponent(".gitmodules"))
+            files.insert(base.appendingPathComponent(".git"))
+        }
         if configured.status == 0 {
             guard configured.data.last == 0,
                 let path = String(data: configured.data.dropLast(), encoding: .utf8), !path.isEmpty
@@ -572,7 +610,7 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     private func scanFiles(in root: URL) async throws -> FileListing {
-        if let git {
+        if let git, try await git.isAvailable() {
             let result: CommandOutput
             do {
                 result = try await git.run(
@@ -585,7 +623,13 @@ public actor LocalWorkspace: WorkspaceReading {
             }
             return try await fallbackAfterGitListingFailure(in: root, git: git)
         }
-        // Git missing, unsupported, or folder is not a repository: browsing still works.
+        // A workspace with repository metadata cannot claim an ordinary, Git-aware listing.
+        let hasPossibleRepository = try await io.run {
+            Self.gitMetadataPresence(inAncestorsOf: root) != .absent
+        }
+        if hasPossibleRepository {
+            return try await limitedFilesystemListing(in: root)
+        }
         return try await io.runCancellable { isCancelled in
             try Self.enumerate(root, isCancelled: isCancelled)
         }
@@ -708,61 +752,154 @@ public actor LocalWorkspace: WorkspaceReading {
         try await sharedScan(root: root, kind: .changes) { try await self.scanChanges(in: root) }
     }
 
-    private func scanChanges(in root: URL) async throws -> FileListing {
+    private func scanChanges(in root: URL, inspectSubmodules: Bool = true) async throws -> FileListing {
         guard let git else { throw WorkspaceFailure.unavailable("Git is unavailable for this folder.") }
         let commit = try await Self.headRevision(git, in: root)
-        // Fail closed before any worktree conversion if a filter driver is configured.
-        let config = try await git.run(["config", "--null", "--get-regexp", "^filter\\."], at: root)
-        guard config.status == 1 else {
-            throw WorkspaceFailure.unsupportedComparison(
-                "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable."
-            )
-        }
-        let tracked: CommandOutput
+        // Select only paths whose current attributes permit Git to inspect the worktree without
+        // a filter. Detect omitted paths separately using metadata-only commands.
+        let unborn = commit.hasPrefix("unborn:")
+        async let index = git.listChanges(
+            ["ls-files", "-z", "--format=%(objectmode) %(stage)%x09%(path)"], in: .readable, at: root)
+        async let untrackedListing = git.listChanges(
+            ["ls-files", "--others", "--exclude-standard", "-z"], in: .readable, at: root)
+        async let filtered = git.listChanges(
+            ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], in: .filtered, at: root)
+        var tracked: CommandOutput
         let missing: CommandOutput?
-        if commit.hasPrefix("unborn:") {
-            tracked = try await git.run(["ls-files", "--stage", "-z", "--", "."], at: root)
-            missing = try await git.run(["ls-files", "--deleted", "-z", "--", "."], at: root)
+        if unborn {
+            tracked = try await git.listChanges(["ls-files", "--stage", "-z"], in: .readable, at: root)
+            missing = try await git.listChanges(["ls-files", "--deleted", "-z"], in: .readable, at: root)
         } else {
-            tracked = try await git.run(
-                [
-                    "diff", "--no-ext-diff", "--no-textconv", "--raw", "--no-renames", "-z", commit,
-                    "--relative", "--", ".",
-                ], at: root)
+            tracked = try await git.compareWorktree(at: root, revision: commit)
             missing = nil
         }
         guard tracked.status == 0, missing?.status ?? 0 == 0 else {
             throw WorkspaceFailure.unavailable("Changed files could not be listed.")
         }
-        let untracked = try await git.run(
-            ["ls-files", "--others", "--exclude-standard", "-z", "--", "."], at: root)
+        let untracked = try await untrackedListing
         guard untracked.status == 0 else {
             throw WorkspaceFailure.unavailable("Untracked files could not be listed.")
         }
-        let unmerged = try await git.run(["ls-files", "-u", "-z", "--", "."], at: root)
-        guard unmerged.status == 0 else {
+        let indexListing = try await index
+        guard indexListing.status == 0 else {
             throw WorkspaceFailure.unavailable("Unmerged index entries could not be listed.")
         }
-        let checked = try await git.run(["config", "--null", "--get-regexp", "^filter\\."], at: root)
-        guard checked.status == config.status, checked.data == config.data else {
-            throw WorkspaceFailure.unsupportedComparison(
-                "Git configuration changed during the scan. Reload to retry.")
+        let indexEntries = GitPathListing.indexEntries(indexListing.data)
+        let excluded = try await filtered
+        guard excluded.status == 0 else {
+            throw WorkspaceFailure.unavailable("Changed files could not be listed.")
         }
-        guard try await Self.headRevision(git, in: root) == commit else {
-            throw WorkspaceFailure.unavailable("HEAD changed during the scan. Reload to retry.")
+        var excludesFilteredPaths = !excluded.data.isEmpty
+        if !unborn && !excludesFilteredPaths {
+            // A staged deletion may exist only in HEAD. This query never opens a worktree file.
+            let deleted = try await git.listChanges(
+                [
+                    "diff-index", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
+                    commit,
+                ],
+                in: .filtered, at: root)
+            guard deleted.status == 0 || deleted.status == 1 else {
+                throw WorkspaceFailure.unavailable("Changed files could not be listed.")
+            }
+            excludesFilteredPaths = deleted.status == 1
+        }
+        var nestedIsLimited = !inspectSubmodules && !indexEntries.gitlinks.isEmpty
+        if inspectSubmodules && !unborn && !indexEntries.gitlinks.isEmpty {
+            let expanded = try await inspectGitlinks(indexEntries.gitlinks, in: root, tracked: tracked.data)
+            tracked = CommandOutput(status: 0, data: expanded.data, error: "")
+            nestedIsLimited = expanded.isLimited
         }
         let listing: FileListing
         if let missing {
             listing = GitPathListing.initial(
                 cached: tracked.data, missing: missing.data, untracked: untracked.data,
-                unmerged: unmerged.data)
+                unmerged: indexEntries.unmerged)
         } else {
             listing = GitPathListing.changes(
-                tracked: tracked.data, untracked: untracked.data, unmerged: unmerged.data)
+                tracked: tracked.data, untracked: untracked.data, unmerged: indexEntries.unmerged)
+        }
+        let files = try await identifyIgnoredLocalCopies(in: listing.files, root: root, git: git)
+        guard try await Self.headRevision(git, in: root) == commit else {
+            throw WorkspaceFailure.unavailable("HEAD changed during the scan. Reload to retry.")
         }
         return FileListing(
-            files: listing.files, isLimited: listing.isLimited, usesGitIgnore: listing.usesGitIgnore,
-            revision: commit)
+            files: files,
+            isLimited: listing.isLimited || indexEntries.isLimited || nestedIsLimited,
+            usesGitIgnore: listing.usesGitIgnore,
+            revision: commit, issue: excludesFilteredPaths ? .filteredPathsOmitted : nil)
+    }
+
+    /// A staged removal can leave a working copy that is now ignored. Ask about deleted paths only:
+    /// walking every ignored dependency or build directory would overwhelm the ordinary change scan.
+    private func identifyIgnoredLocalCopies(in files: [ProjectFile], root: URL, git: GitRunner) async throws
+        -> [ProjectFile]
+    {
+        let deleted = files.filter { $0.changeKind == .deleted }
+        guard !deleted.isEmpty else { return files }
+        var copies: Set<Data> = []
+        var paths = deleted[...]
+        while !paths.isEmpty {
+            var arguments = [
+                "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", "--",
+            ]
+            var bytes = 0
+            while let first = paths.first, bytes < 32 * 1_024 {
+                arguments.append(first.path)
+                bytes += first.path.utf8.count + 1
+                paths = paths.dropFirst()
+            }
+            let ignored = try await git.run(arguments, at: root)
+            guard ignored.status == 0 else {
+                throw WorkspaceFailure.unavailable("Untracked files could not be listed.")
+            }
+            copies.formUnion(ignored.data.split(separator: 0).map(Data.init))
+        }
+        guard !copies.isEmpty else { return files }
+        return files.map { file in
+            guard file.changeKind == .deleted, copies.contains(Data(file.path.utf8)) else { return file }
+            return ProjectFile(
+                path: file.path, changeKind: .indexDeleted, hasModeChange: file.hasModeChange,
+                hasUnsupportedGitType: file.hasUnsupportedGitType)
+        }
+    }
+
+    private func inspectGitlinks(_ gitlinks: [String], in root: URL, tracked: Data) async throws
+        -> (data: Data, isLimited: Bool)
+    {
+        // Git's automatic dirtiness check runs status in the child repository, where the child
+        // can select its own filter and helper configuration. Scan direct children with the same
+        // bounded worktree reader. A deeper or larger set is reported as incomplete.
+        let maximumDirectWorktrees = 8
+        var isLimited = gitlinks.count > maximumDirectWorktrees
+        var tracked = tracked
+        let alreadyChanged = Set(
+            tracked.split(separator: 0).dropFirst().enumerated().compactMap {
+                $0.offset.isMultiple(of: 2) ? Data($0.element) : nil
+            })
+        for path in gitlinks.prefix(maximumDirectWorktrees) where !alreadyChanged.contains(Data(path.utf8)) {
+            try Task.checkCancellation()
+            let child = root.appendingPathComponent(path, isDirectory: true)
+            let present = try await io.run {
+                child.resolvingSymlinksInPath()
+                    == root.resolvingSymlinksInPath().appendingPathComponent(path, isDirectory: true)
+                    && FileManager.default.fileExists(atPath: child.appendingPathComponent(".git").path)
+            }
+            guard present else { continue }
+            do {
+                let changes = try await scanChanges(in: child, inspectSubmodules: false)
+                isLimited = isLimited || changes.isLimited || changes.issue != nil
+                if !changes.files.isEmpty {
+                    tracked.append(contentsOf: ":160000 160000 0 0 M\0".utf8)
+                    tracked.append(contentsOf: path.utf8)
+                    tracked.append(0)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                isLimited = true
+            }
+        }
+        return (tracked, isLimited)
     }
 
     private static func headRevision(_ git: GitRunner, in root: URL) async throws -> String {
@@ -791,9 +928,13 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     public func history(in root: URL, path: String) async throws -> [FileCommit] {
-        guard let git else { return [] }
+        try await fileHistory(in: root, path: path).commits
+    }
+
+    public func fileHistory(in root: URL, path: String) async throws -> FileHistorySnapshot {
+        guard let git else { return FileHistorySnapshot(commits: [], revision: nil) }
         let revision = try await Self.headRevision(git, in: root)
-        if revision.hasPrefix("unborn:") { return [] }
+        if revision.hasPrefix("unborn:") { return FileHistorySnapshot(commits: [], revision: revision) }
         let result = try await git.run(
             ["log", "-3", "--format=%h%x00%ct%x00%s%x00", revision, "--", path], at: root)
         guard result.status == 0 else { throw WorkspaceFailure.unavailable("File history is unavailable.") }
@@ -818,7 +959,7 @@ public actor LocalWorkspace: WorkspaceReading {
                     committedAt: Date(timeIntervalSince1970: seconds)))
             index += 3
         }
-        return commits
+        return FileHistorySnapshot(commits: commits, revision: revision)
     }
 
     public func repositoryHistory(

@@ -1,44 +1,72 @@
 #!/bin/bash
 set -euo pipefail
+umask 022
 root=$(cd "$(dirname "$0")/.." && pwd)
-configuration=${1:-release}
-case "$configuration" in debug|release) ;; *) echo 'Usage: build-app.sh [debug|release]' >&2; exit 2;; esac
-
+mode=${1:-release}
+configuration=release
 app_name=Loffo
-if [ "$configuration" = debug ]; then
-    app_name=Loffo-Debug
+output=${LOFFO_BUILD_OUTPUT:-$root/build}
+case "$mode" in
+    debug) configuration=debug; app_name=Loffo-Debug ;;
+    release) ;;
+    distribution) output=${LOFFO_BUILD_OUTPUT:-$root/build/distribution-app} ;;
+    *) echo 'Usage: build-app.sh [debug|release|distribution]' >&2; exit 2 ;;
+esac
+if [[ "$output" != /* ]]; then
+    echo 'LOFFO_BUILD_OUTPUT must be an absolute path.' >&2
+    exit 2
 fi
-app="$root/build/$app_name.app"
 
 signing_identity=${LOFFO_CODESIGN_IDENTITY:-}
-if [ -z "$signing_identity" ]; then
-    development_identities=$(security find-identity -v -p codesigning \
-        | awk '/Apple Development:/ { print $2 }')
-    identity_count=$(printf '%s\n' "$development_identities" | awk 'NF { count += 1 } END { print count + 0 }')
-    if [ "$identity_count" -eq 1 ]; then
-        signing_identity=$(printf '%s\n' "$development_identities" | awk 'NF { print; exit }')
-    elif [ "$identity_count" -gt 1 ]; then
-        echo 'Multiple valid Apple Development identities were found. Set LOFFO_CODESIGN_IDENTITY to select one stable identity.' >&2
-        exit 1
-    fi
-fi
+keychain=${LOFFO_CODESIGN_KEYCHAIN:-}
+case "$mode" in
+    debug) signing_identity=${signing_identity:--} ;;
+    release)
+        if [ -z "$signing_identity" ] && [ "${LOFFO_ALLOW_ADHOC_RELEASE:-0}" = 1 ]; then
+            signing_identity=-
+        fi
+        if [ -z "$signing_identity" ]; then
+            identities=$(security find-identity -v -p codesigning ${keychain:+"$keychain"} \
+                | awk '/Apple Development:/ { print $2 }')
+            if [ -z "$identities" ] || [[ "$identities" = *$'\n'* ]]; then
+                echo 'Select a stable identity with LOFFO_CODESIGN_IDENTITY or opt into a disposable build with LOFFO_ALLOW_ADHOC_RELEASE=1.' >&2
+                exit 1
+            fi
+            signing_identity=$identities
+        fi
+        if [ "$signing_identity" = - ] && [ "${LOFFO_ALLOW_ADHOC_RELEASE:-0}" != 1 ]; then
+            echo 'Ad-hoc Release builds require LOFFO_ALLOW_ADHOC_RELEASE=1.' >&2
+            exit 1
+        fi
+        ;;
+    distribution)
+        if ! [[ "$signing_identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+            echo 'Set LOFFO_CODESIGN_IDENTITY to the SHA-1 hash of a Developer ID Application identity.' >&2
+            exit 1
+        fi
+        if ! security find-identity -v -p codesigning ${keychain:+"$keychain"} \
+            | awk -v identity="$signing_identity" \
+                'toupper($2) == toupper(identity) && /"Developer ID Application:/ { found = 1 } END { exit !found }'; then
+            echo 'The configured Developer ID Application identity is unavailable.' >&2
+            exit 1
+        fi
+        if ! [[ "${LOFFO_RELEASE_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ \
+             && "${LOFFO_RELEASE_BUILD:-}" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Use scripts/release-app.sh to set the distribution version and build number.' >&2
+            exit 1
+        fi
+        ;;
+esac
 
-allow_adhoc=false
-if [ -z "$signing_identity" ]; then
-    if [ "$configuration" = release ] && [ "${LOFFO_ALLOW_ADHOC_RELEASE:-0}" != 1 ]; then
-        echo 'Release build requires a stable Apple Development identity. Set LOFFO_CODESIGN_IDENTITY or explicitly set LOFFO_ALLOW_ADHOC_RELEASE=1 for a disposable build.' >&2
-        exit 1
-    fi
-    allow_adhoc=true
-fi
-
-swift build --package-path "$root/Apps/Loffo" -c "$configuration" --only-use-versions-from-resolved-file
-bin=$(swift build --package-path "$root/Apps/Loffo" -c "$configuration" --show-bin-path)
-mkdir -p "$root/build"
-staging_directory=$(mktemp -d "$root/build/.Loffo-build.XXXXXX")
+swift_options=(--package-path "$root/Apps/Loffo" -c "$configuration" --only-use-versions-from-resolved-file)
+swift build "${swift_options[@]}"
+bin=$(swift build "${swift_options[@]}" --show-bin-path)
+mkdir -p "$output"
+app="$output/$app_name.app"
+staging_directory=$(mktemp -d "$output/.Loffo-build.XXXXXX")
 staging="$staging_directory/Loffo.app"
 backup="$staging_directory/previous.app"
-publish_lock="$root/build/.$app_name-publish.lock"
+publish_lock="$output/.$app_name-publish.lock"
 owns_publish_lock=false
 mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
 cleanup() {
@@ -65,22 +93,35 @@ done
 iconutil -c icns "$iconset" -o "$staging/Contents/Resources/Loffo.icns"
 sips -Z 256 "$transparent_icon" --out "$staging/Contents/Resources/LoffoMark.png" >/dev/null
 cp "$root/LICENSE" "$staging/Contents/Resources/LICENSE"
-cp "$root/Apps/Loffo/Info.plist" "$staging/Contents/Info.plist"
+plist="$staging/Contents/Info.plist"
+cp "$root/Apps/Loffo/Info.plist" "$plist"
+case "$mode" in
+    debug)
+        plutil -replace CFBundleIdentifier -string app.loffo.prototype.debug "$plist"
+        plutil -replace CFBundleName -string 'Loffo Debug' "$plist"
+        plutil -replace CFBundleDisplayName -string 'Loffo Debug' "$plist"
+        ;;
+    release) ;;
+    distribution)
+        plutil -replace CFBundleShortVersionString -string "$LOFFO_RELEASE_VERSION" "$plist"
+        plutil -replace CFBundleVersion -string "$LOFFO_RELEASE_BUILD" "$plist"
+        ;;
+esac
 printf 'APPL????' > "$staging/Contents/PkgInfo"
 
-if [ "$allow_adhoc" = false ]; then
-    # Stable signing identity and identifier let macOS retain the folder authorization.
-    codesign --force --sign "$signing_identity" "$staging" >/dev/null
+signing_flags=(--force --sign "$signing_identity")
+if [ -n "$keychain" ]; then signing_flags+=(--keychain "$keychain"); fi
+if [ "$mode" = distribution ]; then signing_flags+=(--options runtime --timestamp); fi
+codesign "${signing_flags[@]}" "$staging" >/dev/null
+if [ "$mode" = distribution ]; then
     signature=$(codesign -dv --verbose=4 "$staging" 2>&1)
-    if [[ "$signature" == *$'Signature=adhoc'* ]]; then
-        echo 'The configured signing identity produced an ad-hoc signature; refusing the build.' >&2
+    if [[ "$signature" != *"Authority=Developer ID Application:"* ]]; then
+        echo 'Distribution requires signing with a Developer ID Application certificate.' >&2
         exit 1
     fi
-else
-    codesign --force --sign - "$staging" >/dev/null
-    if [ "$configuration" = release ]; then
-        echo 'Warning: explicitly allowed ad-hoc Release build; macOS folder authorization may not survive rebuilds.' >&2
-    fi
+fi
+if [ "$mode" = release ] && [ "$signing_identity" = - ]; then
+    echo 'Ad-hoc Release build. macOS folder authorization may not survive rebuilds.' >&2
 fi
 codesign --verify --deep --strict --verbose=2 "$staging" >/dev/null
 

@@ -1,0 +1,37 @@
+name: Check Loffo
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS checks
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+          git --version
+      - name: Check source, test behavior and build the app
+        run: scripts/check.sh
+      - name: Open a file in the relocated app
+        run: python3 scripts/smoke-app.py build/Loffo-Debug.app
+      - name: Verify optimized packaging without signing credentials
+        env:
+          LOFFO_ALLOW_ADHOC_RELEASE: '1'
+        run: scripts/build-app.sh release

@@ -1,4 +1,5 @@
 import Foundation
+import LoffoDesignSystem
 import LoffoDomain
 import SwiftUI
 
@@ -16,8 +17,8 @@ public struct EditorSyntaxTheme: Sendable, Equatable {
     ])
 
     public init(colors: [SyntaxKind: String], foreground: String = "000950") {
-        self.colors = colors
-        foregroundHex = foreground
+        self.colors = colors.mapValues(ReadingRGB.readableInk)
+        foregroundHex = ReadingRGB.readableInk(foreground)
     }
 
     public func color(for kind: SyntaxKind) -> Color {

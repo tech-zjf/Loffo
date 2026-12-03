@@ -3,6 +3,41 @@ import LoffoDomain
 
 /// Git paths are byte strings. Only expose paths the reader can identify unambiguously.
 enum GitPathListing {
+    struct IndexEntries {
+        var unmerged = Data()
+        var gitlinks: [String] = []
+        var isLimited = false
+    }
+
+    /// `ls-files --format=%(objectmode) %(stage)%x09%(path) -z` avoids loading every object ID.
+    static func indexEntries(_ data: Data) -> IndexEntries {
+        var result = IndexEntries()
+        for record in data.split(separator: 0) {
+            guard record.count > 9, record[record.startIndex + 8] == 9 else {
+                result.isLimited = true
+                continue
+            }
+            let mode = record.prefix(6)
+            let stage = record[record.startIndex + 7]
+            if stage != 48 {
+                result.unmerged.append(contentsOf: record)
+                result.unmerged.append(0)
+            } else if mode.elementsEqual("160000".utf8) {
+                let rawPath = record.dropFirst(9)
+                guard let path = String(data: rawPath, encoding: .utf8),
+                    path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({
+                        !$0.isEmpty && $0 != "." && $0 != ".."
+                    })
+                else {
+                    result.isLimited = true
+                    continue
+                }
+                result.gitlinks.append(path)
+            }
+        }
+        return result
+    }
+
     private struct Paths {
         var files: [String: ProjectFile] = [:]
         var ambiguous: Set<String> = []
@@ -23,7 +58,9 @@ enum GitPathListing {
                 return
             }
             files[file.path] = ProjectFile(
-                path: file.path, changeKind: file.changeKind,
+                path: file.path,
+                changeKind: existing.changeKind == .deleted && file.changeKind == .untracked
+                    ? .indexDeleted : file.changeKind,
                 hasModeChange: existing.hasModeChange || file.hasModeChange,
                 hasUnsupportedGitType: existing.hasUnsupportedGitType || file.hasUnsupportedGitType)
         }

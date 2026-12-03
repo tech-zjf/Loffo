@@ -109,7 +109,7 @@ struct QuickOpenPanel: View {
             do {
                 let previousHistory = tieHistory
                 let (found, updatedHistory) = try await admission.run(
-                    memory: .estimate(index.searchWorkingBytes)
+                    memory: .estimate(index.searchWorkingBytes), urgency: .interactive
                 ) {
                     var history = previousHistory
                     let result = index.search(request.query, reusing: &history)

@@ -45,6 +45,7 @@ public struct CodeEditor: NSViewRepresentable {
     public let presentation: CodePresentation
     public let navigation: CodeNavigation?
     public let accessibilityName: String
+    private let readingSession: EditorReadingSession?
     public let syntaxTheme: EditorSyntaxTheme
     public let diffSide: CodeDiffSide?
     public let viewportLink: LinkedEditorViewport?
@@ -54,8 +55,9 @@ public struct CodeEditor: NSViewRepresentable {
         presentation: CodePresentation, navigation: CodeNavigation? = nil, accessibilityName: String = "Code",
         syntaxTheme: EditorSyntaxTheme = .standard, diffSide: CodeDiffSide? = nil,
         viewportLink: LinkedEditorViewport? = nil, processingAdmission: WorkAdmission = WorkAdmission(),
-        editorContentIndexCache: EditorContentIndexCache? = nil
+        editorContentIndexCache: EditorContentIndexCache? = nil, readingSession: EditorReadingSession? = nil
     ) {
+        self.readingSession = readingSession
         self.presentation = presentation
         self.navigation = navigation
         self.accessibilityName = accessibilityName
@@ -101,6 +103,7 @@ public struct CodeEditor: NSViewRepresentable {
         scroll.documentView = text
         let surface = EditorSurface(scroll: scroll, gutterWidth: Self.gutterWidth(diffSide))
         surface.diffSide = diffSide
+        context.coordinator.readingSession = readingSession
         context.coordinator.connect(text, surface: surface, diffSide: diffSide, viewportLink: viewportLink)
         return surface
     }
@@ -136,6 +139,7 @@ public struct CodeEditor: NSViewRepresentable {
         private var relocating = false
         private var latestRequestedID: UUID?
         private var syntaxTheme = EditorSyntaxTheme.standard
+        fileprivate var readingSession: EditorReadingSession?
         private var applying = false
         private var preparationTask: Task<Void, Never>?
         private var preparationID = UUID()
@@ -253,6 +257,8 @@ public struct CodeEditor: NSViewRepresentable {
             preparationID = requestID
             let sameReadingContent =
                 next.readingContentID != nil && next.readingContentID == current?.readingContentID
+            let isInitialPresentation = current == nil
+            let savedPosition = isInitialPresentation ? readingSession?.position : nil
             let old = current?.text ?? ""
             let previousStarts = lineStarts
             let scrollY = Double(scrollView?.contentView.bounds.minY ?? 0)
@@ -263,14 +269,27 @@ public struct CodeEditor: NSViewRepresentable {
                     let index = try await contentIndexCache.index(
                         for: next, key: contentKey, estimatedBytes: cost,
                         currentReadingLineStarts: sameReadingContent ? previousStarts : nil)
-                    let patch: TextPatch?
-                    if sameReadingContent {
-                        patch = nil
+                    let update: (TextPatch?, (CGPoint, NSRange)?)
+                    if sameReadingContent, savedPosition == nil {
+                        update = (nil, nil)
+                    } else if isInitialPresentation, savedPosition == nil,
+                        let length = next.readingUTF16Length
+                    {
+                        // Decode already validated the coordinates for this insertion into empty storage.
+                        update = (
+                            TextPatch(
+                                range: NSRange(), replacement: next.text, replacementUTF16Length: length), nil
+                        )
                     } else {
-                        patch = try await processingAdmission.run(bytes: cost) {
-                            try TextPatch.between(old, next.text)
+                        update = try await processingAdmission.run(
+                            memory: .bytes(cost), urgency: .interactive
+                        ) {
+                            let patch = sameReadingContent ? nil : try TextPatch.between(old, next.text)
+                            let position = try savedPosition?.mapped(to: next, lineStarts: index.lineStarts)
+                            return (patch, position)
                         }
                     }
+                    let (patch, restoredPosition) = update
                     guard let self, self.preparationID == requestID else { return }
                     guard !Task.isCancelled, self.latestRequestedID == next.id, self.textView != nil else {
                         self.finishPreparation(requestID)
@@ -291,6 +310,21 @@ public struct CodeEditor: NSViewRepresentable {
                         self.current = next
                         self.syntaxIndex = index.syntax
                         self.decoratedRange = nil
+                        self.decorate()
+                    }
+                    if let restoredPosition, let savedPosition, let text = self.textView,
+                        let scroll = self.scrollView
+                    {
+                        self.readingSession?.position = nil
+                        self.lastNavigation = savedPosition.navigationID
+                        text.setSelectedRange(restoredPosition.1)
+                        if savedPosition.hadFocus, let window = text.window,
+                            !(window.firstResponder is NSTextView)
+                        {
+                            window.makeFirstResponder(text)
+                        }
+                        EditorSurface.scrollDocument(in: scroll, to: restoredPosition.0)
+                        self.relocateViewport()
                         self.decorate()
                     }
                     self.applyNavigationIfReady()
@@ -441,6 +475,15 @@ public struct CodeEditor: NSViewRepresentable {
             text.hasSuffix("\n") ? text : text + "\n"
         }
         func disconnect() {
+            if let readingSession, let current, let textView, let scrollView {
+                let origin = scrollView.contentView.bounds.origin
+                readingSession.position = EditorReadingSession.Position(
+                    text: current.text, contentID: current.readingContentID ?? current.id,
+                    anchor: .capture(lineStarts: lineStarts, y: origin.y), horizontalOffset: origin.x,
+                    selection: textView.selectedRange(),
+                    hadFocus: textView.window?.firstResponder === textView || textView.focusedWhenDetached,
+                    navigationID: lastNavigation)
+            }
             preparationID = UUID()
             preparationTask?.cancel()
             preparationTask = nil
@@ -475,6 +518,12 @@ public struct CodeEditor: NSViewRepresentable {
     override var textContainerOrigin: NSPoint {
         NSPoint(x: textContainerInset.width, y: textContainerInset.height)
     }
+    private(set) var focusedWhenDetached = false
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { focusedWhenDetached = window?.firstResponder === self }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     var isTrackingSelection = false
     var diffDisplay: (rows: [PresentedLine], lineStarts: [Int])?
     override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {

@@ -650,19 +650,25 @@ import Testing
         (storage.attribute(.foregroundColor, at: lastVisibleLine * line.utf16.count, effectiveRange: nil)
             as? NSColor)?.usingColorSpace(.sRGB))
     #expect(scrolledColor.redComponent > 0.6 && scrolledColor.blueComponent > 0.9)
-    host.rootView = CodeEditor(
-        presentation: presentation, syntaxTheme: EditorSyntaxTheme(colors: [.keyword: "00CC00"]))
+    let updatedTheme = EditorSyntaxTheme(colors: [.keyword: "00CC00"])
+    host.rootView = CodeEditor(presentation: presentation, syntaxTheme: updatedTheme)
     for _ in 0..<100 {
         let updated =
             (storage.attribute(.foregroundColor, at: 20 * line.utf16.count, effectiveRange: nil)
             as? NSColor)?.usingColorSpace(.sRGB)
-        if (updated?.greenComponent ?? 0) > 0.7 { break }
+        if updated?.greenComponent
+            == NSColor(updatedTheme.color(for: .keyword)).usingColorSpace(.sRGB)?.greenComponent
+        {
+            break
+        }
         try await Task.sleep(for: .milliseconds(10))
     }
     let updated = try #require(
         (storage.attribute(.foregroundColor, at: 20 * line.utf16.count, effectiveRange: nil)
             as? NSColor)?.usingColorSpace(.sRGB))
-    #expect(updated.greenComponent > 0.7 && updated.redComponent < 0.2)
+    let expected = try #require(NSColor(updatedTheme.color(for: .keyword)).usingColorSpace(.sRGB))
+    #expect(abs(updated.greenComponent - expected.greenComponent) < 0.01)
+    #expect(abs(updated.redComponent - expected.redComponent) < 0.01)
 }
 
 @MainActor private final class StorageEditCounter {

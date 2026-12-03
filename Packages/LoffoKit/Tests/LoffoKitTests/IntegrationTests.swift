@@ -467,7 +467,7 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     let root = URL(fileURLWithPath: fixture.folder.url.path, isDirectory: false)
     let roots = try await workspace.repositoryObservationRoots(in: root)
     let expected = fixture.folder.url.appendingPathComponent(".git").resolvingSymlinksInPath().path
-    #expect(Set(roots.map(\.path)) == [expected, fixture.folder.url.resolvingSymlinksInPath().path])
+    #expect(Set(roots.map(\.path)) == [expected])
 }
 
 @Test @MainActor func movingWatchedRepositoryRevokesLiveReview() async throws {
@@ -556,23 +556,17 @@ private actor SlowFirstDiff: DiffComputing {
 }
 
 @Test func baselineCaptureReusesDecodedValidationAndRejectsOversizedProviderInput() async throws {
-    let reservation = WorkAdmission(maximumJobs: 1, maximumBytes: BaselineLease.reservedBytes)
-    try await reservation.acquire(bytes: BaselineLease.reservedBytes)
-    let lease = BaselineLease(admission: reservation)
-    let intent = UUID()
     let decoded = try TextLimits.decodeSnapshot(Data("valid\n".utf8), indexed: false)
     let input = ComparisonInput(baseline: decoded, after: "changed", label: "HEAD", revision: nil)
     let oneByteBudget = ProjectionWork(admission: WorkAdmission(maximumJobs: 1, maximumBytes: 1))
-    let existing = try await BaselineSnapshot.capture(
-        input, intent: intent, lease: lease, work: oneByteBudget)
+    let existing = try await BaselineSnapshot.capture(input, work: oneByteBudget)
     #expect(existing.content.id == decoded.id)
 
     let limited = ComparisonInput(
         before: String(repeating: "\u{2028}", count: TextLimits.lines),
         after: "", label: "custom")
     do {
-        _ = try await BaselineSnapshot.capture(
-            limited, intent: intent, lease: lease, work: ProjectionWork(admission: WorkAdmission()))
+        _ = try await BaselineSnapshot.capture(limited, work: ProjectionWork(admission: WorkAdmission()))
         Issue.record("Expected the provider baseline to exceed the supported line count")
     } catch WorkspaceFailure.unsupportedComparison(let detail) {
         #expect(detail.contains("30,000"))
@@ -811,7 +805,7 @@ private actor RetiredDiffRace: DiffComputing {
     #expect(second.presentation?.text.contains("new second.swift") == true)
 }
 
-@Test @MainActor func baselineBudgetIsHeldUntilWindowReleasesIt() async throws {
+@Test @MainActor func baselineBudgetCoversActiveWorkAndIdleWindowsReleaseTheirSlots() async throws {
     let fixture = try GitFixture()
     for name in ["first.swift", "second.swift"] {
         let file = fixture.folder.url.appendingPathComponent(name)
@@ -827,8 +821,9 @@ private actor RetiredDiffRace: DiffComputing {
     let workspace = LocalWorkspace(gitExecutable: fixture.git)
     let observer = FileWatchHub()
     let slowSyntax = DelayedFirstSyntax()
+    let firstDiff = CountingDiff()
     let first = WorkspaceModel(
-        workspace: workspace, syntax: slowSyntax, diff: LineDiff(), observer: observer,
+        workspace: workspace, syntax: slowSyntax, diff: firstDiff, observer: observer,
         baselineAdmission: budget)
     let second = WorkspaceModel(
         workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: observer,
@@ -845,13 +840,18 @@ private actor RetiredDiffRace: DiffComputing {
         try await Task.sleep(for: .milliseconds(10))
     }
     first.select("first.swift")
-    for _ in 0..<400 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(first.canReview)
     for _ in 0..<400 where !(await slowSyntax.started) { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await slowSyntax.started)
     #expect(await budget.admittedBytes == 8 * 1_024 * 1_024)
+    first.refreshFiles(immediate: true)
+    #expect(!first.canReview)
+    for _ in 0..<400 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(first.canReview)
+    #expect(await firstDiff.callCount() == 1)
+    #expect(await budget.queuedJobs == 0)
     second.select("second.swift")
-    try await Task.sleep(for: .milliseconds(50))
+    for _ in 0..<400 where await budget.queuedJobs == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(await budget.queuedJobs == 1)
     #expect(!second.canReview)
     #expect(await budget.activeJobs == 1)
     first.setDiff(false)
@@ -861,7 +861,12 @@ private actor RetiredDiffRace: DiffComputing {
     await slowSyntax.resume()
     for _ in 0..<600 where !second.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(second.canReview)
-    #expect(await budget.admittedBytes == 8 * 1_024 * 1_024)
+    for _ in 0..<400 where await budget.activeJobs != 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(await budget.admittedBytes == 0)
+    first.setDiff(true)
+    for _ in 0..<600 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(first.canReview)
+    #expect(second.canReview)
     second.reload()
     for _ in 0..<600 where !second.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(second.canReview)
@@ -869,6 +874,48 @@ private actor RetiredDiffRace: DiffComputing {
     for _ in 0..<400 where await budget.activeJobs != 0 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await budget.activeJobs == 0)
     #expect(await budget.admittedBytes == 0)
+}
+
+@Test(arguments: [false, true])
+@MainActor func pendingDiffSyntaxPublishesOnlyAfterAttributeRevalidation(restricted: Bool) async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("sample.swift")
+    try "old\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "base"])
+    try "new\n".write(to: file, atomically: true, encoding: .utf8)
+    let syntax = DelayedFirstSyntax()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: syntax, diff: LineDiff(),
+        observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(fixture.folder.url)
+    model.setDiff(true)
+    for _ in 0..<400 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    model.select("sample.swift")
+    for _ in 0..<400 where !(await syntax.started) { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(await syntax.started)
+    try #require(model.presentation?.diff != nil)
+    var publishedSyntax = false
+    let subscription = model.$presentation.sink { if $0?.comparisonSyntax != nil { publishedSyntax = true } }
+    defer { subscription.cancel() }
+    try "sample.swift \(restricted ? "-diff" : "text")\n".write(
+        to: fixture.folder.url.appendingPathComponent(".git/info/attributes"), atomically: true,
+        encoding: .utf8)
+    model.refreshFiles(immediate: true)
+    await syntax.resume()
+    if restricted {
+        for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.error == WorkspaceFailure.binary.localizedDescription)
+        #expect(model.presentation == nil && !model.canReview)
+        #expect(!publishedSyntax)
+    } else {
+        for _ in 0..<400 where !publishedSyntax || !model.canReview {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.canReview && model.error == nil)
+        #expect(publishedSyntax)
+    }
 }
 
 @Test @MainActor func switchingFilesCancelsTheObsoleteDiff() async throws {
@@ -1316,6 +1363,8 @@ private struct LimitedSyntax: SyntaxProviding {
         .trimmingCharacters(in: .whitespacesAndNewlines)
     try fixture.run(["reset", "--hard", "HEAD~1"])
     let git = fixture.git.path.replacingOccurrences(of: "'", with: "'\\''")
+    let gitDirectory = fixture.folder.url.appendingPathComponent(".git").path
+        .replacingOccurrences(of: "'", with: "'\\''")
     let wrapper = fixture.folder.url.appendingPathComponent("git-wrapper")
     let script = """
         #!/bin/sh
@@ -1323,7 +1372,7 @@ private struct LimitedSyntax: SyntaxProviding {
         result=$?
         for arg do
           if [ "$arg" = "--raw" ]; then
-            '\(git)' update-ref HEAD '\(next)'
+            '\(git)' --git-dir='\(gitDirectory)' update-ref HEAD '\(next)' || exit 1
           fi
         done
         exit "$result"
@@ -1343,6 +1392,8 @@ private struct LimitedSyntax: SyntaxProviding {
         }
         #expect(reason == "HEAD changed during the scan. Reload to retry.")
     }
+    let actual = String(decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self)
+    #expect(actual.trimmingCharacters(in: .whitespacesAndNewlines) == next)
 }
 
 @Test @MainActor func unbornRepositoryComparesNewFilesAndTransitionsAfterFirstCommit() async throws {
@@ -1389,6 +1440,7 @@ private struct LimitedSyntax: SyntaxProviding {
     #expect(!model.reviewed)
     #expect(model.presentation?.text.contains("let a = 1") == true)
     #expect(model.presentation?.text.contains("let a = 2") == true)
+    model.setFileHistoryPresented(true)
     for _ in 0..<400 where model.history.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.history.first?.subject == "first commit")
 }
@@ -1790,87 +1842,6 @@ private struct LimitedSyntax: SyntaxProviding {
     #expect(!model.reviewed)
 }
 
-private final class GitFixture {
-    let folder: TemporaryFolder
-    let git: URL
-    init() throws {
-        folder = try TemporaryFolder()
-        let candidates = [
-            ProcessInfo.processInfo.environment["LOFFO_GIT_EXECUTABLE"],
-            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
-            "/Library/Developer/CommandLineTools/usr/bin/git", "/opt/homebrew/bin/git",
-        ].compactMap { $0 }
-        let path = try #require(
-            candidates.first { FileManager.default.isExecutableFile(atPath: $0) },
-            "An installed Git is required for integration tests")
-        git = URL(fileURLWithPath: path)
-        try run(["init"])
-        try run(["config", "user.name", "Loffo Test"])
-        try run(["config", "user.email", "test@example.invalid"])
-    }
-    func run(_ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = git
-        process.arguments = arguments
-        process.currentDirectoryURL = folder.url
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
-        environment["GIT_CONFIG_NOSYSTEM"] = "1"
-        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
-        process.environment = environment
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-    }
-    func runCapture(_ arguments: [String]) throws -> Data {
-        let process = Process()
-        process.executableURL = git
-        process.arguments = arguments
-        process.currentDirectoryURL = folder.url
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-        return data
-    }
-    func runInput(_ arguments: [String], data: Data) throws {
-        let process = Process()
-        process.executableURL = git
-        process.arguments = arguments
-        process.currentDirectoryURL = folder.url
-        let input = Pipe()
-        process.standardInput = input
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
-        environment["GIT_CONFIG_NOSYSTEM"] = "1"
-        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
-        process.environment = environment
-        try process.run()
-        try input.fileHandleForWriting.write(contentsOf: data)
-        try input.fileHandleForWriting.close()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-    }
-    func runAllowingFailure(_ arguments: [String]) -> Int32 {
-        let process = Process()
-        process.executableURL = git
-        process.arguments = arguments
-        process.currentDirectoryURL = folder.url
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
-        do { try process.run() } catch { return -1 }
-        process.waitUntilExit()
-        return process.terminationStatus
-    }
-}
-
 @Test func historicalLongLineUsesTheSameAdmissionPolicy() async throws {
     let fixture = try GitFixture()
     let file = fixture.folder.url.appendingPathComponent("long.ts")
@@ -2046,21 +2017,20 @@ private final class GitFixture {
     model.markReviewed()
     #expect(model.reviewed)
 
-    try fixture.run(["config", "filter.example.clean", "cat"])
+    let attributes = fixture.folder.url.appendingPathComponent(".gitattributes")
+    try "review.swift filter=example\n".write(to: attributes, atomically: true, encoding: .utf8)
     model.refreshFiles(immediate: true)
     #expect(!model.canReview)
-    #expect(!model.reviewed)
-    for _ in 0..<300 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.changesError != nil)
-    for _ in 0..<300 where model.presentation != nil { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<500 where model.changesWarning == nil || model.error == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.changesWarning != nil)
+    #expect(model.error != nil)
     #expect(model.presentation == nil)
     #expect(!model.canReview)
     model.markReviewed()
     #expect(!model.reviewed)
-    model.select("review.swift")
-    #expect(model.presentation == nil)
-
-    try fixture.run(["config", "--unset", "filter.example.clean"])
+    try FileManager.default.removeItem(at: attributes)
     model.refreshFiles(immediate: true)
     for _ in 0..<300 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changesError == nil)
@@ -2102,12 +2072,9 @@ private final class GitFixture {
     #expect(model.changesIndicator == .count(1))
     try fixture.run(["config", "filter.example.clean", "cat"])
     model.refreshFiles(immediate: true)
-    for _ in 0..<500 where model.changesIndicator != .unavailable {
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(model.changesIndicator == .unavailable)
-    #expect(WorkspaceView(model: model).changesBadge == "!")
-    #expect(model.changedFiles.isEmpty)
+    for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.changesIndicator == .count(1))
+    #expect(model.changesWarning == nil)
     #expect(model.presentation?.text == "let value = 1\n")
     try fixture.run(["config", "--unset", "filter.example.clean"])
     model.refreshFiles(immediate: true)
@@ -2452,6 +2419,7 @@ private actor RootReplacedDuringHistoryWorkspace: WorkspaceReading {
     defer { model.close() }
     await model.open(folder.url)
 
+    model.setFileHistoryPresented(true)
     model.select("sample.swift")
     for _ in 0..<500 where !(await workspace.hasStartedHistory()) {
         try await Task.sleep(for: .milliseconds(10))
@@ -2520,6 +2488,7 @@ private actor StaleHistoryIdentityFailureWorkspace: WorkspaceReading {
     #expect(model.monitoringAvailable)
 
     await workspace.holdNextIdentityProbe()
+    model.setFileHistoryPresented(true)
     model.select("first.swift")
     for _ in 0..<500 where !(await workspace.hasStartedIdentityProbe()) {
         try await Task.sleep(for: .milliseconds(10))
@@ -3039,9 +3008,25 @@ private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
     }
 }
 
+private func selectedFileFilterConfig(in external: TemporaryFolder) throws -> String {
+    let attributes = external.url.appendingPathComponent("external-attributes")
+    try "sample.swift filter=custom\n".write(to: attributes, atomically: true, encoding: .utf8)
+    return "[core]\n attributesFile = \(attributes.path)\n[filter \"custom\"]\n clean = cat\n"
+}
+
+@MainActor private func expectOnlySelectedFileRestricted(_ model: WorkspaceModel) async throws {
+    for _ in 0..<500 where model.changesWarning == nil || model.isRefreshingFiles || model.canReview {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.changesWarning != nil && model.changesError == nil)
+    #expect(model.changedFiles.map(\.path) == ["plain.txt"])
+    #expect(!model.reviewed && !model.canReview)
+}
+
 @Test @MainActor func realGitIncludeAddedBeforeWatcherInstallationIsObserved() async throws {
     let fixture = try GitFixture()
     let external = try TemporaryFolder()
+    let filter = try selectedFileFilterConfig(in: external)
     let first = external.url.appendingPathComponent("first-config")
     let second = external.url.appendingPathComponent("second-config")
     try "[example]\n value = initial\n".write(to: first, atomically: true, encoding: .utf8)
@@ -3052,6 +3037,7 @@ private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
     try fixture.run(["add", "."])
     try fixture.run(["commit", "-m", "base"])
     try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try Data("ordinary change".utf8).write(to: fixture.folder.url.appendingPathComponent("plain.txt"))
     let observer = MutatingObservationPaths(trigger: first, content: "[include]\n path = second-config\n")
     let model = WorkspaceModel(
         workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
@@ -3065,9 +3051,8 @@ private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
     for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.canReview)
     model.markReviewed()
-    try "[filter \"custom\"]\n clean = cat\n".write(to: second, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.changesError != nil && !model.reviewed && !model.canReview)
+    try filter.write(to: second, atomically: true, encoding: .utf8)
+    try await expectOnlySelectedFileRestricted(model)
 }
 
 @Test @MainActor func initialChangesScanReusesInitialFileListing() async throws {
@@ -3630,13 +3615,13 @@ private actor CancellableListingWorkspace: WorkspaceReading {
         #!/bin/sh
         '\(gitPath)' "$@"
         result=$?
-        for arg do
-          if [ "$arg" = "--cached" ] || [ "$arg" = "--raw" ]; then
-            printf 'scan\\n' >> '\(logPath)'
+        # Each top-level operation has one primary command. Attribute inventories are auxiliary lists.
+        case " $* " in
+          *" ls-files -z --cached --others --exclude-standard -- . "|*" diff --raw --no-renames --no-ext-diff --no-textconv --relative --ignore-submodules=dirty -z "*)
+            printf '%s\\n' "$*" >> '\(logPath)'
             while [ ! -f '\(gatePath)' ]; do sleep 0.05; done
-            break
-          fi
-        done
+            ;;
+        esac
         exit "$result"
         """
     try script.write(to: wrapper, atomically: true, encoding: .utf8)
@@ -3688,6 +3673,10 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try FileManager.default.removeItem(at: gate)
     let changesOne = Task { try await workspace.changes(in: root) }
     for _ in 0..<1_000 where count() < 4 { try await Task.sleep(for: .milliseconds(10)) }
+    if count() != 4 {
+        let trace = (try? String(contentsOf: log, encoding: .utf8)) ?? "unavailable"
+        Issue.record("Git scan trace: \(trace)")
+    }
     #expect(count() == 4)
     let changesTwo = Task { try await workspace.changes(in: root) }
     for _ in 0..<1_000 where await workspace.activeScanSubscribers < 2 {
@@ -3943,6 +3932,7 @@ private actor CancellableListingWorkspace: WorkspaceReading {
 @Test @MainActor func creatingMissingIncludeDirectoriesInvalidatesReview() async throws {
     let fixture = try GitFixture()
     let external = try TemporaryFolder()
+    let filter = try selectedFileFilterConfig(in: external)
     let config = external.url.appendingPathComponent("missing/deep/included config")
     try fixture.run(["config", "include.path", config.path])
     let file = fixture.folder.url.appendingPathComponent("sample.swift")
@@ -3950,6 +3940,7 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try fixture.run(["add", "."])
     try fixture.run(["commit", "-m", "base"])
     try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try Data("ordinary change".utf8).write(to: fixture.folder.url.appendingPathComponent("plain.txt"))
     let workspace = LocalWorkspace(gitExecutable: fixture.git)
     let observed = try await workspace.repositoryObservationFiles(in: fixture.folder.url)
     #expect(observed.contains { $0.path.hasSuffix("/missing") })
@@ -3972,12 +3963,13 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     for _ in 0..<500 where model.reviewed || !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.canReview && !model.reviewed)
     model.markReviewed()
-    try "[filter \"custom\"]\n clean = cat\n".write(to: config, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.changesError != nil && !model.reviewed && !model.canReview)
+    try filter.write(to: config, atomically: true, encoding: .utf8)
+    try await expectOnlySelectedFileRestricted(model)
     try FileManager.default.removeItem(at: config)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.changesError == nil)
+    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
 }
 
 @Test func defaultAttributePathsMatchGitForHomeAndRelativeXDG() async throws {
@@ -4080,6 +4072,7 @@ private actor CancellableListingWorkspace: WorkspaceReading {
 @Test @MainActor func externalIncludedConfigChangesInvalidateReview() async throws {
     let fixture = try GitFixture()
     let external = try TemporaryFolder()
+    let filter = try selectedFileFilterConfig(in: external)
     let config = external.url.appendingPathComponent("included config")
     try "".write(to: config, atomically: true, encoding: .utf8)
     try fixture.run(["config", "include.path", config.path])
@@ -4088,6 +4081,7 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try fixture.run(["add", "."])
     try fixture.run(["commit", "-m", "base"])
     try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try Data("ordinary change".utf8).write(to: fixture.folder.url.appendingPathComponent("plain.txt"))
     let model = WorkspaceModel(
         workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
         observer: FileWatchHub())
@@ -4098,21 +4092,22 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.canReview)
     model.markReviewed()
-    try "[filter \"custom\"]\n clean = cat\n".write(to: config, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.changesError != nil && !model.reviewed && !model.canReview)
+    try filter.write(to: config, atomically: true, encoding: .utf8)
+    try await expectOnlySelectedFileRestricted(model)
     try "[example]\n value = restored\n".write(to: config, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.changesError == nil)
+    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
 }
 
 @Test @MainActor func danglingIncludedConfigTargetAndRetargetInvalidateReview() async throws {
     let fixture = try GitFixture()
     let external = try TemporaryFolder()
+    let filter = try selectedFileFilterConfig(in: external)
     let link = external.url.appendingPathComponent("include-link")
     let first = external.url.appendingPathComponent("first-config")
     let second = external.url.appendingPathComponent("second-config")
-    let filter = "[filter \"custom\"]\n clean = cat\n"
     try FileManager.default.createSymbolicLink(
         atPath: link.path, withDestinationPath: first.lastPathComponent)
     try fixture.run(["config", "include.path", link.path])
@@ -4121,6 +4116,7 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try fixture.run(["add", "."])
     try fixture.run(["commit", "-m", "base"])
     try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try Data("ordinary change".utf8).write(to: fixture.folder.url.appendingPathComponent("plain.txt"))
     let model = WorkspaceModel(
         workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
         observer: FileWatchHub())
@@ -4132,21 +4128,23 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     #expect(model.canReview)
     model.markReviewed()
     try filter.write(to: first, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.changesError != nil && !model.reviewed && !model.canReview)
+    try await expectOnlySelectedFileRestricted(model)
     try FileManager.default.removeItem(at: first)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.changesError == nil)
+    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
     model.markReviewed()
     try filter.write(to: second, atomically: true, encoding: .utf8)
     try FileManager.default.removeItem(at: link)
     try FileManager.default.createSymbolicLink(
         atPath: link.path, withDestinationPath: second.lastPathComponent)
-    for _ in 0..<500 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.changesError != nil && !model.reviewed && !model.canReview)
+    try await expectOnlySelectedFileRestricted(model)
     try FileManager.default.removeItem(at: link)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.changesError == nil)
+    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
 }
 
 @Test func policyObservationHandlesDanglingDirectoryLinksAndRejectsCycles() async throws {
@@ -4392,8 +4390,10 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try fixture.run(["commit", "-m", "base"])
     try "after\n".write(to: file, atomically: true, encoding: .utf8)
     let previews = PreviewCache()
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let changes = try await workspace.changes(in: fixture.folder.url)
     let model = WorkspaceModel(
-        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
+        workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(),
         observer: FileWatchHub(), previews: previews)
     defer { model.close() }
     await model.open(fixture.folder.url)
@@ -4401,8 +4401,11 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     model.select("sample.txt")
     for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.presentation?.diff != nil)
+    let scope = try #require(model.previewWorkspace)
     #expect(
-        previews.value(workspace: fixture.folder.url, path: "sample.txt", comparison: true, expanded: false)
+        previews.value(
+            workspace: scope, path: "sample.txt", comparison: true,
+            comparisonRevision: changes.revision, expanded: false)
             != nil)
     try Data("after\r\n".utf8).write(to: file)
     model.refresh(immediate: true)
@@ -4411,7 +4414,9 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     #expect(model.presentation == nil)
     #expect(!model.canReview)
     #expect(
-        previews.value(workspace: fixture.folder.url, path: "sample.txt", comparison: true, expanded: false)
+        previews.value(
+            workspace: scope, path: "sample.txt", comparison: true,
+            comparisonRevision: changes.revision, expanded: false)
             == nil)
     try "after again\n".write(to: file, atomically: true, encoding: .utf8)
     model.refreshFiles(immediate: true)
@@ -4468,7 +4473,9 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try fixture.run(["config", "filter.fixture.clean", "touch filter-ran; cat"])
     try "*.ts filter=fixture\n".write(
         to: fixture.folder.url.appendingPathComponent(".gitattributes"), atomically: true, encoding: .utf8)
-    await #expect(throws: WorkspaceFailure.self) { try await workspace.changes(in: fixture.folder.url) }
+    let mixed = try await workspace.changes(in: fixture.folder.url)
+    #expect(mixed.issue == .filteredPathsOmitted)
+    #expect(mixed.files.map(\.path) == [".gitattributes"])
     #expect(
         !FileManager.default.fileExists(atPath: fixture.folder.url.appendingPathComponent("filter-ran").path))
 }
@@ -4488,15 +4495,9 @@ private actor CancellableListingWorkspace: WorkspaceReading {
     try fixture.run(["config", "filter.lfs.required", "true"])
     try "*.ts filter=lfs\n".write(to: attributes, atomically: true, encoding: .utf8)
 
-    do {
-        _ = try await LocalWorkspace(gitExecutable: fixture.git).changes(in: fixture.folder.url)
-        Issue.record("Configured clean/smudge/process filters must make Changes explicitly limited")
-    } catch let failure as WorkspaceFailure {
-        guard case .unsupportedComparison = failure else {
-            Issue.record("Expected filter configuration to be refused before Git conversions")
-            return
-        }
-    }
+    let mixed = try await LocalWorkspace(gitExecutable: fixture.git).changes(in: fixture.folder.url)
+    #expect(mixed.issue == .filteredPathsOmitted)
+    #expect(mixed.files.map(\.path) == [".gitattributes"])
 
     for marker in ["lfs-clean-ran", "lfs-smudge-ran", "lfs-process-ran"] {
         #expect(
@@ -4780,15 +4781,16 @@ private func assertOutputLimitTerminatesChildProcess(stderr: Bool) async throws 
     #expect(previews.bytes > 0)
 
     await second.open(folder.url)
+    let sharedRoot = try #require(second.previewWorkspace)
     let cachedID = try #require(
         previews.value(
-            workspace: folder.url, path: "shared.txt", comparison: false, expanded: false)?.id)
+            workspace: sharedRoot, path: "shared.txt", comparison: false, expanded: false)?.id)
     second.select("shared.txt")
     #expect(second.presentation?.id == cachedID)
     first.close()
     #expect(
         previews.value(
-            workspace: folder.url, path: "shared.txt", comparison: false, expanded: false)?.id == cachedID)
+            workspace: sharedRoot, path: "shared.txt", comparison: false, expanded: false)?.id == cachedID)
     second.close()
     #expect(previews.bytes == 0)
 }
@@ -5357,7 +5359,7 @@ private actor ScopedRefreshWorkspace: WorkspaceReading {
     let paths = ["/tmp/project/file.swift"] as NSArray
     let modified = FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
     let file = FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile)
-    func classify(_ value: FSEventStreamEventFlags) -> WorkspaceChange {
+    func classify(_ value: FSEventStreamEventFlags) -> WorkspaceChange? {
         withUnsafePointer(to: value) { flags in
             RepositoryObservation.classify(paths: paths, flags: flags, count: 1)
         }
@@ -5367,8 +5369,26 @@ private actor ScopedRefreshWorkspace: WorkspaceReading {
     } else {
         Issue.record("A known regular-file content modification should retain its path")
     }
+    let historyDone = FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone)
+    #expect(classify(historyDone) == nil)
+    let mixedFlags = [historyDone, modified | file]
+    let mixed = mixedFlags.withUnsafeBufferPointer { flags in
+        flags.baseAddress.flatMap {
+            RepositoryObservation.classify(paths: ["", "/tmp/project/file.swift"], flags: $0, count: 2)
+        }
+    }
+    if case .fileContents(let urls) = mixed {
+        #expect(urls.map(\.path) == ["/tmp/project/file.swift"])
+    } else {
+        Issue.record("A replay boundary in the same batch must preserve subsequent file events")
+    }
+    for flag in [kFSEventStreamEventFlagItemRenamed, kFSEventStreamEventFlagItemRemoved] {
+        guard case .fileStructure = classify(modified | file | FSEventStreamEventFlags(flag)) else {
+            Issue.record("A structural file event must preserve the affected path for reviewed state")
+            continue
+        }
+    }
     for flag in [
-        kFSEventStreamEventFlagItemRenamed, kFSEventStreamEventFlagItemRemoved,
         kFSEventStreamEventFlagMustScanSubDirs, kFSEventStreamEventFlagUserDropped,
         kFSEventStreamEventFlagKernelDropped, kFSEventStreamEventFlagRootChanged,
     ] {

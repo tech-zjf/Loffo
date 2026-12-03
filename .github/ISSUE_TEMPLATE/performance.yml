@@ -1,0 +1,24 @@
+name: Performance measurement
+description: Report a slowdown, resource regression or repeatable benchmark result.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Machine and builds
+      description: Include Mac model, memory, macOS version and app versions or commits. If relevant, include display refresh rate.
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload and protocol
+      description: Include the fixture, exact steps, window count, cache state and which features were visible.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Measurements and evidence
+      description: Give raw values and units, number of trials, and how you measured. Remove local paths and private project data.
+    validations:
+      required: true

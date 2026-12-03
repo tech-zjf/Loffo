@@ -48,7 +48,7 @@ import SwiftUI
         processingAdmission = admission
         navigationIndices = NavigationIndexStore(admission: admission)
         editorContentIndexCache = EditorContentIndexCache(admission: admission)
-        outlineProjectionCache = OutlineProjectionCache(admission: admission)
+        outlineProjectionCache = OutlineProjectionCache(admission: admission, extract: SyntaxOutline.extract)
         syntax = SyntaxPool(admission: admission)
         markdown = MarkdownPreviewParser(admission: admission)
         diff = LineDiff(admission: admission)
@@ -60,9 +60,8 @@ import SwiftUI
                 "/Library/Developer/CommandLineTools/usr/bin/git",
                 "/opt/homebrew/bin/git", "/usr/local/bin/git",
             ]
-        let path = candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
         workspace = LocalWorkspace(
-            gitExecutable: path.map { URL(fileURLWithPath: $0) },
+            gitCandidates: candidates.map { URL(fileURLWithPath: $0) },
             previewAdmission: previewAdmission)
         videoPreview = WorkspaceVideoPreviewProvider(workspace: workspace)
         editorThemes = EditorThemeSettings(workspace: workspace, admission: admission)

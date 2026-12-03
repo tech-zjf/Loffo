@@ -13,3 +13,4 @@ python3 -B performance/test-reading-sampler.py
 python3 -B performance/test-reading-idle-summary.py
 # Keep time-sensitive cancellation and publication tests isolated from unrelated test workers.
 swift test --package-path Packages/LoffoKit --no-parallel --only-use-versions-from-resolved-file
+scripts/build-app.sh debug

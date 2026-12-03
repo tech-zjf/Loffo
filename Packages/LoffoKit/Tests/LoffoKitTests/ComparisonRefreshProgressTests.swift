@@ -41,8 +41,11 @@ import Testing
     #expect(!model.canReview)
     model.markReviewed()
     #expect(!model.reviewed)
+    let scope = try #require(model.previewWorkspace)
+    let revision = try await fixture.git(["rev-parse", "HEAD"])
     let cached = fixture.previews.value(
-        workspace: fixture.root, path: "sample.swift", comparison: true, expanded: false)
+        workspace: scope, path: "sample.swift", comparison: true,
+        comparisonRevision: revision, expanded: false)
     #expect(cached == nil)
     #expect(await diff.inputs.map(\.after) == [fixture.captured, fixture.latest])
 

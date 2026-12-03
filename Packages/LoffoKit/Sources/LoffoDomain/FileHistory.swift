@@ -17,6 +17,18 @@ public struct FileCommit: Identifiable, Sendable {
     }
 }
 
+/// Bounded history for one path captured at a verified HEAD revision.
+public struct FileHistorySnapshot: Sendable {
+    public let commits: [FileCommit]
+    /// The complete HEAD identity validated before and after collecting the commits.
+    public let revision: String?
+
+    public init(commits: [FileCommit], revision: String?) {
+        self.commits = commits
+        self.revision = revision
+    }
+}
+
 /// One bounded page of local repository history, read against a fixed HEAD revision.
 public struct RepositoryHistoryPage: Sendable {
     public let revision: String?
