@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import re
 from statistics import median
+import tempfile
 
 from reading_fixture import SETTLE_SECONDS, document_evidence, validate_environment, validate_fixture
 from reading_windows import window_layout
@@ -135,7 +136,10 @@ def app_identity(trial_path, trial, idle):
         documents = document_evidence(ui, idle["pid"], fixtures, native=False)
         profile = Path(trial["profile"]).resolve()
         data_directory = Path(trial["userDataDirectory"]).resolve()
-        require(profile.is_absolute() and (data_directory == profile or profile in data_directory.parents),
+        temporary_root = Path(tempfile.gettempdir()).resolve()
+        require(profile.parent == temporary_root and profile.name.startswith(f"loffo-{editor}-trial-"),
+                "Editor profile is not a trial-owned temporary directory")
+        require(data_directory == profile or profile in data_directory.parents,
                 "Editor data directory is outside its temporary profile")
         if editor == "vscode":
             require(data_directory == profile and trial.get("configDirectory") is None,

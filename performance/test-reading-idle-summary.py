@@ -58,7 +58,7 @@ class ReadingIdleSummaryTests(unittest.TestCase):
             model["git"].update(native_git_fields or {})
             (directory / "native.json").write_text(json.dumps(dict(pid=pid, windowCount=docs, models=[dict(model, windowNumber=pid+20+i) for i in range(docs)])))
         else:
-            profile = directory / "profile"
+            profile = Path(tempfile.gettempdir()) / f"loffo-{editor}-trial-{self.root.name}-{len(self.paths)}"
             data_directory = profile if editor == "vscode" else profile / "data"
             config_directory = None if editor == "vscode" else profile / "config"
             trial.update(editor=editor, pid=pid, version="known", profile=str(profile),
@@ -202,6 +202,14 @@ class ReadingIdleSummaryTests(unittest.TestCase):
             "userDataDirectory": "/Users/test/Library/Application Support/Zed"})
         report = summary.summarize(self.paths)
         self.assertIn("Editor data directory is outside its temporary profile", report["excluded"][0]["reason"])
+
+    def test_competitor_profile_must_be_owned_by_the_trial_temp_directory(self):
+        profile = "/Users/test/Library/Application Support/Zed"
+        self.trial("zed", trial_fields={"profile": profile, "userDataDirectory": f"{profile}/data",
+                                        "configDirectory": f"{profile}/config"})
+        report = summary.summarize(self.paths)
+        self.assertIn("Editor profile is not a trial-owned temporary directory",
+                      report["excluded"][0]["reason"])
 
     def test_missing_editor_version_and_macos_build_are_excluded(self):
         self.trial("loffo", trial_fields={"version": None})
