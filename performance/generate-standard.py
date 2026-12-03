@@ -26,6 +26,9 @@ def run(*args):
 run('init', '-b', 'benchmark')
 run('config', 'user.name', 'Loffo Benchmark')
 run('config', 'user.email', 'benchmark@example.invalid')
+# This throwaway repository is used as a filesystem fixture. Background auto-gc can
+# outlive the Git command and race the caller when it removes the temporary tree.
+run('config', 'gc.auto', '0')
 lines = [f'export const item{i:05d}: string = "{brand} fixture {i:05d}";\n' for i in range(20000)]
 (root / 'reading.ts').write_text(''.join(lines))
 for i in range(9999):

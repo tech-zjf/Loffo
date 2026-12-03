@@ -470,7 +470,8 @@ class StandardFixtureTests(unittest.TestCase):
             secondary.write_bytes(original)
             untouched = root / "files/group010/file01000.txt"
             untouched.write_text("changed baseline\n")
-            cmds = [["add", str(untouched)], ["-c", "core.hooksPath=/dev/null", "commit", "-m", "baseline changed"]]
+            cmds = [["add", str(untouched)], ["-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0",
+                     "commit", "-m", "baseline changed"]]
             for args in cmds:
                 subprocess.run(["git", "-C", root, *args], check=True, stdout=subprocess.DEVNULL)
             with self.assertRaisesRegex(ValueError, "Committed tree"):
