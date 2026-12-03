@@ -68,6 +68,28 @@ def verify_profiles(profile, projects):
     return results
 
 
+def build_editor_launch(editor, executable, profile):
+    """Construct a dedicated launch without reading or modifying the user's editor data."""
+    env = clean_environment()
+    launch = [str(executable)]
+    if editor == "vscode":
+        data_directory = profile
+        config_directory = None
+        launch += ["--user-data-dir", str(data_directory),
+                   "--extensions-dir", str(profile/"extensions"),
+                   "--shared-data-dir", str(profile/"shared"),
+                   "--agent-plugins-dir", str(profile/"agent-plugins"),
+                   "--agents-user-data-dir", str(profile/"agents-data"),
+                   "--agents-extensions-dir", str(profile/"agents-extensions"),
+                   "--new-window", "--disable-updates"]
+    else:
+        data_directory = profile/"data"
+        config_directory = profile/"config"
+        launch += ["--user-data-dir", str(data_directory)]
+        env["XDG_CONFIG_HOME"] = str(config_directory)
+    return launch, env, data_directory, config_directory
+
+
 def await_ui(output, process, fixtures, probe):
     deadline = time.monotonic() + 180
     next_session_check = time.monotonic()
@@ -114,23 +136,16 @@ def main():
     info = plistlib.loads((exe.parents[1]/"Info.plist").read_bytes())
     profile_dir = tempfile.TemporaryDirectory(prefix=f"loffo-{args.editor}-trial-")
     profile = Path(profile_dir.name)
-    report = dict(editor=args.editor, profile=str(profile), fixtures=fixtures, environment=environment, status="incomplete",
+    launch, env, data_directory, config_directory = build_editor_launch(args.editor, exe, profile)
+    report = dict(editor=args.editor, profile=str(profile), userDataDirectory=str(data_directory),
+                  configDirectory=str(config_directory) if config_directory else None,
+                  fixtures=fixtures, environment=environment, status="incomplete",
                   version=info.get("CFBundleShortVersionString"), binarySHA256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                   requestedDisplayID=args.display_id, activation="not requested", fixtureRechecked=False,
                   cacheCondition="fresh application process and isolated profile; OS file cache unchanged")
-    launch = [str(exe), "--user-data-dir", str(profile)]
     is_vscode = args.editor == "vscode"
     if is_vscode:
-        # Workspace trust and recent folders are stored outside --user-data-dir.
-        launch += ["--extensions-dir", str(profile/"extensions"),
-                   "--shared-data-dir", str(profile/"shared"),
-                   "--agent-plugins-dir", str(profile/"agent-plugins"),
-                   "--agents-user-data-dir", str(profile/"agents-data"),
-                   "--agents-extensions-dir", str(profile/"agents-extensions"),
-                   "--new-window", "--disable-updates"]
         report["gitExtension"] = {}
-    else:
-        env["XDG_CONFIG_HOME"] = str(profile/"config")
     try:
         with (output/"app.log").open("w") as log:
             process = subprocess.Popen(launch+[str(root), str(root/"reading.ts")], env=env, stdout=log, stderr=log)

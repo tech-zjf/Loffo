@@ -27,6 +27,10 @@ def load(name):
 sampler = load("sample-editor-idle")
 editor = load("run-editor-reading")
 loffo = load("run-loffo-reading")
+benchmark_editor_path = Path(__file__).resolve().parents[1] / "Benchmarks" / "run-editor-reading.py"
+benchmark_editor_spec = importlib.util.spec_from_file_location("benchmark_run_editor_reading", benchmark_editor_path)
+benchmark_editor = importlib.util.module_from_spec(benchmark_editor_spec)
+benchmark_editor_spec.loader.exec_module(benchmark_editor)
 
 
 def visible():
@@ -227,6 +231,36 @@ sys.stdin.readline()
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+
+
+class EditorLaunchIsolationTests(unittest.TestCase):
+    def test_zed_config_and_user_data_are_both_isolated(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary) / "zed trial"
+            for launcher in (editor, benchmark_editor):
+                command, env, data_directory, config_directory = launcher.build_editor_launch(
+                    "zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), profile)
+                self.assertIn("--user-data-dir", command)
+                self.assertEqual(command[command.index("--user-data-dir") + 1], str(profile / "data"))
+                self.assertEqual(data_directory, profile / "data")
+                self.assertEqual(config_directory, profile / "config")
+                self.assertEqual(env["XDG_CONFIG_HOME"], str(profile / "config"))
+
+    def test_vscode_settings_extensions_shared_trust_and_agent_data_are_isolated(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary) / "vscode trial"
+            command, env, data_directory, config_directory = editor.build_editor_launch(
+                "vscode", Path("/Applications/Visual Studio Code.app/Contents/MacOS/Code"), profile)
+            self.assertEqual(data_directory, profile)
+            self.assertIsNone(config_directory)
+            self.assertIsNone(env.get("XDG_CONFIG_HOME"))
+            for option in ("--user-data-dir", "--extensions-dir", "--shared-data-dir",
+                           "--agent-plugins-dir", "--agents-user-data-dir", "--agents-extensions-dir"):
+                path = Path(command[command.index(option) + 1])
+                if option == "--user-data-dir":
+                    self.assertEqual(path, profile)
+                else:
+                    self.assertEqual(path.parent, profile)
 
 
 class VSCodeGitEvidenceTests(unittest.TestCase):

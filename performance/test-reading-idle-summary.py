@@ -58,7 +58,13 @@ class ReadingIdleSummaryTests(unittest.TestCase):
             model["git"].update(native_git_fields or {})
             (directory / "native.json").write_text(json.dumps(dict(pid=pid, windowCount=docs, models=[dict(model, windowNumber=pid+20+i) for i in range(docs)])))
         else:
-            trial.update(editor=editor, pid=pid, version="known", profileRemoved=True,
+            profile = directory / "profile"
+            data_directory = profile if editor == "vscode" else profile / "data"
+            config_directory = None if editor == "vscode" else profile / "config"
+            trial.update(editor=editor, pid=pid, version="known", profile=str(profile),
+                         userDataDirectory=str(data_directory),
+                         configDirectory=str(config_directory) if config_directory else None,
+                         profileRemoved=True,
                          cacheCondition="fresh application process and isolated profile; OS file cache unchanged")
             ui = dict(branch="benchmark", trust="trusted",
                       visibleCode=expected_line("Loffo", visible_line_index),
@@ -190,6 +196,12 @@ class ReadingIdleSummaryTests(unittest.TestCase):
         self.assertIn("Git", report["excluded"][0]["reason"])
         self.assertIn("Fixture was not verified", report["excluded"][1]["reason"])
         self.assertIn("changed-file count", report["excluded"][2]["reason"])
+
+    def test_competitor_user_data_must_remain_inside_the_temporary_profile(self):
+        self.trial("zed", trial_fields={
+            "userDataDirectory": "/Users/test/Library/Application Support/Zed"})
+        report = summary.summarize(self.paths)
+        self.assertIn("Editor data directory is outside its temporary profile", report["excluded"][0]["reason"])
 
     def test_missing_editor_version_and_macos_build_are_excluded(self):
         self.trial("loffo", trial_fields={"version": None})

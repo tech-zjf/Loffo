@@ -133,6 +133,17 @@ def app_identity(trial_path, trial, idle):
         ui = read_json(trial_path.with_name("verified-ui.json"))
         require(trial["pid"] == idle["pid"], "Wrong dedicated editor process")
         documents = document_evidence(ui, idle["pid"], fixtures, native=False)
+        profile = Path(trial["profile"]).resolve()
+        data_directory = Path(trial["userDataDirectory"]).resolve()
+        require(profile.is_absolute() and (data_directory == profile or profile in data_directory.parents),
+                "Editor data directory is outside its temporary profile")
+        if editor == "vscode":
+            require(data_directory == profile and trial.get("configDirectory") is None,
+                    "VS Code user data is not isolated in its trial profile")
+        else:
+            require(data_directory == profile / "data"
+                    and Path(trial["configDirectory"]).resolve() == profile / "config",
+                    "Zed config and user data are not isolated in its trial profile")
         if editor == "vscode":
             require(all(trial["gitExtension"][phase][f["root"]].get("proof")
                         and "reason" not in trial["gitExtension"][phase][f["root"]]
