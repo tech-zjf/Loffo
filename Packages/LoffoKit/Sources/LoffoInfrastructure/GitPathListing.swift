@@ -99,7 +99,7 @@ enum GitPathListing {
 
     /// Before the first commit, index entries that still exist in the working tree are additions.
     static func initial(cached: Data, missing: Data, untracked: Data, unmerged: Data) -> FileListing {
-        let missingPaths = Set(nulSeparatedRecords(in: missing).map(Data.init))
+        let missingPaths = Set<Data>(nulSeparatedRecords(in: missing))
         var tracked = Data()
         var invalid = false
         for record in nulSeparatedRecords(in: cached) {
