@@ -592,6 +592,12 @@ public struct WorkspaceView: View {
         return sidebarMatches
     }
 
+    private var changedFilesForSidebar: [ProjectFile] {
+        guard !filter.isEmpty else { return model.changedFiles }
+        guard let matches = currentSidebarMatches else { return [] }
+        return matches.changes
+    }
+
     private func filterSidebar(_ query: SidebarQuery?) async {
         guard !Task.isCancelled else { return }
         sidebarMatches = nil
@@ -638,38 +644,14 @@ public struct WorkspaceView: View {
                 ) {
                     LazyVStack(spacing: 0) {
                         if model.showsDiff {
-                            ForEach(
-                                filter.isEmpty ? model.changedFiles : currentSidebarMatches?.changes ?? []
-                            ) { file in
-                                Button {
+                            ForEach(changedFilesForSidebar) { file in
+                                ChangedFileSidebarRow(
+                                    path: file.path, parent: changeDirectories[file.path],
+                                    changeKind: file.changeKind, isSelected: model.selected == file.path,
+                                    isReviewed: model.isReviewed(file.path)
+                                ) {
                                     openQuickFile(file.path)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "doc").font(.system(size: 11))
-                                        ChangedFileTitle(
-                                            path: file.path, parent: changeDirectories[file.path])
-                                        if model.isReviewed(file.path) {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 10)).foregroundStyle(
-                                                    LoffoPalette.secondary)
-                                        }
-                                        Spacer(minLength: 4)
-                                        changeMarker(file.changeKind)
-                                    }.padding(.horizontal, 8).frame(
-                                        height: LoffoMetrics.changesRow
-                                    )
-                                    .background(
-                                        model.selected == file.path ? LoffoPalette.selection : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6)
-                                    ).contentShape(Rectangle())
-                                }.buttonStyle(.plain).modifier(DelayedPathTooltip(text: file.path))
-                                    .accessibilityLabel(file.path)
-                                    .accessibilityValue(
-                                        L10n.text(model.selected == file.path ? "Selected" : "Not selected")
-                                            + ", "
-                                            + L10n.text(file.changeKind?.accessibilityLabel ?? "Modified")
-                                            + (model.isReviewed(file.path)
-                                                ? ", " + L10n.text("Reviewed") : ""))
+                                }
                             }
                             if let error = model.changesError ?? model.changesWarning {
                                 Text(error).font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
@@ -809,22 +791,6 @@ public struct WorkspaceView: View {
         origin.y = preservedOffset
         scroll.contentView.scroll(to: origin)
         scroll.reflectScrolledClipView(scroll.contentView)
-    }
-
-    private func changeMarker(_ kind: FileChangeKind?) -> some View {
-        let kind = kind ?? .modified
-        let color: Color
-        switch kind {
-        case .untracked, .added: color = LoffoPalette.added
-        case .deleted: color = LoffoPalette.removed
-        case .modified, .renamed, .indexDeleted: color = LoffoPalette.modified
-        case .conflicted: color = LoffoPalette.removed
-        }
-        return Text(kind.marker)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(color)
-            .frame(width: 14, alignment: .center)
-            .help(L10n.text(kind.accessibilityLabel))
     }
 
     private var readerToolbarContent: some View {
@@ -1153,7 +1119,7 @@ private struct SidebarSelection: Equatable {
     let diff: Bool
 }
 
-private struct DelayedPathTooltip: ViewModifier {
+struct DelayedPathTooltip: ViewModifier {
     let text: String
     @State private var isHovering = false
     @State private var isHoveringTooltip = false
