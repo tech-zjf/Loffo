@@ -437,34 +437,6 @@ public protocol WorkspaceReading: Sendable {
     func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput
 }
 
-extension WorkspaceReading {
-    public func fileHistory(in root: URL, path: String) async throws -> FileHistorySnapshot {
-        FileHistorySnapshot(commits: try await history(in: root, path: path), revision: nil)
-    }
-
-    public func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data {
-        throw CocoaError(.featureUnsupported)
-    }
-
-    public func imagePreview(
-        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
-    ) async throws -> ImagePreview {
-        throw ImagePreviewFailure.unsupportedFormat
-    }
-
-    public func pdfPreview(
-        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
-    ) async throws -> PDFPreview {
-        throw PDFPreviewFailure.unsupportedFormat
-    }
-
-    public func repositoryHistory(
-        in root: URL, revision: String?, offset: Int, limit: Int
-    ) async throws -> RepositoryHistoryPage {
-        throw WorkspaceFailure.unavailable(DomainStrings.text("Repository history is unavailable."))
-    }
-}
-
 public struct ComparisonInput: Sendable {
     package let baseline: SnapshotText
     public var before: String { baseline.text }
@@ -549,41 +521,5 @@ extension FileObserving {
         _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void
     ) async -> any ObservationLease {
         observe(url, onChange: onChange)
-    }
-}
-
-extension WorkspaceReading {
-    public func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot {
-        OpenedWorkspaceRoot(url: url, identity: try await rootIdentity(at: url))
-    }
-
-    public func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? { nil }
-    public func read(
-        in root: URL, path: String, allowMissing: Bool,
-        expectedRootIdentity: WorkspaceRootIdentity?
-    ) async throws -> TextSnapshot {
-        guard expectedRootIdentity == nil else {
-            throw WorkspaceFailure.unavailable(
-                DomainStrings.text("This workspace provider cannot verify folder identity."))
-        }
-        return try await read(in: root, path: path, allowMissing: allowMissing)
-    }
-    public func invalidateRepositoryScans(in root: URL) {}
-    public func repositoryObservationRoots(in root: URL) async throws -> [URL] { [] }
-    public func repositoryObservationFiles(in root: URL) async throws -> [URL] { [] }
-    public func revalidateRepositoryObservationFiles(in root: URL) async throws -> [URL] {
-        try await repositoryObservationFiles(in: root)
-    }
-    public func readDeletedOrCurrent(_ url: URL) async throws -> TextSnapshot { try await read(url) }
-    public func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot {
-        let url = root.appendingPathComponent(path)
-        return try await allowMissing ? readDeletedOrCurrent(url) : read(url)
-    }
-    public func history(in root: URL, path: String) async throws -> [FileCommit] {
-        throw WorkspaceFailure.unavailable(DomainStrings.text("File history is unavailable."))
-    }
-    public func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
-    {
-        false
     }
 }

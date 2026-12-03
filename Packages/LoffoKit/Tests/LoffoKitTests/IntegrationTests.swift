@@ -866,6 +866,7 @@ private actor RetiredDiffRace: DiffComputing {
     #expect(await budget.admittedBytes == 0)
     first.setDiff(true)
     for _ in 0..<600 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<600 where !second.canReview { try await Task.sleep(for: .milliseconds(10)) }
     #expect(first.canReview)
     #expect(second.canReview)
     second.reload()
