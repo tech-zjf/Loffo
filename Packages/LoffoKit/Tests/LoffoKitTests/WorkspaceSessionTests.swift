@@ -82,7 +82,7 @@ import Testing
         cache.value(workspace: old, path: "source.swift", comparison: false, expanded: false)?.text == "old")
 }
 
-private actor SessionWorkspace: WorkspaceReading {
+private actor SessionWorkspace: TestWorkspaceReading {
     var scans = 0
     var historyCalls = 0
     var rejectChanges = false

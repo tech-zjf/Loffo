@@ -5,7 +5,7 @@ import Testing
 
 @testable import LoffoFeatures
 
-private actor WarmPathsWorkspace: WorkspaceReading {
+private actor WarmPathsWorkspace: TestWorkspaceReading {
     let source: TextSnapshot
     var fileScans = 0
     var changesScans = 0
@@ -88,9 +88,10 @@ private actor CountingWarmSyntax: SyntaxProviding {
 
 @Test func missingRepositoryHistoryCapabilityIsAnExplicitFailure() async throws {
     let workspace = WarmPathsWorkspace(root: URL(fileURLWithPath: "/tmp"))
+    let root = URL(fileURLWithPath: "/tmp")
     do {
         _ = try await workspace.repositoryHistory(
-            in: URL(fileURLWithPath: "/tmp"), revision: nil, offset: 0, limit: 30)
+            in: root, revision: nil, offset: 0, limit: 30)
         Issue.record("An unsupported history capability must not appear as an empty repository.")
     } catch let failure as WorkspaceFailure {
         guard case .unavailable(let reason) = failure else {
@@ -98,6 +99,17 @@ private actor CountingWarmSyntax: SyntaxProviding {
             return
         }
         #expect(reason == "Repository history is unavailable.")
+    }
+
+    do {
+        _ = try await workspace.history(in: root, path: "source.swift")
+        Issue.record("An unsupported file-history capability must not appear as no commits.")
+    } catch let failure as WorkspaceFailure {
+        guard case .unavailable(let reason) = failure else {
+            Issue.record("Expected an unsupported file-history error, got \(failure).")
+            return
+        }
+        #expect(reason == "File history is unavailable.")
     }
 }
 

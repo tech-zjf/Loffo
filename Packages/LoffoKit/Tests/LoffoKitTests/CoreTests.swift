@@ -612,7 +612,7 @@ func cancelledTreeSitterParseAllowsAnotherFile(fileExtension: String) async thro
     #expect(!model.isPresentationStale)
 }
 
-private actor RefreshFailureWorkspace: WorkspaceReading {
+private actor RefreshFailureWorkspace: TestWorkspaceReading {
     enum State {
         case readable(version: UInt64)
         case temporarilyUnavailable
@@ -637,7 +637,7 @@ private actor RefreshFailureWorkspace: WorkspaceReading {
     }
 }
 
-private actor DelayedWorkspace: WorkspaceReading {
+private actor DelayedWorkspace: TestWorkspaceReading {
     func files(in root: URL) -> FileListing { .init(files: [], isLimited: false, usesGitIgnore: false) }
     func read(_ url: URL) async throws -> TextSnapshot {
         if url.lastPathComponent == "old.ts" { try await Task.sleep(for: .milliseconds(150)) }
@@ -648,7 +648,7 @@ private actor DelayedWorkspace: WorkspaceReading {
     }
 }
 
-private actor CancellableReadWorkspace: WorkspaceReading {
+private actor CancellableReadWorkspace: TestWorkspaceReading {
     private(set) var started = false
     private(set) var cancelled = false
     func files(in root: URL) -> FileListing {
@@ -688,7 +688,7 @@ private actor CancellableReadWorkspace: WorkspaceReading {
     #expect(model.presentation?.text == "new.ts")
 }
 
-private actor UncooperativeReadWorkspace: WorkspaceReading {
+private actor UncooperativeReadWorkspace: TestWorkspaceReading {
     private var continuations: [String: CheckedContinuation<Void, Never>] = [:]
     private var active = 0
     var currentActive: Int { active }

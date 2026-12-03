@@ -412,7 +412,9 @@ public protocol WorkspaceReading: Sendable {
     func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage
+    /// Returns the repository's real branch or detached `HEAD` label after validating Git metadata.
     func branch(in root: URL) async throws -> String
+    /// Revalidates the comparison policy and source identity before cached or current content is trusted.
     func validateComparison(in root: URL, path: String) async throws
     func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
     func files(in root: URL) async throws -> FileListing
@@ -577,9 +579,9 @@ extension WorkspaceReading {
         return try await allowMissing ? readDeletedOrCurrent(url) : read(url)
     }
     public func changes(in root: URL) async throws -> FileListing { try await files(in: root) }
-    public func history(in root: URL, path: String) async throws -> [FileCommit] { [] }
-    public func branch(in root: URL) async throws -> String { "HEAD" }
-    public func validateComparison(in root: URL, path: String) async throws {}
+    public func history(in root: URL, path: String) async throws -> [FileCommit] {
+        throw WorkspaceFailure.unavailable(DomainStrings.text("File history is unavailable."))
+    }
     public func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
     {
         false

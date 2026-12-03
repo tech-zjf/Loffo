@@ -2089,7 +2089,7 @@ private struct LimitedSyntax: SyntaxProviding {
     #expect(model.changesIndicator == .hidden)
 }
 
-private actor CountingInitialFilesWorkspace: WorkspaceReading {
+private actor CountingInitialFilesWorkspace: TestWorkspaceReading {
     private(set) var filesCalls = 0
     func files(in root: URL) async throws -> FileListing {
         filesCalls += 1
@@ -2147,7 +2147,7 @@ private actor CountingInitialFilesWorkspace: WorkspaceReading {
     #expect(observer.observedFiles.count == observed.count + 1)
 }
 
-private actor ChangingObservationPathsWorkspace: WorkspaceReading {
+private actor ChangingObservationPathsWorkspace: TestWorkspaceReading {
     let first: URL
     let second: URL
     let keepsChanging: Bool
@@ -2193,7 +2193,7 @@ private actor ChangingObservationPathsWorkspace: WorkspaceReading {
     #expect(model.error == nil)
 }
 
-private actor DelayedRootIdentityWorkspace: WorkspaceReading {
+private actor DelayedRootIdentityWorkspace: TestWorkspaceReading {
     let delayedRoot: URL
     let delayedIdentity: WorkspaceRootIdentity
     let currentIdentity: WorkspaceRootIdentity
@@ -2246,7 +2246,7 @@ private actor DelayedRootIdentityWorkspace: WorkspaceReading {
     }
 }
 
-private actor RootReplacedDuringListingWorkspace: WorkspaceReading {
+private actor RootReplacedDuringListingWorkspace: TestWorkspaceReading {
     private var identity = WorkspaceRootIdentity(device: 1, inode: 10)
     private var listingStarted = false
     private var releaseListing: CheckedContinuation<Void, Never>?
@@ -2303,7 +2303,7 @@ private actor RootReplacedDuringListingWorkspace: WorkspaceReading {
             || model.error == WorkspaceFailure.workspaceRootChangedWhileOpening.localizedDescription)
 }
 
-private actor RootReplacedDuringRefreshWorkspace: WorkspaceReading {
+private actor RootReplacedDuringRefreshWorkspace: TestWorkspaceReading {
     private var identity = WorkspaceRootIdentity(device: 1, inode: 20)
     private var listingCount = 0
     private var refreshListingStarted = false
@@ -2368,7 +2368,7 @@ private actor RootReplacedDuringRefreshWorkspace: WorkspaceReading {
     #expect(!model.monitoringAvailable, "A replaced root must not retain a healthy-watch status")
 }
 
-private actor RootReplacedDuringHistoryWorkspace: WorkspaceReading {
+private actor RootReplacedDuringHistoryWorkspace: TestWorkspaceReading {
     private var identity = WorkspaceRootIdentity(device: 1, inode: 30)
     private var historyStarted = false
     private var releaseHistory: CheckedContinuation<[FileCommit], Never>?
@@ -2439,7 +2439,7 @@ private actor RootReplacedDuringHistoryWorkspace: WorkspaceReading {
     #expect(!model.monitoringAvailable)
 }
 
-private actor StaleHistoryIdentityFailureWorkspace: WorkspaceReading {
+private actor StaleHistoryIdentityFailureWorkspace: TestWorkspaceReading {
     private let identity = WorkspaceRootIdentity(device: 1, inode: 32)
     private var shouldHoldIdentityProbe = false
     private var identityProbeStarted = false
@@ -2507,7 +2507,7 @@ private actor StaleHistoryIdentityFailureWorkspace: WorkspaceReading {
     #expect(model.history.first?.subject == "second.swift")
 }
 
-private actor StaleRepositoryHistoryIdentityFailureWorkspace: WorkspaceReading {
+private actor StaleRepositoryHistoryIdentityFailureWorkspace: TestWorkspaceReading {
     private let identity = WorkspaceRootIdentity(device: 1, inode: 33)
     private var shouldHoldIdentityProbe = false
     private var identityProbeStarted = false
@@ -2588,7 +2588,7 @@ private actor StaleRepositoryHistoryIdentityFailureWorkspace: WorkspaceReading {
     #expect(model.repositoryHistory.first?.subject == "current")
 }
 
-private actor StaleListingIdentityFailureWorkspace: WorkspaceReading {
+private actor StaleListingIdentityFailureWorkspace: TestWorkspaceReading {
     private let identity = WorkspaceRootIdentity(device: 1, inode: 34)
     private var listingCount = 0
     private var secondListingStarted = false
@@ -2645,7 +2645,7 @@ private actor StaleListingIdentityFailureWorkspace: WorkspaceReading {
     #expect(model.monitoringAvailable)
 }
 
-private actor RootReplacedDuringRepositoryHistoryWorkspace: WorkspaceReading {
+private actor RootReplacedDuringRepositoryHistoryWorkspace: TestWorkspaceReading {
     private var identity = WorkspaceRootIdentity(device: 1, inode: 40)
     private var repositoryHistoryStarted = false
     private var releaseRepositoryHistory: CheckedContinuation<RepositoryHistoryPage, Never>?
@@ -2722,7 +2722,7 @@ private actor RootReplacedDuringRepositoryHistoryWorkspace: WorkspaceReading {
     #expect(!model.monitoringAvailable)
 }
 
-private actor RootReplacedDuringChangesWorkspace: WorkspaceReading {
+private actor RootReplacedDuringChangesWorkspace: TestWorkspaceReading {
     private var identity = WorkspaceRootIdentity(device: 1, inode: 50)
     private var rootIsUnavailable = false
     private var rootChangedWhileOpening = false
@@ -3067,7 +3067,7 @@ private func selectedFileFilterConfig(in external: TemporaryFolder) throws -> St
     #expect(await workspace.filesCalls == 1)
 }
 
-private actor DelayedInitialChangesWorkspace: WorkspaceReading {
+private actor DelayedInitialChangesWorkspace: TestWorkspaceReading {
     private(set) var firstStarted = false
     private var releaseFirst: CheckedContinuation<Void, Never>?
     func files(in root: URL) async throws -> FileListing {
@@ -3118,7 +3118,7 @@ private actor DelayedInitialChangesWorkspace: WorkspaceReading {
     #expect(!publishedStale)
 }
 
-private actor FailingListingWorkspace: WorkspaceReading {
+private actor FailingListingWorkspace: TestWorkspaceReading {
     private let base: LocalWorkspace
     private var shouldFail = false
     private var incompleteChanges = false
@@ -3237,7 +3237,7 @@ private actor FailingListingWorkspace: WorkspaceReading {
     #expect(model.fileTreeRevision != initialRevision)
 }
 
-private actor DelayedListingWorkspace: WorkspaceReading {
+private actor DelayedListingWorkspace: TestWorkspaceReading {
     private var filePaths = ["base.swift"]
     private var changePaths: [String] = []
     private var blockFiles = false
@@ -3320,7 +3320,7 @@ private actor DelayedListingWorkspace: WorkspaceReading {
     #expect(model.quickOpenRevision == filesRevision)
 }
 
-private actor CancellableListingWorkspace: WorkspaceReading {
+private actor CancellableListingWorkspace: TestWorkspaceReading {
     private var blockedRoot: String?
     private var holdCancellation = false
     private var cancellationContinuation: CheckedContinuation<Void, Never>?
@@ -4810,7 +4810,7 @@ private func assertOutputLimitTerminatesChildProcess(stderr: Bool) async throws 
     return nil
 }
 
-private actor HeldFirstReadWorkspace: WorkspaceReading {
+private actor HeldFirstReadWorkspace: TestWorkspaceReading {
     private let base = LocalWorkspace(gitExecutable: nil)
     private var continuation: CheckedContinuation<Void, Never>?
     private(set) var started = false
@@ -4832,7 +4832,7 @@ private actor HeldFirstReadWorkspace: WorkspaceReading {
     }
 }
 
-private actor HeldCancellableReadWorkspace: WorkspaceReading {
+private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     private var continuation: CheckedContinuation<Void, Never>?
     private(set) var started = false
 
@@ -5290,7 +5290,7 @@ private actor HeldCancellableReadWorkspace: WorkspaceReading {
     await #expect(throws: (any Error).self) { try await workspace.readDeletedOrCurrent(link) }
 }
 
-private actor ScopedRefreshWorkspace: WorkspaceReading {
+private actor ScopedRefreshWorkspace: TestWorkspaceReading {
     private(set) var fileScans = 0
     private(set) var changeScans = 0
     func files(in root: URL) async throws -> FileListing {
@@ -5399,7 +5399,7 @@ private actor ScopedRefreshWorkspace: WorkspaceReading {
     }
 }
 
-private actor HeldFullListingWorkspace: WorkspaceReading {
+private actor HeldFullListingWorkspace: TestWorkspaceReading {
     private(set) var fileScans = 0
     private var releaseSecond: CheckedContinuation<Void, Never>?
     func files(in root: URL) async throws -> FileListing {
@@ -5605,7 +5605,7 @@ private actor HeldFullListingWorkspace: WorkspaceReading {
     #expect(second.fileTree.map(\.id) == ["base.swift"])
 }
 
-private actor FileTreeIdentityProbe: WorkspaceReading {
+private actor FileTreeIdentityProbe: TestWorkspaceReading {
     var filename = "first.swift"
     var holdNextIdentity = false
     private var pending: CheckedContinuation<Void, Never>?

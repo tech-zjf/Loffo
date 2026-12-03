@@ -655,7 +655,7 @@ import Testing
     [view] + view.subviews.flatMap(viewDescendants)
 }
 
-private struct LayoutWorkspace: WorkspaceReading {
+private struct LayoutWorkspace: TestWorkspaceReading {
     let path: String
     var text = "export const greeting = \"你好 👩🏽‍💻 مرحبا\";\n"
     func files(in root: URL) -> FileListing {
