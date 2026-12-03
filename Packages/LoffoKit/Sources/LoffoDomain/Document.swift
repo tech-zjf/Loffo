@@ -403,6 +403,7 @@ public protocol WorkspaceReading: Sendable {
     func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot
     func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity?
     func invalidateRepositoryScans(in root: URL)
+    /// Returns the actual Git working-tree changes. Providers must not substitute the full file tree.
     func changes(in root: URL) async throws -> FileListing
     func repositoryObservationRoots(in root: URL) async throws -> [URL]
     func repositoryObservationFiles(in root: URL) async throws -> [URL]
@@ -578,7 +579,6 @@ extension WorkspaceReading {
         let url = root.appendingPathComponent(path)
         return try await allowMissing ? readDeletedOrCurrent(url) : read(url)
     }
-    public func changes(in root: URL) async throws -> FileListing { try await files(in: root) }
     public func history(in root: URL, path: String) async throws -> [FileCommit] {
         throw WorkspaceFailure.unavailable(DomainStrings.text("File history is unavailable."))
     }
