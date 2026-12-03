@@ -122,6 +122,7 @@ public enum ChangesIndicator: Equatable {
     private var openingWorkspaceEpoch: UUID?
     private var openingNeedsRescan = false
     private var openingHasContentChanges = false
+    private var openingListingRetries = 0
     private let workspace: any WorkspaceReading
     let editorThemes: EditorThemeSettings
     private let syntax: any SyntaxProviding
@@ -243,6 +244,7 @@ public enum ChangesIndicator: Equatable {
                 openingWorkspaceEpoch = nil
                 openingNeedsRescan = false
                 openingHasContentChanges = false
+                openingListingRetries = 0
             }
         }
         guard projectEpoch == epoch, !Task.isCancelled else { return }
@@ -310,7 +312,6 @@ public enum ChangesIndicator: Equatable {
             }
             if !metadataRoots.isEmpty {
                 while true {
-                    openingNeedsRescan = false
                     listingEpoch = listingGeneration
                     let watchesReady = try await traceOpenStage("repositoryFileWatchBinding") {
                         try await bindStableRepositoryFiles(
@@ -321,7 +322,7 @@ public enum ChangesIndicator: Equatable {
                         continue
                     }
                     guard projectEpoch == epoch else { return }
-                    guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                    guard listingGeneration == listingEpoch else { continue }
                     break
                 }
             }
@@ -336,7 +337,7 @@ public enum ChangesIndicator: Equatable {
                     try await workspace.files(in: url)
                 }
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 try await validateWorkspaceRootIdentity(
                     url, epoch: epoch, failure: .workspaceRootChangedWhileOpening)
                 branch =
@@ -344,7 +345,7 @@ public enum ChangesIndicator: Equatable {
                     ? try await traceOpenStage("branchLookup") { try await workspace.branch(in: url) }
                     : L10n.text("Local folder")
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 if metadataRoots.isEmpty, listing.usesGitIgnore {
                     let watchesReady = try await traceOpenStage("repositoryFileWatchBinding") {
                         try await bindStableRepositoryFiles(
@@ -355,27 +356,31 @@ public enum ChangesIndicator: Equatable {
                         continue
                     }
                     guard projectEpoch == epoch else { return }
-                    guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                    if shouldRestartInitialListing(after: listingEpoch) { continue }
                 }
                 fileIndex = try await traceOpenStage("initialFileTreeProjection") {
                     try await navigationIndices.snapshot(for: listing, previous: nil)
                 }
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 try await validateWorkspaceRootIdentity(
                     url, epoch: epoch, failure: .workspaceRootChangedWhileOpening)
                 guard projectEpoch == epoch else { return }
-                guard listingGeneration == listingEpoch, !openingNeedsRescan else { continue }
+                if shouldRestartInitialListing(after: listingEpoch) { continue }
                 break
             }
 
+            let needsFollowupListing = openingNeedsRescan || listingGeneration != listingEpoch
             branchLabel = branch
             repositorySupportsChanges = listing.usesGitIgnore
             publishFileTree(fileIndex)
             fileListingWarning = warning(for: listing)
-            if listing.usesGitIgnore || showsDiff {
+            if listing.usesGitIgnore || showsDiff || needsFollowupListing {
                 if openingHasContentChanges { workspace.invalidateRepositoryScans(in: url) }
-                enqueueListingRefresh(immediate: true, initialListing: listing)
+                enqueueListingRefresh(
+                    immediate: true,
+                    initialListing: needsFollowupListing ? nil : listing,
+                    full: needsFollowupListing)
             }
         } catch is CancellationError {
             return
@@ -1476,7 +1481,12 @@ public enum ChangesIndicator: Equatable {
         switch change {
         case .rescan:
             invalidateRepositoryState()
-            if openingWorkspaceEpoch == projectEpoch { openingNeedsRescan = true } else { refreshFiles() }
+            if openingWorkspaceEpoch == projectEpoch {
+                openingNeedsRescan = true
+                listingGeneration = UUID()
+            } else {
+                refreshFiles()
+            }
             return
         case .fileContents(let urls):
             paths = urls
@@ -1506,12 +1516,23 @@ public enum ChangesIndicator: Equatable {
         if openingWorkspaceEpoch == projectEpoch {
             if structural || policy {
                 openingNeedsRescan = true
+                listingGeneration = UUID()
             } else {
                 openingHasContentChanges = true
             }
             return
         }
         enqueueListingRefresh(immediate: false, initialListing: nil, full: full || policy)
+    }
+
+    private func shouldRestartInitialListing(after epoch: UUID) -> Bool {
+        guard listingGeneration != epoch || openingNeedsRescan else { return false }
+        guard openingListingRetries < 2 else {
+            openingNeedsRescan = true
+            return false
+        }
+        openingListingRetries += 1
+        return true
     }
 
     private func invalidateRepositoryState() {

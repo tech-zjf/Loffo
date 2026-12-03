@@ -14,21 +14,28 @@ private actor WarmPathsWorkspace: TestWorkspaceReading {
     var historyCalls = 0
     var baselineCaptures = 0
     var revision = "first"
-    private var shouldHoldListing: Bool
-    private var listingContinuation: CheckedContinuation<Void, Never>?
+    private var paths = ["source.swift"]
+    private let heldListingCalls: Set<Int>
+    private var listingContinuations: [Int: CheckedContinuation<Void, Never>] = [:]
 
-    init(root: URL, holdsInitialListing: Bool = false) {
+    init(root: URL, holdsInitialListing: Bool = false, holdsFollowupListing: Bool = false) {
         source = TextSnapshot(
             url: root.appendingPathComponent("source.swift"), version: 1, text: "let n = 2\n")
-        shouldHoldListing = holdsInitialListing
+        heldListingCalls = Set(
+            [
+                holdsInitialListing ? 1 : nil,
+                holdsFollowupListing ? 2 : nil,
+            ].compactMap { $0 })
     }
 
-    var listingIsSuspended: Bool { listingContinuation != nil }
+    var suspendedListings: Set<Int> { Set(listingContinuations.keys) }
 
-    func releaseListing() {
-        shouldHoldListing = false
-        listingContinuation?.resume()
-        listingContinuation = nil
+    func addFile(_ path: String) {
+        paths.append(path)
+    }
+
+    func releaseListing(_ call: Int) {
+        listingContinuations.removeValue(forKey: call)?.resume()
     }
 
     func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity? {
@@ -37,10 +44,13 @@ private actor WarmPathsWorkspace: TestWorkspaceReading {
 
     func files(in root: URL) async throws -> FileListing {
         fileScans += 1
-        if shouldHoldListing {
-            await withCheckedContinuation { listingContinuation = $0 }
+        let call = fileScans
+        let listing = FileListing(
+            files: paths.map { ProjectFile(path: $0) }, isLimited: false, usesGitIgnore: true)
+        if heldListingCalls.contains(call) {
+            await withCheckedContinuation { listingContinuations[call] = $0 }
         }
-        return FileListing(files: [ProjectFile(path: "source.swift")], isLimited: false, usesGitIgnore: true)
+        return listing
     }
 
     func changes(in root: URL) async throws -> FileListing {
@@ -144,20 +154,51 @@ private actor CountingWarmSyntax: TestSyntaxProviding {
     defer { model.close() }
 
     let opening = Task { await model.open(root) }
-    for _ in 0..<200 where !(await fixture.listingIsSuspended) {
+    for _ in 0..<200 where !(await fixture.suspendedListings.contains(1)) {
         try await Task.sleep(for: .milliseconds(5))
     }
-    #expect(await fixture.listingIsSuspended)
+    #expect(await fixture.suspendedListings.contains(1))
     for _ in 0..<20 {
         observer.onWorkspaceChange?(.fileContents([root.appendingPathComponent("source.swift")]))
     }
-    await fixture.releaseListing()
+    await fixture.releaseListing(1)
     await opening.value
 
     #expect(model.files.map(\.path) == ["source.swift"])
     #expect(await fixture.fileScans == 1)
     for _ in 0..<200 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await fixture.changesScans == 1)
+}
+
+@Test @MainActor func structuralChangesDuringOpenRestartTheInitialTreeBeforePublishing() async throws {
+    let folder = try TemporaryFolder()
+    let root = folder.url.resolvingSymlinksInPath()
+    let fixture = WarmPathsWorkspace(root: root, holdsInitialListing: true, holdsFollowupListing: true)
+    let observer = WarmPathsObserver()
+    let model = WorkspaceModel(
+        workspace: fixture, syntax: CountingWarmSyntax(), diff: LineDiff(), observer: observer)
+    defer { model.close() }
+
+    let opening = Task { await model.open(root) }
+    for _ in 0..<200 where !(await fixture.suspendedListings.contains(1)) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await fixture.suspendedListings.contains(1))
+    let added = root.appendingPathComponent("added.swift")
+    await fixture.addFile("added.swift")
+    observer.onWorkspaceChange?(.fileStructure([added]))
+    await fixture.releaseListing(1)
+    for _ in 0..<200 where !(await fixture.suspendedListings.contains(2)) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await fixture.suspendedListings.contains(2))
+    #expect(model.files.isEmpty)
+    await fixture.releaseListing(2)
+    await opening.value
+
+    #expect(model.root == root)
+    #expect(Set(model.files.map(\.path)) == Set(["source.swift", "added.swift"]))
+    #expect(await fixture.fileScans == 2)
 }
 
 @Test @MainActor func monitoredQuietRevealAndVerifiedWarmReadingDoNotRepeatWork() async throws {
