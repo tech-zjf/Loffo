@@ -9,14 +9,16 @@ import OSLog
 @MainActor public final class EditorThemeSettings: ObservableObject {
     @Published private(set) var theme = EditorSyntaxTheme.standard
     private static let key = "Loffo.editorThemeJSON"
-    private let workspace: any WorkspaceReading
+    private let workspace: any WorkspaceUserSelectedDataReading
     private let admission: WorkAdmission
     private let defaults: UserDefaults
     private var intent = UUID()
     private var changedSinceLaunch = false
 
-    public init(workspace: any WorkspaceReading, admission: WorkAdmission, defaults: UserDefaults = .standard)
-    {
+    public init(
+        workspace: any WorkspaceUserSelectedDataReading, admission: WorkAdmission,
+        defaults: UserDefaults = .standard
+    ) {
         self.workspace = workspace
         self.admission = admission
         self.defaults = defaults

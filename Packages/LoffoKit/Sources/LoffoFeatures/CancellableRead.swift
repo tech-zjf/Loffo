@@ -9,7 +9,7 @@ import LoffoProcessing
     private var task: Task<Void, Never>?
 
     func run(
-        workspace: any WorkspaceReading, windowAdmission: WorkAdmission, appAdmission: WorkAdmission,
+        workspace: any WorkspaceDocumentReading, windowAdmission: WorkAdmission, appAdmission: WorkAdmission,
         root: URL, path: String, allowMissing: Bool,
         expectedRootIdentity: WorkspaceRootIdentity? = nil
     ) async throws -> TextSnapshot {

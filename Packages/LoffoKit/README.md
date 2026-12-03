@@ -27,6 +27,8 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 
 The app constructs `LoffoSyntax.SyntaxPool` and injects it as `LoffoDomain.SyntaxProviding`. The engine receives immutable `TextSnapshot` values and returns `SyntaxHighlights` with UTF-16 ranges. Workspace features use that protocol, and the editor renders the resulting spans. Source highlighting for `.md` follows this path. Markdown preview separately uses `LoffoDocument.MarkdownPreviewParser` to produce document blocks through `MarkdownPreviewing`.
 
+Workspace providers expose focused capabilities for root identity, file catalogs, history, comparison, document reads, user-selected data and media previews. `WorkspaceReading` composes those capabilities for the window workspace coordinator; leaf services such as the editor reader and theme importer depend only on their required capability. Production providers must implement the full behavior explicitly; test-only defaults live in `LoffoKitTests`.
+
 Start a language addition with its extension mapping and highlight queries. Pin the grammar in the [manifest](Package.swift) and update its [third-party notices](THIRD_PARTY_NOTICES.md). Add a small fixture or capture expectation to the [syntax tests](Tests/LoffoKitTests/SyntaxLanguageTests.swift) and cover embedded regions when the language has them.
 
 Run `swift test --package-path Packages/LoffoKit` from the repository root. Run `scripts/check.sh` before submitting a change. It checks formatting, module boundaries, dependency notices and localization in addition to tests.

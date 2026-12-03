@@ -388,28 +388,43 @@ public protocol SyntaxProviding: Sendable {
     func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights
 }
 
-public protocol WorkspaceReading: Sendable {
+/// Opens a workspace and validates its captured directory identity.
+public protocol WorkspaceRootAccess: Sendable {
     func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot
     func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity?
     func invalidateRepositoryScans(in root: URL)
+}
+
+/// Lists project files and resolves repository state used by navigation and observation.
+public protocol WorkspaceCatalogReading: Sendable {
     /// Returns the actual Git working-tree changes. Providers must not substitute the full file tree.
     func changes(in root: URL) async throws -> FileListing
     func repositoryObservationRoots(in root: URL) async throws -> [URL]
     func repositoryObservationFiles(in root: URL) async throws -> [URL]
     func revalidateRepositoryObservationFiles(in root: URL) async throws -> [URL]
+    func branch(in root: URL) async throws -> String
+    func files(in root: URL) async throws -> FileListing
+}
+
+/// Reads file and repository history at a stable repository revision.
+public protocol WorkspaceHistoryReading: Sendable {
     func history(in root: URL, path: String) async throws -> [FileCommit]
     func fileHistory(in root: URL, path: String) async throws -> FileHistorySnapshot
     func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage
-    /// Returns the repository's real branch or detached `HEAD` label after validating Git metadata.
-    func branch(in root: URL) async throws -> String
+}
+
+/// Reads the comparison baseline and verifies its policy and revision before use.
+public protocol WorkspaceComparisonReading: Sendable {
     /// Revalidates the comparison policy and source identity before cached or current content is trusted.
     func validateComparison(in root: URL, path: String) async throws
     func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool
-    func files(in root: URL) async throws -> FileListing
-    /// Read a file explicitly chosen in the system panel, without applying source-line decoding limits.
-    func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data
+    func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput
+}
+
+/// Reads bounded text snapshots using a captured workspace identity.
+public protocol WorkspaceDocumentReading: Sendable {
     func read(_ url: URL) async throws -> TextSnapshot
     func readDeletedOrCurrent(_ url: URL) async throws -> TextSnapshot
     func read(in root: URL, path: String, allowMissing: Bool) async throws -> TextSnapshot
@@ -417,13 +432,29 @@ public protocol WorkspaceReading: Sendable {
         in root: URL, path: String, allowMissing: Bool,
         expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> TextSnapshot
+}
+
+/// Reads a bounded file explicitly selected by the user, such as a theme import.
+public protocol WorkspaceUserSelectedDataReading: Sendable {
+    func readUserSelectedData(at url: URL, maximumBytes: Int) async throws -> Data
+}
+
+/// Creates bounded, read-only previews for local media under an opened workspace.
+public protocol WorkspaceMediaPreviewReading: Sendable {
     func imagePreview(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> ImagePreview
     func pdfPreview(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> PDFPreview
-    func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput
+}
+
+/// Complete provider contract used by a workspace coordinator and its composition root.
+/// Leaf services should depend on the smallest capability they need.
+public protocol WorkspaceReading: WorkspaceRootAccess, WorkspaceCatalogReading, WorkspaceHistoryReading,
+    WorkspaceComparisonReading, WorkspaceDocumentReading, WorkspaceUserSelectedDataReading,
+    WorkspaceMediaPreviewReading
+{
 }
 
 public struct ComparisonInput: Sendable {
