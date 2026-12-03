@@ -32,6 +32,7 @@
 "PDF preview" = "PDF preview";
 "PDF preview unavailable" = "PDF preview unavailable";
 "Password-protected PDFs cannot be previewed." = "Password-protected PDFs cannot be previewed.";
+"Repository history is unavailable." = "Repository history is unavailable.";
 "Showing the first 12 pages. Scroll to review them." = "Showing the first 12 pages. Scroll to review them.";
 "Symbolic links and submodules cannot be reviewed as text files." = "Symbolic links and submodules cannot be reviewed as text files.";
 "Symbolic links cannot be opened as files." = "Symbolic links cannot be opened as files.";

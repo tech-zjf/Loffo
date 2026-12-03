@@ -86,6 +86,21 @@ private actor CountingWarmSyntax: SyntaxProviding {
     }
 }
 
+@Test func missingRepositoryHistoryCapabilityIsAnExplicitFailure() async throws {
+    let workspace = WarmPathsWorkspace(root: URL(fileURLWithPath: "/tmp"))
+    do {
+        _ = try await workspace.repositoryHistory(
+            in: URL(fileURLWithPath: "/tmp"), revision: nil, offset: 0, limit: 30)
+        Issue.record("An unsupported history capability must not appear as an empty repository.")
+    } catch let failure as WorkspaceFailure {
+        guard case .unavailable(let reason) = failure else {
+            Issue.record("Expected an explicit unsupported-history error, got \(failure).")
+            return
+        }
+        #expect(reason == "Repository history is unavailable.")
+    }
+}
+
 @MainActor private final class WarmPathsObserver: FileObserving {
     private final class Lease: ObservationLease {
         private(set) var isActive = true

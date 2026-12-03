@@ -458,7 +458,7 @@ extension WorkspaceReading {
     public func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage {
-        RepositoryHistoryPage(revision: revision, commits: [], nextOffset: offset, hasMore: false)
+        throw WorkspaceFailure.unavailable(DomainStrings.text("Repository history is unavailable."))
     }
 }
 

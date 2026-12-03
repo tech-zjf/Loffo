@@ -341,6 +341,16 @@
         }
       }
     },
+    "Repository history is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository history is unavailable."
+          }
+        }
+      }
+    },
     "Showing the first 12 pages. Scroll to review them.": {
       "localizations": {
         "en": {
