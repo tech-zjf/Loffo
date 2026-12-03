@@ -1,0 +1,38 @@
+import Foundation
+import LoffoDomain
+import Testing
+
+@testable import LoffoInfrastructure
+
+@Test func cancellingAnActiveImageDecoderKeepsItsReservationUntilItExits() async throws {
+    let folder = try TemporaryFolder()
+    try Data("test input".utf8).write(to: folder.url.appendingPathComponent("preview.png"))
+    let reservedBytes = ImagePreviewLimits.maximumFileBytes
+    let admission = WorkAdmission(maximumJobs: 1, maximumBytes: reservedBytes)
+    let workspace = LocalWorkspace(gitExecutable: nil, previewAdmission: admission)
+    let (entered, signalEntered) = AsyncStream<Void>.makeStream()
+    let releaseDecoder = DispatchSemaphore(value: 0)
+    defer { releaseDecoder.signal() }
+    let rendering = Task {
+        defer { signalEntered.finish() }
+        return try await workspace.imagePreview(
+            in: folder.url, path: "preview.png", expectedRootIdentity: nil,
+            decode: { _, isCancelled in
+                signalEntered.yield()
+                #expect(releaseDecoder.wait(timeout: .now() + .seconds(5)) == .success)
+                #expect(isCancelled())
+                throw CancellationError()
+            })
+    }
+
+    var enteredDecoder = entered.makeAsyncIterator()
+    try #require(await enteredDecoder.next() != nil)
+    rendering.cancel()
+    #expect(await admission.activeJobs == 1)
+    #expect(await admission.admittedBytes == reservedBytes)
+
+    releaseDecoder.signal()
+    await #expect(throws: CancellationError.self) { try await rendering.value }
+    #expect(await admission.activeJobs == 0)
+    #expect(await admission.admittedBytes == 0)
+}

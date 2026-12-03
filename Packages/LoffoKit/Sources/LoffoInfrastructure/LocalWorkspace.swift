@@ -163,6 +163,17 @@ public actor LocalWorkspace: WorkspaceReading {
     public func imagePreview(
         in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> ImagePreview {
+        try await imagePreview(
+            in: root, path: path, expectedRootIdentity: expectedRootIdentity,
+            decode: { data, isCancelled in
+                try ImagePreviewDecoder.decode(data, isCancelled: isCancelled)
+            })
+    }
+
+    func imagePreview(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?,
+        decode: @escaping @Sendable (Data, @Sendable () -> Bool) throws -> ImagePreview
+    ) async throws -> ImagePreview {
         let reservedBytes = ImagePreviewLimits.maximumFileBytes
         try await previewAdmission.acquire(bytes: reservedBytes)
         do {
@@ -178,11 +189,20 @@ public actor LocalWorkspace: WorkspaceReading {
             }
             try Task.checkCancellation()
             // Keep the admission lease until synchronous decoding really exits. Cancelling the
-            // window task must not release capacity while a queued decoder still retains `data`.
-            let decode = Task.detached(priority: .userInitiated) { [io] in
-                try await io.run { try ImagePreviewDecoder.decode(data) }
+            // window task marks the bounded decoder but does not release capacity while its
+            // synchronous ImageIO operation still retains the source bytes.
+            let cancellation = OSAllocatedUnfairLock(initialState: false)
+            let isCancelled: @Sendable () -> Bool = { cancellation.withLock { $0 } }
+            let worker = Task.detached(priority: .userInitiated) { [io] in
+                try await io.run { try decode(data, isCancelled) }
             }
-            let preview = try await decode.value
+            let result = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: {
+                cancellation.withLock { $0 = true }
+            }
+            try Task.checkCancellation()
+            let preview = try result.get()
             await previewAdmission.release(bytes: reservedBytes)
             return preview
         } catch {
