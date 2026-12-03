@@ -29,7 +29,7 @@ class ReadingIdleSummaryTests(unittest.TestCase):
     def trial(self, editor, *, footprint=None, cpu_ticks_per_sample=None, display_id=3,
               refresh=60, width=1280, binary=None, started_at=None, omit_sample=False,
               reuse_pid=False, incomplete=None, transformed=None, trial_fields=None,
-              native_git_fields=None, changed_files=100, docs=1, ui_fields=None):
+              native_git_fields=None, changed_files=100, docs=1, ui_fields=None, visible_line_index=0):
         editor_index = summary.EDITORS.index(editor)
         if footprint is None:
             footprint = (100, 500, 250)[editor_index]
@@ -49,8 +49,10 @@ class ReadingIdleSummaryTests(unittest.TestCase):
             trial.update(cacheCondition="fresh application process; OS file cache not cleared")
             model = dict(project=self.fixture["root"], selected="reading.ts", mode="reading", updating=False,
                          error=None, bytes=1120000, listedFiles=10000, syntaxSpans=80000,
-                         textKit2=True, nativeTextMatches=1, visibleLineIndex=0, highlightedSyntax=True,
-                         visibleLineSHA256=hashlib.sha256(expected_line("Loffo", 0).encode()).hexdigest())
+                         textKit2=True, nativeTextMatches=1, visibleLineIndex=visible_line_index,
+                         highlightedSyntax=True,
+                         visibleLineSHA256=hashlib.sha256(
+                             expected_line("Loffo", visible_line_index).encode()).hexdigest())
             model["git"] = dict(branch="benchmark", usesGitListing=True, monitoring=True, changesCount=100,
                                 refreshing=False, listingWarning="", changesError="")
             model["git"].update(native_git_fields or {})
@@ -58,7 +60,9 @@ class ReadingIdleSummaryTests(unittest.TestCase):
         else:
             trial.update(editor=editor, pid=pid, version="known", profileRemoved=True,
                          cacheCondition="fresh application process and isolated profile; OS file cache unchanged")
-            ui = dict(branch="benchmark", trust="trusted", visibleCode=expected_line("Loffo", 0), visibleLineIndex=0,
+            ui = dict(branch="benchmark", trust="trusted",
+                      visibleCode=expected_line("Loffo", visible_line_index),
+                      visibleLineIndex=visible_line_index,
                       verificationMethod="visual", highlightedSyntax=True,
                       document=self.fixture["root"] + "/reading.ts", changedFiles=changed_files)
             ui.update(ui_fields or {})
@@ -153,6 +157,21 @@ class ReadingIdleSummaryTests(unittest.TestCase):
         report = summary.summarize(self.paths)
         self.assertEqual(len(report["groups"]), 4)
         self.assertEqual([group["status"] for group in report["groups"]].count("matched"), 1)
+
+    def test_visible_starting_line_is_part_of_the_matched_workload(self):
+        self.populate()
+        for editor in summary.EDITORS:
+            for _ in range(3):
+                self.trial(editor, visible_line_index=1200)
+        groups = summary.summarize(self.paths)["groups"]
+        matched = [group for group in groups if group["status"] == "matched"]
+        self.assertEqual(len(matched), 2)
+        self.assertEqual(
+            {group["windows"][0]["document"]["visibleLineIndex"] for group in matched}, {0, 1200})
+        public = summary.public_report({"workload": "test", "resourceMethod": summary.RESOURCE_METHOD,
+                                        "scope": "test", "groups": matched, "excluded": []})
+        self.assertEqual(
+            {group["windows"][0]["document"]["visibleLineIndex"] for group in public["groups"]}, {0, 1200})
 
     def test_mixing_binary_builds_prevents_a_valid_baseline(self):
         self.populate()

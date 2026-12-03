@@ -231,6 +231,7 @@ def public_report(report):
                 "display": displays.setdefault(window["id"], len(displays) + 1),
                 "refreshHz": window["refreshHz"], "bounds": window["bounds"],
                 "document": {key: doc[key] for key in ("brand", "branch", "tracked", "changed", "bytes", "lines",
+                                                      "visibleLineIndex",
                                                       "baseTree", "baseSHA256", "sha256", "changesSHA256")},
             })
         exported = {

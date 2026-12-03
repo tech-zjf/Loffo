@@ -155,7 +155,6 @@ def document_evidence(report, pid, fixtures, *, native):
         number = row["windowNumber"]
         if type(number) is not int or number <= 0 or number in windows:
             raise ValueError("Missing or duplicate document window identity")
-        windows[number] = fixture
         if native:
             if not (row["selected"] == "reading.ts" and row["mode"] == "reading" and row["updating"] is False
                     and not row["error"] and row["bytes"] == fixture["bytes"] and row["listedFiles"] == fixture["tracked"]
@@ -178,4 +177,5 @@ def document_evidence(report, pid, fixtures, *, native):
             matches = row["visibleCode"] == expected
         if not matches:
             raise ValueError("Observed line does not match the requested document")
+        windows[number] = {**fixture, "visibleLineIndex": index}
     return windows
