@@ -852,7 +852,7 @@ public actor LocalWorkspace: WorkspaceReading {
             guard ignored.status == 0 else {
                 throw WorkspaceFailure.unavailable("Untracked files could not be listed.")
             }
-            copies.formUnion(ignored.data.split(separator: 0).map(Data.init))
+            copies.formUnion(ignored.data.split(separator: UInt8(0)).map(Data.init))
         }
         guard !copies.isEmpty else { return files }
         return files.map { file in
