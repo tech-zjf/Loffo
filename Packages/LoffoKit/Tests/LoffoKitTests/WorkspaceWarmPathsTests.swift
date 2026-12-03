@@ -78,7 +78,7 @@ private actor WarmPathsWorkspace: TestWorkspaceReading {
     }
 }
 
-private actor CountingWarmSyntax: SyntaxProviding {
+private actor CountingWarmSyntax: TestSyntaxProviding {
     private(set) var calls = 0
 
     func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
@@ -114,8 +114,8 @@ private actor CountingWarmSyntax: SyntaxProviding {
     }
 }
 
-@MainActor private final class WarmPathsObserver: FileObserving {
-    private final class Lease: ObservationLease {
+@MainActor private final class WarmPathsObserver: TestFileObserving {
+    private final class Lease: TestObservationLease {
         private(set) var isActive = true
         func cancel() { isActive = false }
     }

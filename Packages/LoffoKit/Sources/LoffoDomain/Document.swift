@@ -388,17 +388,6 @@ public protocol SyntaxProviding: Sendable {
     func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights
 }
 
-extension SyntaxProviding {
-    public func highlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
-        SyntaxHighlights(spans: await highlights(for: snapshot), isLimited: false)
-    }
-
-    /// Providers that retain regular inputs must override this method to release transient inputs.
-    public func transientHighlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
-        await highlightsWithStatus(for: snapshot)
-    }
-}
-
 public protocol WorkspaceReading: Sendable {
     func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot
     func rootIdentity(at root: URL) async throws -> WorkspaceRootIdentity?
@@ -476,10 +465,6 @@ public enum ObservedFileChange: Sendable {
     case requiresValidation
 }
 
-extension ObservationLease {
-    public func waitUntilReady() async {}
-    public func retry() async {}
-}
 @MainActor public protocol FileObserving: AnyObject {
     func observeWorkspace(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) async
         -> any ObservationLease
@@ -495,31 +480,4 @@ extension ObservationLease {
     func observeWorkspaceChanges(
         _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
     ) async -> any ObservationLease
-}
-
-extension FileObserving {
-    public func observe(
-        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void,
-        onStatusChange: @escaping @MainActor @Sendable () -> Void
-    ) -> any ObservationLease {
-        observe(url, onChange: onChange)
-    }
-
-    public func observeFileChanges(
-        _ url: URL, onChange: @escaping @MainActor @Sendable (ObservedFileChange) -> Void,
-        onStatusChange: @escaping @MainActor @Sendable () -> Void
-    ) -> any ObservationLease {
-        observe(url, onChange: { onChange(.requiresValidation) }, onStatusChange: onStatusChange)
-    }
-
-    public func observeWorkspaceChanges(
-        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
-    ) async -> any ObservationLease {
-        await observeWorkspace(url) { onChange(.rescan) }
-    }
-    public func observeWorkspace(
-        _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void
-    ) async -> any ObservationLease {
-        observe(url, onChange: onChange)
-    }
 }

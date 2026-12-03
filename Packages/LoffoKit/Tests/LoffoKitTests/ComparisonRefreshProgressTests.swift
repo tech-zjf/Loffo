@@ -171,7 +171,7 @@ private actor ComparisonResultBarrier: DiffComputing {
     }
 }
 
-@MainActor private final class ComparisonTestObserver: FileObserving {
+@MainActor private final class ComparisonTestObserver: TestFileObserving {
     private var selected: [String: @MainActor @Sendable (ObservedFileChange) -> Void] = [:]
     private var repository: [String: @MainActor @Sendable (WorkspaceChange) -> Void] = [:]
 
@@ -205,7 +205,7 @@ private actor ComparisonResultBarrier: DiffComputing {
         callback(.rescan)
     }
 
-    private final class ActiveLease: ObservationLease {
+    private final class ActiveLease: TestObservationLease {
         private(set) var isActive = true
         func cancel() { isActive = false }
     }

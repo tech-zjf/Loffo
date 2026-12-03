@@ -128,7 +128,7 @@ import os
     #expect(await budget.admittedBytes == 0)
 }
 
-private struct DenseProjectionSyntax: SyntaxProviding {
+private struct DenseProjectionSyntax: TestSyntaxProviding {
     func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
         Array(repeating: SyntaxSpan(range: NSRange(location: 0, length: 1), kind: .keyword), count: 1_000)
     }
@@ -160,7 +160,7 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     #expect(await budget.activeJobs == 0)
 }
 
-@MainActor private final class InactiveLease: ObservationLease {
+@MainActor private final class InactiveLease: TestObservationLease {
     var isActive: Bool { false }
     func cancel() {}
 }
@@ -256,7 +256,7 @@ private struct DenseProjectionSyntax: SyntaxProviding {
     #expect(count.count > 0)
 }
 
-@MainActor private final class InactiveObserver: FileObserving {
+@MainActor private final class InactiveObserver: TestFileObserving {
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
         InactiveLease()
     }
@@ -583,7 +583,7 @@ private actor CountingDiff: DiffComputing {
     func callCount() -> Int { calls }
 }
 
-private actor CountingTreeSyntax: SyntaxProviding {
+private actor CountingTreeSyntax: TestSyntaxProviding {
     private let tree = TreeSyntax()
     private(set) var calls = 0
 
@@ -951,7 +951,7 @@ private actor RetiredDiffRace: DiffComputing {
     #expect(model.presentation?.text.contains("new second.swift") == true)
 }
 
-private actor DelayedFirstSyntax: SyntaxProviding {
+private actor DelayedFirstSyntax: TestSyntaxProviding {
     private var continuation: CheckedContinuation<Void, Never>?
     private(set) var started = false
     func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
@@ -968,7 +968,7 @@ private actor DelayedFirstSyntax: SyntaxProviding {
     }
 }
 
-private struct LimitedSyntax: SyntaxProviding {
+private struct LimitedSyntax: TestSyntaxProviding {
     func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] { [] }
     func highlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
         SyntaxHighlights(spans: [], isLimited: true)
@@ -2106,12 +2106,12 @@ private actor CountingInitialFilesWorkspace: TestWorkspaceReading {
     }
 }
 
-@MainActor private final class ActiveTestLease: ObservationLease {
+@MainActor private final class ActiveTestLease: TestObservationLease {
     var isActive = true
     func cancel() { isActive = false }
 }
 
-@MainActor private final class ActiveTestObserver: FileObserving {
+@MainActor private final class ActiveTestObserver: TestFileObserving {
     private(set) var observedFiles: [URL] = []
 
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
@@ -2172,7 +2172,7 @@ private actor ChangingObservationPathsWorkspace: TestWorkspaceReading {
     }
 }
 
-@MainActor private final class RecordingObservationPaths: FileObserving {
+@MainActor private final class RecordingObservationPaths: TestFileObserving {
     var paths: [URL] = []
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
         paths.append(url)
@@ -2986,7 +2986,7 @@ private actor RootReplacedDuringChangesWorkspace: TestWorkspaceReading {
     #expect(!model.canReview)
 }
 
-@MainActor private final class MutatingObservationPaths: FileObserving {
+@MainActor private final class MutatingObservationPaths: TestFileObserving {
     let hub = FileWatchHub()
     let trigger: URL
     let content: String
@@ -5311,7 +5311,7 @@ private actor ScopedRefreshWorkspace: TestWorkspaceReading {
     }
 }
 
-@MainActor private final class ScopedEventObserver: FileObserving {
+@MainActor private final class ScopedEventObserver: TestFileObserving {
     var handler: (@MainActor @Sendable (WorkspaceChange) -> Void)?
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
         ActiveTestLease()

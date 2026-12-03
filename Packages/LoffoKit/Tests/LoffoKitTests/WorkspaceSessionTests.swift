@@ -121,11 +121,11 @@ private actor SessionWorkspace: TestWorkspaceReading {
     }
 }
 
-@MainActor private final class SessionLease: ObservationLease {
+@MainActor private final class SessionLease: TestObservationLease {
     private(set) var isActive = true
     func cancel() { isActive = false }
 }
-@MainActor private final class SessionEvents: FileObserving {
+@MainActor private final class SessionEvents: TestFileObserving {
     private var listeners: [String: [@MainActor @Sendable (WorkspaceChange) -> Void]] = [:]
     func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
         SessionLease()
