@@ -62,6 +62,7 @@ class ReadingIdleSummaryTests(unittest.TestCase):
             data_directory = profile if editor == "vscode" else profile / "data"
             config_directory = None if editor == "vscode" else profile / "config"
             trial.update(editor=editor, pid=pid, version="known", profile=str(profile),
+                         temporaryDirectory=str(Path(tempfile.gettempdir()).resolve()),
                          userDataDirectory=str(data_directory),
                          configDirectory=str(config_directory) if config_directory else None,
                          profileRemoved=True,

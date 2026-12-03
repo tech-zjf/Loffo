@@ -138,6 +138,7 @@ def main():
     profile = Path(profile_dir.name)
     launch, env, data_directory, config_directory = build_editor_launch(args.editor, exe, profile)
     report = dict(editor=args.editor, profile=str(profile), userDataDirectory=str(data_directory),
+                  temporaryDirectory=str(Path(tempfile.gettempdir()).resolve()),
                   configDirectory=str(config_directory) if config_directory else None,
                   fixtures=fixtures, environment=environment, status="incomplete",
                   version=info.get("CFBundleShortVersionString"), binarySHA256=hashlib.sha256(exe.read_bytes()).hexdigest(),

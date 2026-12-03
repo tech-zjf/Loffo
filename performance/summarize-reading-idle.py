@@ -136,7 +136,7 @@ def app_identity(trial_path, trial, idle):
         documents = document_evidence(ui, idle["pid"], fixtures, native=False)
         profile = Path(trial["profile"]).resolve()
         data_directory = Path(trial["userDataDirectory"]).resolve()
-        temporary_root = Path(tempfile.gettempdir()).resolve()
+        temporary_root = Path(trial["temporaryDirectory"]).resolve()
         require(profile.parent == temporary_root and profile.name.startswith(f"loffo-{editor}-trial-"),
                 "Editor profile is not a trial-owned temporary directory")
         require(data_directory == profile or profile in data_directory.parents,
