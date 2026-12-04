@@ -1033,12 +1033,14 @@ public actor LocalWorkspace: WorkspaceReading {
                 headCommit: head)
         }
         let boundedPageLimit = min(pageLimit, remainingBudget)
-        let revisions = Array(Set(referenceSnapshot.references.map(\.targetCommit))).sorted()
+        let revisions = Array(
+            Set([head] + referenceSnapshot.references.map(\.targetCommit))
+        ).sorted()
         let output = try await git.run(
             [
                 "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
                 "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00",
-            ] + (revisions.isEmpty ? [head] : revisions), at: root, limit: 128 * 1024)
+            ] + revisions, at: root, limit: 128 * 1024)
         guard output.status == 0 else {
             throw WorkspaceFailure.unavailable("File history is unavailable.")
         }

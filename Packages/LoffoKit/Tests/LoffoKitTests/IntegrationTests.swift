@@ -5121,6 +5121,9 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
     try fixture.run(["add", "history.swift"])
     try fixture.run(["commit", "-m", "detached baseline"])
+    let baseBranch = String(
+        decoding: try fixture.runCapture(["branch", "--show-current"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
     let detachedRevision = String(
         decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self
     )
@@ -5128,13 +5131,22 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     try "let value = 2\n".write(to: file, atomically: true, encoding: .utf8)
     try fixture.run(["add", "history.swift"])
     try fixture.run(["commit", "-m", "branch tip"])
+    try fixture.run(["branch", "feature"])
+    try fixture.run(["switch", "--orphan", "unrelated"])
+    let unrelatedFile = fixture.folder.url.appendingPathComponent("unrelated.txt")
+    try "unrelated\n".write(to: unrelatedFile, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "unrelated.txt"])
+    try fixture.run(["commit", "-qm", "unrelated ref"])
     try fixture.run(["checkout", "--detach", detachedRevision])
+    try fixture.run(["branch", "-D", "feature"])
+    try fixture.run(["branch", "-D", baseBranch])
 
     let page = try await LocalWorkspace(gitExecutable: fixture.git).repositoryHistory(
         in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
     #expect(page.headCommit == detachedRevision)
+    #expect(page.headReference == nil)
     #expect(page.revision?.hasPrefix(detachedRevision + ":") == true)
-    #expect(page.commits.map(\.subject) == ["branch tip", "detached baseline"])
+    #expect(Set(page.commits.map(\.subject)) == ["detached baseline", "unrelated ref"])
     #expect(!page.hasMore)
 }
 
