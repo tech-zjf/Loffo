@@ -101,6 +101,16 @@
         }
       }
     },
+    "Files with unresolved conflicts cannot be staged here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files with unresolved conflicts cannot be staged here."
+          }
+        }
+      }
+    },
     "Git configuration changed during the scan. Reload to retry.": {
       "localizations": {
         "en": {
@@ -121,32 +131,12 @@
         }
       }
     },
-    "Git is unavailable for this folder.": {
+    "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O).": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git is unavailable for this folder."
-          }
-        }
-      }
-    },
-    "Git is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git is unavailable."
-          }
-        }
-      }
-    },
-    "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons."
+            "value": "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O)."
           }
         }
       }
@@ -181,6 +171,16 @@
         }
       }
     },
+    "Git returned an incomplete protocol response.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an incomplete protocol response."
+          }
+        }
+      }
+    },
     "Git returned an invalid baseline tree entry.": {
       "localizations": {
         "en": {
@@ -191,12 +191,32 @@
         }
       }
     },
+    "Git returned an invalid file mode setting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid file mode setting."
+          }
+        }
+      }
+    },
     "Git returned an invalid history record.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Git returned an invalid history record."
+          }
+        }
+      }
+    },
+    "Git returned an invalid object identifier.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid object identifier."
           }
         }
       }
@@ -221,6 +241,16 @@
         }
       }
     },
+    "The Git file mode could not be verified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Git file mode could not be verified."
+          }
+        }
+      }
+    },
     "HEAD changed during the scan. Reload to retry.": {
       "localizations": {
         "en": {
@@ -237,6 +267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Loading PDF preview…"
+          }
+        }
+      }
+    },
+    "Loffo needs permission to read this folder.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loffo needs permission to read this folder."
           }
         }
       }
@@ -267,6 +307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Only regular files can be opened in this prototype."
+          }
+        }
+      }
+    },
+    "Only regular text files can be staged here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only regular text files can be staged here."
           }
         }
       }
@@ -431,6 +481,36 @@
         }
       }
     },
+    "The file changed while staging. Refresh Changes to verify the indexed version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file changed while staging. Refresh Changes to verify the indexed version."
+          }
+        }
+      }
+    },
+    "The file could not be staged. Refresh Changes and check its state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be staged. Refresh Changes and check its state."
+          }
+        }
+      }
+    },
+    "The file could not be unstaged. Refresh Changes and check its state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be unstaged. Refresh Changes and check its state."
+          }
+        }
+      }
+    },
     "The file is changing during reading. Waiting for the next update.": {
       "localizations": {
         "en": {
@@ -447,6 +527,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "The file path is outside the opened folder."
+          }
+        }
+      }
+    },
+    "The file version could not be staged safely.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file version could not be staged safely."
+          }
+        }
+      }
+    },
+    "The file version could not be verified for staging.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file version could not be verified for staging."
           }
         }
       }
@@ -497,6 +597,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The image file exceeds the 16 MB preview limit."
+          }
+        }
+      }
+    },
+    "The index changed during the operation. Refresh Changes to verify it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The index changed during the operation. Refresh Changes to verify it."
           }
         }
       }
@@ -611,6 +721,16 @@
         }
       }
     },
+    "The staging comparison changed. Refresh Changes and select the file again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The staging comparison changed. Refresh Changes and select the file again."
+          }
+        }
+      }
+    },
     "The video file changed during preview.": {
       "localizations": {
         "en": {
@@ -647,6 +767,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The video resolution exceeds the preview limit."
+          }
+        }
+      }
+    },
+    "This Git path cannot be represented as UTF-8.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Git path cannot be represented as UTF-8."
           }
         }
       }

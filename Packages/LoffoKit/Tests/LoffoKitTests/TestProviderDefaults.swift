@@ -44,6 +44,14 @@ extension TestFileObserving {
         await observeWorkspace(url) { onChange(.rescan) }
     }
 
+    func observeWorkspaceChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) async -> any ObservationLease {
+        // Most unit observers model content events only; readiness tests override this explicitly.
+        await observeWorkspaceChanges(url, onChange: onChange)
+    }
+
     func observeWorkspace(
         _ url: URL, onChange: @escaping @MainActor @Sendable () -> Void
     ) async -> any ObservationLease {

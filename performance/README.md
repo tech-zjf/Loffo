@@ -12,6 +12,14 @@ Measurements from 1–2 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7
 
 The measured Loffo executable has SHA-256 prefix `b69353126bf1`. Each value sums the logical lengths of regular file entries inside one installed bundle. Symlinks, user profiles, downloaded extensions, external runtimes and shared macOS frameworks are outside the count. APFS allocation and compressed download sizes are different measurements. For each editor, the size reduction is `100 × (editor bytes − Loffo bytes) / editor bytes`. [Exact byte counts, versions and executable hashes](app-bundles.json)
 
+On 4 December 2026, I rebuilt the current working tree as an arm64 Release candidate and measured its bundle beside the installed apps on the same M5. Loffo build 2 contains **22,162,847 bytes (21.14 MiB)**, which is **97.89% smaller than VS Code 1.148.0** and **87.97% smaller than Zed 1.30.2** by regular-file bytes. This candidate uses an ad-hoc signature and is not a downloadable/notarized release. Bundle size supports the lightweight-install claim only; it says nothing about runtime memory, CPU, latency or visual behavior. [Raw current bundle measurements and executable hashes](app-bundles-current-2026-12-04.json)
+
+### Source and Release validation
+
+On 4 December 2026, the final Changes implementation passed `scripts/check.sh` in the host environment: strict Swift formatting, module/import and localization checks, performance-tool regressions, the full Swift test suite, Debug build, codesign verification and bundle-integrity checks. The final handoff recorded five focused Changes and fallback-enumeration regressions; no aggregate Swift test count was retained for this exact final run. The check gives Swift tests and the app build separate temporary SwiftPM scratch directories, so an unrelated build cannot hold the shared package lock and stall this gate. A separate arm64 Release candidate was built in `/private/tmp/loffo-audit-continuation-20261204/release/Loffo.app`; strict ad-hoc signature verification and both bundle-integrity checks passed. Its executable SHA-256 is `f449b3df2ed01f742ff4ddb9c4cc4b86acaaa5696889e3e01f53b51f1913db88`, for the earlier Changes handoff; the latest Release build is recorded in the current bundle record above. This is a disposable ad-hoc candidate; Developer ID signing, notarization, foreground launch, real-window validation and all G1–G4 runtime gates remain open.
+
+The Changes list now always displays the basename, including duplicate and long filenames. Full paths remain on the row's hover tooltip and accessibility label. Removing the per-list parent-path and compact-label projection reduced the arm64 Release bundle from **22,236,255 to 22,138,063 bytes** (98,192 bytes, 0.44%) between the adjacent candidates. This size comparison does not measure render time, CPU or memory; a 10,000-change foreground run still needs the normal-window benchmark. The subsequent full host gate passed, including Swift tests, Debug build and bundle integrity; the current arm64 ad-hoc Release rebuild also passed strict codesign verification. Its executable SHA-256 is `f2ab156fdbfd75ac879dd480db3c34939d58dfc336e227c7b7c85981bf736059`, with 22,162,847 regular-file bytes. Neither build validation nor bundle size establishes runtime performance.
+
 The three apps serve different workflows. Loffo opens the working tree for read-only review. VS Code and Zed also let you stage changes and make commits. Bundle size is useful when choosing a companion app. Runtime comparisons need a shared reading workload. [VS Code source control](https://code.visualstudio.com/docs/sourcecontrol/overview) · [Zed Git](https://zed.dev/docs/git)
 
 Run this from the repository root after building Loffo in Release mode.
@@ -49,6 +57,10 @@ The runner uses the installed SwiftPM backend. It supports both Swift Build and 
 
 On 3 December 2026, the current Release engine was measured again on an Apple M5 / 16 GiB Mac17,2, macOS build 25G241, on AC power. The standard fixture was verified at 10,000 tracked paths, 100 changed files and 20,000 lines / 1,120,000 bytes. Across three fresh processes, median-of-process-medians were **4.662 ms** for UTF-8 decoding plus line indexing and **5.624 ms** for exact line comparison. These are in-memory engine intervals after inputs are loaded; they exclude app launch, Git, syntax, UI layout and presented frames. They update the current implementation's Loffo-only reference and are not a VS Code/Zed comparison. The archive records all raw samples, source and driver hashes, environment and fixture hashes. [Current run](engine-current-samples.json)
 
+On 4 December 2026, the same Release engine drivers ran against a newly generated standard fixture on the same Apple M5 / 16 GiB machine and macOS build, on AC power. The fixture again verified 10,000 tracked paths, 100 changed files and 20,000 lines / 1,120,000 bytes. Three fresh processes produced median-of-process-medians of **4.606 ms** for UTF-8 decoding plus line indexing and **5.467 ms** for exact line comparison. This run measured the current dirty working tree; the archive records every source override, raw sample, executable hash, fixture and environment. Treat it as a new Loffo-only observation, not a paired optimization claim or an end-to-end editor comparison. It still excludes app launch, Git, syntax, UI layout and presented frames. [Working-tree run](engine-working-tree-2026-12-04.json)
+
+A second independent run of that current dirty working tree used another generated fixture and three fresh Release processes on the same M5, macOS build and AC power. It verified the same 10,000 tracked files, 100 changes and 20,000 lines / 1,120,000 bytes. Median-of-process-medians were **4.863 ms** for decoding plus indexing and **5.875 ms** for exact comparison. These values are a repeatability check, not evidence of a code regression or improvement over the earlier run; the archived per-process samples show run-to-run spread. This remains an in-memory Loffo engine measurement, not a window, memory, CPU-idle or input-to-present comparison with VS Code or Zed. [Second working-tree run](engine-working-tree-2026-12-04-r2.json)
+
 ## Dense changes with long shared line prefixes
 
 Both sides contain 600 lines and 610,090 bytes. Each input line has one changed marker, placed near the start or after a 1,000-byte shared prefix. Both versions reconstruct both inputs exactly and return 600 additions and 600 removals. Three fresh processes per version alternated the marker positions, discarded two warm-up pairs and timed six more pairs per process on the same M5. The values below are the medians of the process medians.
@@ -83,16 +95,40 @@ A follow-up on a 1,280 × 720 window at identical screen coordinates verified Ze
 
 Three fresh Loffo trials verified 10,000 paths, 100 changes and 80,000 highlight spans on the 20,000-line file. The first two reported **87.30 MiB** each at the unobstructed starting point. A later build reported **87.84 MiB** at that point. All three lost focus by the next observation. Their individual hashes and byte counts are available for inspection. [Timestamped foreground observations](foreground-observations.json)
 
+On 4 December 2026, two more launches of the current Release candidate verified the same 10,000-file fixture on the internal 1,512 × 982, 120 Hz display. Neither reached a resource sample: the first was excluded for a full-window Dock surface overlap, and the second because another application held foreground. At 04:04 UTC a read-only probe reported `screenLocked: true` and the main display asleep. Later diagnostics at 04:34, 04:37, 04:51 and 05:03 UTC found the console session unavailable and the main display asleep; the lock field was **unknown** in those later checks. No UI recovery or display change was attempted. These attempts add no memory or CPU result and do not form a comparison with VS Code or Zed. [Candidate, fixture and exclusion evidence](foreground-attempt-2026-12-04.json) · [Latest session diagnostic](session-diagnostic-current-2026-12-04.json)
+
+At 04:36 UTC, the post-removal arm64 Release candidate was bound to a fresh run directory. All five standard Git fixtures passed identity checks (10,000 tracked paths, 100 changed files and 1.12 MB / 20,000-line `reading.ts`). The matrix currently has 0 valid groups and 27 missing rounds. Its host-permission preflight returned “Foreground console unavailable” before selecting a display or launching an app; no resource samples were taken. The exact binary and fixture checks are recorded in [matrix preflight](matrix-preflight-2026-12-04.json), and resumable fixture/matrix files are under `/private/tmp/loffo-performance-final-20261204/results/`.
+
 On 3 December 2026, a signed Release with the Git index-copy fix reached 100 Changes, an idle Git listing, 80,000 syntax spans and a verified highlighted first line in a 1,280 × 720 window on the 60 Hz display. After 30.002 seconds of settling, another application held focus at all six foreground checks. The sampler excluded this trial before taking a resource sample. The record demonstrates Git and document readiness; the three-editor CPU and memory comparison remains open. [Release hash, fixture identity and exclusion observations](foreground-observations.json)
 
 To contribute a comparable run, follow the same protocol.
 
+When a foreground probe returns `unavailable`, use `window-state --session-details` to distinguish whether macOS reported a console session, an explicit lock state, and an awake main display. A missing session dictionary or `null` lock field does not establish that the screen is locked. This diagnostic only reads system state; it does not activate apps, wake displays or request unlock. `scripts/check.sh` runs strict Swift formatting over all `performance/` sources and probes.
+
 1. Use the generated fixture on AC power. Record the CPU, RAM, macOS build, display refresh rate, editor versions and executable hashes. Start fresh app processes with warm filesystem caches. Use isolated editor profiles, trust only the generated fixture, and record any enabled extensions or language services. VS Code user data and extensions, and Zed user data (`--user-data-dir`) and configuration (`XDG_CONFIG_HOME`), must all live under the trial's temporary profile. The summarizer accepts only `loffo-vscode-trial-*` / `loffo-zed-trial-*` profiles created directly under the system temporary directory, and rejects results that merely declare an arbitrary user directory as their profile. The [Zed CLI](https://zed.dev/docs/reference/cli) documents its user-data option.
 2. Open `reading.ts`, verify the `benchmark` branch and 100 changed files, then return to the code. Place the visible, foreground window at the same coordinates and size on the same display for all three apps. Leave it unobstructed. Record the exact zero-based `visibleLineIndex` in every window's evidence and keep it identical across editors and repetitions; the summarizer treats a different starting line as a different scenario.
 3. After verifying the document, allow the same 30-second settling period for each editor. Record whole-process-tree physical footprint at the beginning and end, plus CPU seconds across 60 seconds. The sampler checks focus, geometry and process identity every five seconds. Record excluded trials and the reason. Rotate editor order and retain at least three complete trials per editor before calculating a median or relative difference.
-4. Measure interactions in separate runs. For cold open, warm switching and scrolling, associate an input timestamp with the first **presented frame** containing the requested content. Report p50/p95/p99 with at least 1,000 observations per configuration. Repeat for one and five visible project windows.
+4. Measure interactions in separate runs. For cold open, warm switching and scrolling, associate an input timestamp with the first **presented frame** containing the requested content. Report p50/p95/p99 with at least 1,000 observations per configuration. Repeat for one project window and five simultaneously visible, unobstructed project windows. A foreground-document cohort on a small display is a supplemental resource diagnostic only; it cannot satisfy the formal five-window gate.
+
+The offline-built candidate capture tool is `capture-presented-latency.swift`. It captures one identified ScreenCaptureKit window, OCRs complete frames, and drives a fixed Command+Up/Command+Down scroll cycle between unique first- and last-line markers. Quartz's key-down timestamp is in nanoseconds; ScreenCaptureKit `displayTime` is in Mach absolute-time ticks, so the probe converts the latter with `mach_timebase_info` before pairing it with the first matching frame. Images and recognized text are never written, only marker hashes and timing/quality observations. Frame gaps, OCR failures, an already-visible target and overlapping triggers are excluded. It checks that the target application retains focus and records per-frame OCR p95 so observer cost can be reviewed. This conversion was missing in the first offline candidate; that candidate's latency values were invalid and must not be used. Run the corrected tool only in a separate latency trial after verifying the selected document window and unobstructed layout:
+
+```sh
+swiftc -swift-version 6 -O -parse-as-library \
+  performance/PresentedLatencyClock.swift performance/PresentedLatencyState.swift \
+  performance/capture-presented-latency.swift \
+  -framework AppKit -framework ApplicationServices -framework CoreMedia \
+  -framework CryptoKit -framework ScreenCaptureKit -framework Vision \
+  -o "$work/capture-presented-latency"
+"$work/capture-presented-latency" --window-id "$window_id" \
+  --reset-text 'Loffo fixture 00000' --target-text 'Loffo fixture 19999' \
+  --seconds 600 "$work/loffo-scroll-latency.json"
+```
+
+The tool requires explicit Screen Recording and Accessibility permissions. `--seconds` is a hard stop; start with a short calibration run before a 1,000-observation round. The JSON marks the run eligible only after 1,000 valid observations and no invalid triggers; this is not a claim that the capture method is calibrated. Before using numbers, verify timebase correlation, key delivery and exact target-window focus, compare an independent frame inspection, quantify full observer overhead (the OCR p95 alone is not sufficient), and check the screen recorder against the 60/120 Hz display. Use the same automation and capture mode for all three apps. Run it separately from CPU/memory trials because OCR and ScreenCaptureKit add load. The automated scroll measurement covers warm end-of-document navigation; it does not measure cold open or file switching. [Capture adapter](capture-presented-latency.swift) · [Timestamp state machine](PresentedLatencyState.swift) · [Regression runner](test-presented-latency.py)
 
 First package a Release build with `scripts/build-app.sh release`. Use the same working directory and fixture throughout a session. [Release signing options](../Apps/Loffo/README.md)
+
+The Loffo foreground and retained-window launchers verify the local app bundle with Security.framework before starting a trial. They check all architectures, nested code, the strict resource seal, app-bundle structure and contained symlinks; the result is recorded as `codeIntegrity`. This local measurement check deliberately does **not** evaluate certificate trust. A candidate whose certificate chain is unavailable can still be measured for engineering comparison, but the report cannot be used as signing, Gatekeeper, notarization or distribution evidence. Release packaging keeps its separate Developer ID and notarization gates. The regression suite verifies both a valid local bundle with `trustEvaluated: false` and rejection after a sealed resource is changed.
 
 For idle runs, compile the probe and list available displays. The commands below start independent trials. Each output path must be new, and its parent directory must exist.
 
@@ -108,16 +144,78 @@ python3 performance/run-editor-reading.py zed "$fixture" "$work/zed-1" \
   --window-probe "$work/window-probe" --display-id "$display" --activate-once
 ```
 
-In the VS Code and Zed trials, inspect the dedicated window and write `verified-ui.json` in that trial's output directory while the launcher waits. At the top level include `pid` from `instance.json`, `windowCount` and a `documents` array. Each document needs its WindowServer `windowNumber` from the probe, absolute `document` path, `branch`, `trust: "trusted"`, `changedFiles: 100`, its exact `visibleCode` and zero-based `visibleLineIndex`, `highlightedSyntax: true` and `verificationMethod` of `visual`, `accessibility-and-pixels` or `editor-inspection`. Record these values only after verifying the window. VS Code's launcher also checks its built-in Git log. [Editor launcher](run-editor-reading.py) · [Workload validation](reading_fixture.py) · [Sampler](sample-editor-idle.py)
+In the VS Code and Zed trials, inspect the dedicated window and write `verified-ui.json` in that trial's output directory while the launcher waits. At the top level include `pid` from `instance.json`, `windowCount` and a `documents` array. Each document needs its WindowServer `windowNumber` from the probe, absolute `document` path, `branch`, `trust: "trusted"`, `changedFiles: 100`, its exact `visibleCode` and zero-based `visibleLineIndex`, `highlightedSyntax: true` and `verificationMethod` of `visual`, `accessibility-and-pixels` or `editor-inspection`. Record these values only after verifying the window. VS Code's launcher also checks its built-in Git log. Both competitors receive a private trial `HOME`, `TMPDIR`, and XDG config/data/cache/state directories in addition to their app-specific profile flags. This is defense in depth: an incomplete early VS Code launch logged shared storage under the real `~/.vscode-shared` despite the supplied `--shared-data-dir`; a later trial logged that database under its temporary profile. Do not run a trial until `instance.json` shows all isolation paths under the temporary profile, and inspect the startup log for unexpected real-home paths. [Editor launcher](run-editor-reading.py) · [Workload validation](reading_fixture.py) · [Sampler](sample-editor-idle.py)
 
-For five windows, pass `--additional-project` four times to each launcher. Use either the same project for all five windows or five distinct generated fixtures. Loffo opens all requested windows. For the other editors open the remaining documents in separate windows of the trial’s dedicated profile before confirming readiness. Each window must be unobstructed, contained by one awake display and at the same coordinates for all three applications. The report groups runs by fixture contents and window placement, and rejects changes to the recorded environment. Use the default report for local diagnostics and the public export for sharing validated per-round observations and comparison values. [Standard fixture hashes](standard-fixtures.json) · [Summarizer](summarize-reading-idle.py)
+The formal five-window run passes `--additional-project` four times to each launcher and keeps all five project windows simultaneously visible and unobstructed on the same awake display. Use either the same project for all five windows or five distinct generated fixtures. Loffo tiles the windows; VS Code and Zed may retain their native cascade. Every window must be fully inside its visible frame and free of external overlaps. The VS Code and Zed launchers issue one distinct new-window request per project, using only the trial’s dedicated profile; the flags follow the [VS Code CLI](https://code.visualstudio.com/docs/configure/command-line) and [Zed CLI](https://zed.dev/docs/reference/cli). A successful CLI exit only records that the request was accepted. Before sampling, verify all five real document windows, their active file, branch, trust, changed-file count and visible highlighted line, then write them to `verified-ui.json`. The report groups runs by all five fixture identities and the active window’s geometry. These samples alone may fill the formal five-window gate. [Standard fixture hashes](standard-fixtures.json) · [Summarizer](summarize-reading-idle.py)
+
+On a display too small to show all five windows at once, a separately labeled diagnostic can still compare process-tree idle footprint and CPU while all five projects remain open and one foreground document is unobstructed. Pass `--allow-document-cohort` to both reading launchers; this stacks the five requested project windows and exempts overlaps only among those exact five WindowServer document IDs. External overlaps, hidden/off-display windows, changing foreground identity or incomplete project verification still invalidate the sample. The output records `windowPolicy: foreground-document-cohort`, and the candidate matrix rejects that policy from formal G1–G4 evidence. This mode does not measure individual hidden-window interaction behavior and is not a replacement for the full visible matrix.
 
 ```sh
 python3 performance/summarize-reading-idle.py "$work"
 python3 performance/summarize-reading-idle.py --public "$work" > "$work/public-reading-summary.json"
 ```
 
+To evaluate Loffo on its own, use the candidate's Release executable hash and read the result for each window configuration. The following export gives each valid round's two footprint endpoints and CPU interval, plus the median and range after three independent launches of the same build, fixture and layout. A successful exit means at least one group has three valid rounds. Check the single-window, five-shared and five-distinct groups individually. Peak memory and input-to-presented-frame latency require separate captures.
+
+```sh
+python3 performance/summarize-reading-idle.py --loffo-only --public "$work" > "$work/public-loffo-idle.json"
+```
+
+For Loffo Diff trials, repeat the same launcher with `--mode unified` or `--mode side-by-side` and a new output directory. The default mode is `reading`. The launcher selects the layout for that process. It verifies all 100 hunks and compares the complete native TextKit contents against the expected folded text or the ordered before/after fixture hashes. Both changed versions of line 6 must be visible in their text view and have syntax colors. Current Release probes also record each native editor viewport in logical points. After sampling, the launcher requests a second native report from its process and checks every window again in reading and Diff modes. Older reading reports remain usable for their original measurements. Keep `native.json`, `native-end.json`, `idle.json` and `trial.json` together. The native endpoints establish content identity at those two times. The idle sampler independently checks foreground ownership, display and occlusion.
+
+Collect at least three independent rounds for each of the nine combinations of document mode and window configuration. The default split view needs a 1,041 pt-wide window. Formal five-window Diff runs keep all five project windows visible and unobstructed. The active side-by-side viewport still requires a 1,041 pt-wide window; the matrix preflight verifies the selected display can fit five windows at each mode’s minimum size. A run where a foreground window falls back to unified mode is excluded from split results.
+
+#### Audit one Release candidate
+
+To collect all nine idle workloads, point the collector at the app extracted from the verified archive. Use the **executable** SHA-256 in its receipt. Choose a persistent, private output directory outside the app bundle for the five generated Git repositories, trial records and report.
+
+```sh
+swiftc performance/window-state.swift -o "$work/window-probe"
+python3 -B performance/run-loffo-matrix.py "$work/collection" --app "$app" \
+  --sha256 "$candidate_sha" --window-probe "$work/window-probe"
+```
+
+If several displays are awake, list them with `"$work/window-probe" --displays` and add `--display-id ID`. Run the same command to resume. The collector checks the bundle and fixture identities, uses one repository for single and five-shared runs, and starts five-distinct split first. Before any app launch it checks the selected display's actual `visibleFrame` can fit five unobstructed windows at every foreground mode minimum. If the internal display cannot fit the formal layout, the matrix exits before launching the app; collect a separately labeled cohort diagnostic only if useful, and leave the formal gate unverified. The console must also be available. After sampling starts, use the same boot session and display. A failed trial keeps its raw files. Each retry recounts eligible launches and fills missing cells. When all cells have three rounds but the reading viewports still differ, the collector tries up to three additional pairs per invocation. Inspect `matrix.json` for layout differences before repeating.
+
+Export the shareable report from this collection using the same executable digest:
+
+```sh
+python3 performance/summarize-reading-idle.py --candidate-matrix "$candidate_sha" --public \
+  "$work/collection/attempts" > "$work/public-candidate-idle.json"
+```
+
+Run the single-window control with `--five-window-cell` and the same shared fixture, display and mode as the five-visible-window run. It places one real document in the corresponding cell geometry. Collect three independent launches. A single-window group already observed at equivalent geometry can serve as the control. The foreground mode minimum is checked before launch. For a verified candidate and fixture, an unavailable console session or sleeping display also produces an incomplete `trial.json` with the binary hash, requested mode, fixtures and exclusion reason. The launcher exits before opening Loffo.
+
+```sh
+python3 performance/run-loffo-reading.py "$fixture" "$work/one-control-1" \
+  --app "$app" --window-probe "$work/window-probe" --display-id "$display" --five-window-cell --activate-once
+python3 performance/summarize-reading-idle.py --candidate-matrix "$candidate_sha" --public "$work" \
+  > "$work/public-candidate-idle.json"
+```
+
+`candidateMatrix` audits the nine idle scenarios for the specified executable. Every counted window must have matching native viewport evidence at the start and end of idle sampling, and the Mac must report AC power at both endpoints. Historical samples without those viewport records and measurements on battery remain available in the ordinary report. The candidate audit lists the affected groups under `ineligibleGroups`. It reports the best count from a single matching group per cell, missing rounds, and zero-based indices into `groups` so each number can be traced to its measurements. Partial rounds from different layouts stay separate. Single and five-shared runs use the same repository snapshot; the five distinct repositories use the five standard variants. Each session uses one build, boot, hardware/power state, display and refresh rate. For matching one- and five-window groups, the report subtracts their respective median initial and terminal footprints, then divides each difference by four. A matched control requires equal native viewport dimensions, active document versions, visible lines and foreground window sizes. Five-window cohort membership is recorded separately from the single foreground geometry, so background cascade positions do not affect the comparison. Archives without verified editor viewport sizes cannot supply this subtraction.
+
+The strict command exits successfully when one session covers all nine cells and includes a matched reading control. A separate control can require three launches beyond the 27 primary rounds. The exit status measures evidence coverage. Compare the reported bytes and CPU against the product limits, and review peak memory, lifecycle and frame traces separately before signing a performance or promotion claim.
+
 The sampler verifies the root Git tree and the paths and bytes of all 100 modified files before and after each trial. The summarizer groups readings by boot session, chip, machine model, RAM, endpoint power source, macOS build, fixture and document geometry. The foreground process owns the measured document windows. A second same-process surface is exempt only when its bounds tightly enclose the three AX-reported traffic-light buttons of the same document. If macOS denies that accessibility query and an extra surface cannot be identified, the reading stays incomplete. Every external overlap remains grounds for exclusion.
+
+### Record active process-tree resources on macOS
+
+Build the resident recorder once. Calibrate it on the standard fixture on the measurement Mac, then trace the dedicated Release PID from a separate process while performing the interaction. For each real trial record the build, fixture, verified windows, workload boundaries and foreground state alongside the trace. Use a new private directory for each run.
+
+```sh
+work=$(mktemp -d)
+xcrun clang -std=c11 -O2 -Wall -Wextra -Werror performance/trace-process-tree.c -o "$work/tree-trace"
+python3 -B performance/calibrate-active-trace.py "$work/tree-trace" "$fixture" "$work/calibration"
+# Capture at a requested 5 ms interval for 30 seconds on an already identified Loffo instance.
+"$work/tree-trace" "$loffo_pid" 5 30000 > "$work/active.jsonl"
+```
+
+The JSONL header pins the root PID, process start time and Mach clock conversion. Each sample brackets two recursive `libproc` walks. A row with matching PID, parent and start-time sets carries the second walk’s per-process physical footprint and CPU counters. Membership changes detected between walks, unreadable processes and the 128-process limit yield error rows without totals. A lost root terminates the run with a failure. The trailer records usable and rejected samples, skipped deadlines and recorder CPU time. Inspect actual gaps and the width of each bracket when correlating events. The recorder and the interactive driver should run outside the measured process tree. [Apple libproc implementation](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.c)
+
+`observedTreeBytes` adds the live values read within one bracket. Track the largest observed sum and each process’s kernel lifetime high-water value separately. A lifetime peak can occur before attachment or between samples. Adding lifetime peaks across processes cannot establish a simultaneous peak. For CPU, keep each process’s own and reaped-child counters separate. Reaping transfers child accounting to a parent. Adding cumulative counters across snapshots can count the same CPU time twice.
+
+Calibration rotates three rounds each with the recorder off and with requested intervals of 5 and 20 ms. A separate worker launches and waits for each Git command. The summary counts a command as observed only if a valid sample lies inside its launch-to-wait bracket and identifies the worker as its parent. Inspect duration distributions, observer CPU, skipped deadlines, errors and missing PIDs. A complete set of observed command identities still leaves gaps between their measurements. To sign the active peak gate, check lifetimes and memory coverage against an independent system trace on the same workload. Keep foreground CPU and input-to-presented-frame measurements tied to their own verified intervals.
 
 ### Incremental cost beside an existing editor
 
@@ -138,3 +236,34 @@ python3 performance/sample-editor-idle.py "$loffo_pid" "$work/window-probe" "$wo
 Subtract the same round’s baseline from its post-addition terminal process-tree footprint and idle CPU seconds. Keep all signed deltas, absolute values and failed rounds. This experiment measures summed per-process physical footprints, which can include shared pages; record system-wide memory pressure separately. A second window opened in an existing process can cost less than a second application. These paired diagnostic measurements are kept out of the standalone three-editor summary. Task completion time, missed changed files and input-to-presented-frame latency need separate interaction trials.
 
 The project's targets include a warm file switch to first visible text at p95 ≤ 50 ms and first visible text for a 1 MiB source at p95 ≤ 150 ms. These targets remain open. For a missed target, include the input, display refresh rate and corresponding frame trace so others can reproduce it.
+
+### Measure ten last-window closes
+
+Loffo normally quits when its last workspace window closes. This trial measures that path ten times. Each iteration launches a fresh Release process, opens the standard fixture, checks the native document and Git state, and requests a second content check followed by AppKit’s normal close action. The driver waits for a successful application exit. It then queries the PID and process start time of every identity observed by the tree recorder. An unreadable identity or a surviving observed process makes the run incomplete. Operating-system caches may stay warm between launches.
+
+Set `app` to the absolute path of the Release bundle and `fixture` to the standard repository. Build both probes in the same temporary directory. Use a new output directory for each configuration.
+
+```sh
+work=$(mktemp -d)
+swiftc performance/window-state.swift -o "$work/window-probe"
+xcrun clang -std=c11 -O2 -Wall -Wextra -Werror performance/trace-process-tree.c -o "$work/tree-trace"
+python3 performance/run-close-cycles.py "$fixture" "$work/close-reading" \
+  --app "$app" --mode reading --probe "$work/window-probe" --recorder "$work/tree-trace"
+```
+
+Repeat with `unified` and `side-by-side`. For five windows supply four additional `--additional-project` arguments, using one shared fixture or five distinct fixtures. The existing native preflight verifies all windows and their placement before requesting close. Each cycle preserves both native reports, the external WindowServer observation, the 5 ms raw trace and the result. The last valid sample between native readiness and the close request gives the ready footprint. The maximum observed tree sum and the highest observed kernel lifetime peak for the root are reported separately. Short-lived children and activity between samples can be missed.
+
+This diagnostic can run in a background session. Its status describes normal exits. Foreground budgets need their own measurements. To evaluate accumulation while Loffo stays open, retain a workspace window throughout a separate series and measure the same retained workload after each close.
+
+### Keep other workspaces open across ten closes
+
+`run-retained-windows.py` runs in a single Release process. It takes two or five ordered project paths. The last path belongs to the window that closes and reopens. Pass one path repeatedly to exercise shared services, or use a separate standard fixture for each window. A two-window run provides a diagnostic on smaller displays. Use the five-window configuration for the multi-project gate.
+
+```sh
+python3 performance/run-retained-windows.py "$work/retained-reading" "$fixture" "$fixture" \
+  --mode reading --app "$app" --recorder "$work/tree-trace" --probe "$work/window-probe"
+```
+
+For before/after comparisons on a multi-display Mac, pass the same `--display-id` in both trials and compare the native viewport geometry. A display change that interrupts a trial gets its own excluded record.
+
+The initial close establishes the retained baseline. Ten subsequent open/close pairs use the same window group and normal AppKit close action. The runner checks the remaining WindowServer identities, native text, Git state and viewport at every step. It captures subscriptions, active work, editor-index cache, weak references to retired windows and models, a WindowServer observation, and a 100 ms process-tree footprint sample. After the tenth pair it waits 30 seconds, records the final resources and closes the remaining windows. Use the recorded end condition and footprint series to diagnose accumulation. A background trial or a layout exclusion cannot satisfy foreground acceptance.

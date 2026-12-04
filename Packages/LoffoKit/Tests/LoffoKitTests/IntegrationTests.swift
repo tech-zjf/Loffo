@@ -42,6 +42,21 @@ import os
     #expect(listing.files.count == 1)
 }
 
+@Test func fallbackEnumerationCapsEmptyDirectoryWorkWithoutWaitingForFiles() throws {
+    let folder = try TemporaryFolder()
+    for index in 0..<16 {
+        try FileManager.default.createDirectory(
+            at: folder.url.appendingPathComponent("empty-\(index)", isDirectory: true),
+            withIntermediateDirectories: false)
+    }
+
+    let listing = try LocalWorkspace.enumerate(
+        folder.url, maximumVisitedEntries: 1, timeLimit: 60)
+
+    #expect(listing.isLimited)
+    #expect(listing.files.isEmpty)
+}
+
 @Test func fallbackEnumerationObservesCancellationBetweenBatches() throws {
     let folder = try TemporaryFolder()
     for index in 0..<100 {
@@ -1427,7 +1442,8 @@ private struct LimitedSyntax: TestSyntaxProviding {
     model.setDiff(true)
     model.select("staged.swift")
     for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    let initialComparisonAvailable = model.canReview
+    #expect(initialComparisonAvailable, "An unborn repository should compare staged and untracked files")
     #expect(model.isInitialComparison)
     #expect(model.presentation?.diff?.added == 1)
     model.markReviewed()
@@ -1437,8 +1453,10 @@ private struct LimitedSyntax: TestSyntaxProviding {
     for _ in 0..<800 where model.isInitialComparison || !model.canReview {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(!model.isInitialComparison)
-    #expect(model.canReview)
+    let transitionedToCommittedBaseline = !model.isInitialComparison
+    let comparisonAvailableAfterCommit = model.canReview
+    #expect(transitionedToCommittedBaseline, "The first commit should replace the empty baseline")
+    #expect(comparisonAvailableAfterCommit, "Changes should remain reviewable after the first commit")
     #expect(!model.reviewed)
     #expect(model.presentation?.text.contains("let a = 1") == true)
     #expect(model.presentation?.text.contains("let a = 2") == true)
@@ -2913,6 +2931,48 @@ private actor RootReplacedDuringChangesWorkspace: TestWorkspaceReading {
     for _ in 0..<500 where model.files.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.files.map(\.path) == ["a.txt"])
     #expect(model.error == nil)
+}
+
+@Test @MainActor func deniedFolderCanBeRetriedOrReplacedWithAReviewableProject() async throws {
+    let parent = try TemporaryFolder()
+    let denied = parent.url.appendingPathComponent("Private Project", isDirectory: true)
+    try FileManager.default.createDirectory(at: denied, withIntermediateDirectories: false)
+    let path = "Example.swift"
+    try "let example = 1\n".write(to: denied.appendingPathComponent(path), atomically: true, encoding: .utf8)
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent(path)
+    try "let example = 2\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", path])
+    try fixture.run(["commit", "-m", "Baseline"])
+    try "let example = 3\n".write(to: file, atomically: true, encoding: .utf8)
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: denied.path)
+    await model.open(denied)
+    try #require(model.root == nil && model.displayedRoot == denied)
+    try #require(model.error == "Loffo needs permission to read this folder.")
+    model.setDiff(true)
+    #expect(!model.showsDiff && model.error != nil)
+    #expect(model.files.isEmpty && model.selected == nil && !model.canReview)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path)
+    model.reload()
+    for _ in 0..<400 where model.files.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(model.files.map(\.path) == [path] && model.error == nil)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: denied.path)
+    await model.open(denied)
+    try #require(model.root == nil && model.error != nil)
+    await model.open(fixture.folder.url)
+    model.setDiff(true)
+    for _ in 0..<400 where model.changedFiles.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(model.changedFiles.map(\.path) == [path] && model.error == nil)
+    model.select(path)
+    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(model.canReview && model.presentation?.diff?.added == 1)
+    model.markReviewed()
+    #expect(model.reviewed)
 }
 
 @Test @MainActor func staleWorkspaceRootIdentityCannotOverwriteNewerOpen() async throws {
@@ -4542,7 +4602,10 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     // Deliberately ignore runner arguments; exec keeps a single process with no orphan children.
     try "#!/bin/sh\nexec /bin/sleep 10\n".write(to: executable, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-    let runner = GitRunner(executable: executable)
+    // Keep this test's child-start handshake outside the command timeout; timeout behavior
+    // is covered independently by runnerTimeoutTerminatesChildProcess.
+    let runner = GitRunner(
+        executable: executable, environment: nil, timeoutNanoseconds: 30_000_000_000)
     let task = Task { try await runner.run(["--version"], at: folder.url) }
     try await Task.sleep(for: .milliseconds(100))
     let start = ContinuousClock.now
@@ -4560,7 +4623,10 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
         .write(
             to: executable, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-    let runner = GitRunner(executable: executable)
+    // Keep the child-start handshake outside the command timeout; timeout behavior
+    // is covered independently by runnerTimeoutTerminatesChildProcess.
+    let runner = GitRunner(
+        executable: executable, environment: nil, timeoutNanoseconds: 30_000_000_000)
     let task = Task { try await runner.run(["--version"], at: folder.url) }
     for _ in 0..<2_000 where FileManager.default.contents(atPath: childFile.path)?.isEmpty ?? true {
         try await Task.sleep(for: .milliseconds(5))
@@ -4879,6 +4945,33 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     await workspace.release()
     let snapshot = try await task.value
     #expect(snapshot.text == "latest\n")
+}
+
+@Test @MainActor func workspaceFileLoadSessionCancelsWindowWaitBeforeProviderReturns() async throws {
+    let root = try TemporaryFolder().url
+    let workspace = HeldCancellableReadWorkspace()
+    let session = WorkspaceFileLoadSession(
+        workspace: workspace, videoProvider: nil, appAdmission: WorkAdmission(maximumBytes: 1))
+    let task = Task { @MainActor in
+        do {
+            _ = try await session.readText(
+                root: root, path: "slow.swift", allowMissing: false, expectedRootIdentity: nil)
+            return false
+        } catch is CancellationError {
+            return true
+        } catch {
+            return false
+        }
+    }
+    for _ in 0..<300 where !(await workspace.started) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(await workspace.started)
+
+    session.cancelActiveRead()
+
+    #expect(await task.value)
+    await workspace.release()
 }
 
 @Test @MainActor func occludedExplicitSelectionSurvivesBackgroundInvalidation() async throws {
@@ -5339,13 +5432,13 @@ private actor ScopedRefreshWorkspace: TestWorkspaceReading {
     #expect(model.changesIndicator == .clean)
     #expect(await workspace.fileScans == 1)
     let before = await workspace.changeScans
-    try await budget.acquire(bytes: 0)
+    let admissionPermit = try await budget.acquire(bytes: 0)
     observer.handler?(.fileContents([root.appendingPathComponent("known.swift")]))
     for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await workspace.fileScans == 1)
     #expect(await workspace.changeScans == before + 1)
     #expect(await budget.queuedJobs == 0)
-    await budget.release(bytes: 0)
+    await admissionPermit.release()
     observer.handler?(.fileContents([root.appendingPathComponent(".gitignore")]))
     for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await workspace.fileScans == 2)
@@ -5476,6 +5569,53 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
     }
 }
 
+@Test @MainActor func firstReviewDiscoversAnExternalEditAndRevokesTheMarkOnTheNextSave() async throws {
+    let fixture = try GitFixture()
+    let root = fixture.folder.url.resolvingSymlinksInPath()
+    let path = "Greeting.swift"
+    let file = root.appendingPathComponent(path)
+    let original = "let greeting = 1\n"
+    let firstEdit = "let greeting = 2\n"
+    let secondEdit = "let greeting = 3\n"
+    try original.write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", path])
+    try fixture.run(["commit", "-m", "Baseline"])
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(root)
+    model.setDiff(true)
+    for _ in 0..<500 where model.changesIndicator != .clean { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(model.changesIndicator == .clean && model.selected == nil)
+
+    try firstEdit.write(to: file, atomically: true, encoding: .utf8)
+    for _ in 0..<500 where model.changesIndicator != .count(1) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(model.changedFiles.map(\.path) == [path])
+    model.select(path)
+    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(
+        model.presentation?.diff?.lines.contains { $0.kind == .added && $0.text == firstEdit } == true)
+    model.markReviewed()
+    try #require(model.reviewed)
+
+    try secondEdit.write(to: file, atomically: true, encoding: .utf8)
+    for _ in 0..<500
+    where !model.canReview
+        || model.presentation?.diff?.lines.contains(where: {
+            $0.kind == .added && $0.text == secondEdit
+        }) != true
+    {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReview && !model.isReviewed(path))
+    let lines = try #require(model.presentation?.diff?.lines)
+    #expect(lines.contains { $0.kind == .added && $0.text == secondEdit })
+    #expect(lines.contains { $0.kind == .removed && $0.text == original })
+}
+
 @Test @MainActor func realFileEventRefreshesSelectedGitDiffToLatestContents() async throws {
     let fixture = try GitFixture()
     let root = fixture.folder.url.resolvingSymlinksInPath()
@@ -5581,7 +5721,7 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
 @Test @MainActor func closingOneWindowWithdrawsItsQueuedFileTreeBuild() async throws {
     let folder = try TemporaryFolder()
     let budget = WorkAdmission(maximumJobs: 1)
-    try await budget.acquire(bytes: 0)
+    let admissionPermit = try await budget.acquire(bytes: 0)
     func window() -> WorkspaceModel {
         WorkspaceModel(
             workspace: DelayedListingWorkspace(), syntax: TreeSyntax(), diff: LineDiff(),
@@ -5600,7 +5740,7 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
     first.close()
     for _ in 0..<400 where await budget.queuedJobs > 1 { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await budget.queuedJobs == 1)
-    await budget.release(bytes: 0)
+    await admissionPermit.release()
     await firstOpen.value
     await secondOpen.value
     #expect(first.fileTree.isEmpty && first.error == nil)
@@ -5650,27 +5790,27 @@ private actor FileTreeIdentityProbe: TestWorkspaceReading {
     let subscription = model.$files.sink { published.append(contentsOf: $0.map(\.path)) }
     defer { subscription.cancel() }
 
-    func interruptAfterBuild(with filename: String) async throws {
+    func interruptAfterBuild(with filename: String, releasing permit: WorkPermit) async throws {
         for _ in 0..<400 where await budget.queuedJobs == 0 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await budget.queuedJobs == 1)
         await provider.arm()
-        await budget.release(bytes: 0)
+        await permit.release()
         for _ in 0..<400 where !(await provider.held) { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await provider.held)
         observer.handler?(.rescan)
         await provider.replace(filename)
     }
 
-    try await budget.acquire(bytes: 0)
+    let openingPermit = try await budget.acquire(bytes: 0)
     let opening = Task { await model.open(folder.url) }
-    try await interruptAfterBuild(with: "second.swift")
+    try await interruptAfterBuild(with: "second.swift", releasing: openingPermit)
     await opening.value
     #expect(published == ["second.swift"])
 
-    try await budget.acquire(bytes: 0)
+    let refreshPermit = try await budget.acquire(bytes: 0)
     await provider.replace("obsolete.swift")
     model.refreshFiles(immediate: true)
-    try await interruptAfterBuild(with: "latest.swift")
+    try await interruptAfterBuild(with: "latest.swift", releasing: refreshPermit)
     for _ in 0..<400 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(5)) }
     #expect(published == ["second.swift", "latest.swift"])
 }

@@ -25,9 +25,24 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 | Shared CPU/memory work admission and projection cache | [Processing module](Sources/LoffoProcessing/) |
 | Pinned SwiftPM grammar dependencies and vendored C parser targets | [Package manifest](Package.swift) · [Vendored grammars](Sources/LoffoSyntax/Vendor/) |
 
-The app constructs `LoffoSyntax.SyntaxPool` and injects it as `LoffoDomain.SyntaxProviding`. The engine receives immutable `TextSnapshot` values and returns `SyntaxHighlights` with UTF-16 ranges. Workspace features use that protocol, and the editor renders the resulting spans. Source highlighting for `.md` follows this path. Markdown preview separately uses `LoffoDocument.MarkdownPreviewParser` to produce document blocks through `MarkdownPreviewing`.
+The app constructs `LoffoSyntax.SyntaxPool` and injects it as `LoffoDomain.SyntaxProviding`. Each parser actor runs on its own serial Dispatch executor so synchronous Tree-sitter work does not block Swift's shared cooperative executor; the pool and shared admission jointly cap active parsers and their working memory. The engine receives immutable `TextSnapshot` values and returns `SyntaxHighlights` with UTF-16 ranges. Workspace features use that protocol, and the editor renders the resulting spans. Source highlighting for `.md` follows this path. Markdown preview separately uses `LoffoDocument.MarkdownPreviewParser` to produce document blocks through `MarkdownPreviewing`.
 
 Workspace providers expose focused capabilities for root identity, file catalogs, history, comparison, document reads, user-selected data and media previews. `WorkspaceReading` composes those capabilities for the window workspace coordinator; leaf services such as the editor reader and theme importer depend only on their required capability. Production providers must implement the full behavior explicitly; test-only defaults live in `LoffoKitTests`.
+
+`WorkspaceModel` remains the per-window composition point for root identity, selection, review readiness and reload decisions. File history, repository commit history, file-tree projections, Git Changes state and observation leases each have a focused session:
+
+- `FileHistorySession` owns the selected file's cancellable, revision-scoped request and bounded cache interaction.
+- `RepositoryHistorySession` owns commit paging and graph projection.
+- `FileTreeSession` owns the current immutable tree snapshot, completeness and stable tree revision.
+- `StagingSession` owns the read-only HEAD/index and index/worktree rows, selected comparison and its split projection in each window.
+- `RepositoryChangesSession` owns the immutable Changes snapshot, per-file review marks and their revision.
+- `WorkspaceObservationSession` owns the window's workspace, repository-file and selected-file leases, readiness, retry and cancellation.
+
+`WorkspaceModel` mirrors session updates to preserve existing view observation, retains root identity validation and cross-session Diff invalidation where workspace epochs are owned. Keep these boundaries when extracting other flows: a child session may own its work and canonical state, but it must receive explicit validation callbacks and must not copy root identity or become a generic service facade.
+
+`WorkAdmission.acquire(bytes:)` returns a unique reference `WorkPermit`. Keep that permit for the exact lifetime of the admitted work or resident allocation, then call `release()` on it. Do not reconstruct release amounts at cleanup sites: permits bind release to the original reservation, explicit release is idempotent, and dropping the last permit reference also returns its reservation. Detached or queued work must retain the permit until its worker actually exits.
+
+Decoded image and PDF thumbnails are shared across windows by the app-owned `ThumbnailDisplayStore`. Decoding uses the shared processing admission; resident raster bytes use a separate app-wide `WorkAdmission` capped at 128 MiB. A visible entry holds its estimated-byte lease until its last presentation releases it. Work that cannot fit waits in the bounded admission queue, and closing a waiting presentation cancels its request. Debug cache diagnostics expose admitted resident bytes and leases. This budget covers retained thumbnail rasters only; it is not a total-process or multi-window memory guarantee.
 
 Start a language addition with its extension mapping and highlight queries. Pin the grammar in the [manifest](Package.swift) and update its [third-party notices](THIRD_PARTY_NOTICES.md). Add a small fixture or capture expectation to the [syntax tests](Tests/LoffoKitTests/SyntaxLanguageTests.swift) and cover embedded regions when the language has them.
 

@@ -160,6 +160,11 @@ struct FileTreeNode: Identifiable, Sendable {
         return matches
     }
 
+    /// Bounds tree construction, membership lookup and filtered-row projection for one listing.
+    static func estimatedProjectionWorkingBytes(for listing: FileListing) -> Int {
+        64 * 1_024 + 512 * listing.files.count + 2 * listing.pathUTF8Bytes
+    }
+
     static func build(_ files: [ProjectFile]) throws -> Children {
         try Task.checkCancellation()
         // Each path can add at most two entries. The root occupies the remaining index.

@@ -32,6 +32,7 @@ import LoffoDomain
             "buildNanoseconds": built - start, "searchNanoseconds": timings,
             "orderedResultsSHA256": hash, "fileCount": files.count,
         ]
-        FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: payload, options: .sortedKeys))
+        FileHandle.standardOutput.write(
+            try JSONSerialization.data(withJSONObject: payload, options: .sortedKeys))
     }
 }

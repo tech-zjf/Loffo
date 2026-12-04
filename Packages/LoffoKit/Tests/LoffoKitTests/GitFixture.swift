@@ -4,7 +4,7 @@ import Testing
 final class GitFixture {
     let folder: TemporaryFolder
     let git: URL
-    init() throws {
+    init(objectFormat: String? = nil) throws {
         folder = try TemporaryFolder()
         let candidates = [
             ProcessInfo.processInfo.environment["LOFFO_GIT_EXECUTABLE"],
@@ -15,7 +15,7 @@ final class GitFixture {
             candidates.first { FileManager.default.isExecutableFile(atPath: $0) },
             "An installed Git is required for integration tests")
         git = URL(fileURLWithPath: path)
-        try run(["init"])
+        try run(["init"] + (objectFormat.map { ["--object-format=" + $0] } ?? []))
         try run(["config", "user.name", "Loffo Test"])
         try run(["config", "user.email", "test@example.invalid"])
     }
@@ -34,7 +34,7 @@ final class GitFixture {
         process.waitUntilExit()
         #expect(process.terminationStatus == 0)
     }
-    func runCapture(_ arguments: [String]) throws -> Data {
+    func runCapture(_ arguments: [String], environment overrides: [String: String] = [:]) throws -> Data {
         let process = Process()
         process.executableURL = git
         process.arguments = arguments
@@ -42,7 +42,10 @@ final class GitFixture {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+        environment["GIT_CONFIG_NOSYSTEM"] = "1"
+        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        process.environment = environment.merging(overrides) { _, value in value }
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()

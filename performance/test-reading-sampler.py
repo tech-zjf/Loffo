@@ -27,10 +27,6 @@ def load(name):
 sampler = load("sample-editor-idle")
 editor = load("run-editor-reading")
 loffo = load("run-loffo-reading")
-benchmark_editor_path = Path(__file__).resolve().parents[1] / "Benchmarks" / "run-editor-reading.py"
-benchmark_editor_spec = importlib.util.spec_from_file_location("benchmark_run_editor_reading", benchmark_editor_path)
-benchmark_editor = importlib.util.module_from_spec(benchmark_editor_spec)
-benchmark_editor_spec.loader.exec_module(benchmark_editor)
 
 
 def visible():
@@ -55,9 +51,26 @@ class ReadingSamplerTests(unittest.TestCase):
             state["windows"][0]["displays"][0][field] = value
             self.assertIsNotNone(sampler.visibility_issue(state))
         state = visible()
-        state["windows"][0]["overlaps"].append(dict(layer=20))
-        self.assertIsNotNone(sampler.visibility_issue(state))
+        state["windows"][0]["overlaps"].append(dict(
+            layer=20, windowNumber=31, ownerPID=100, ownerName="Dock", alpha=1.0, sharingState=0))
+        issue = sampler.visibility_issue(state)
+        self.assertIn("window 31", issue)
+        self.assertIn("owner Dock", issue)
+        self.assertIn("alpha 1.0", issue)
         self.assertIsNone(sampler.visibility_issue(visible()))
+
+    def test_foreground_document_cohort_allows_only_same_process_document_overlap(self):
+        state = visible()
+        state["windows"] = []
+        for number in range(1, 6):
+            state["windows"].append(dict(number=number, bounds=[[0, 0], [1280, 720]],
+                displays=[dict(id=3, currentModeHz=60, awake=True, containsWindow=True)],
+                overlaps=[] if number == 1 else [dict(ownedByTarget=True, windowNumber=1)]))
+        self.assertIsNone(sampler.visibility_issue(state, 3, [1, 2, 3, 4, 5],
+                                                   allow_document_cohort=True))
+        state["windows"][2]["overlaps"].append(dict(ownedByTarget=False, ownerName="Dock", windowNumber=99))
+        self.assertIn("Dock", sampler.visibility_issue(
+            state, 3, [1, 2, 3, 4, 5], allow_document_cohort=True))
 
     def test_titlebar_control_requires_matching_ax_buttons_and_preserves_occlusion(self):
         state = visible()
@@ -179,9 +192,9 @@ class ReadingSamplerTests(unittest.TestCase):
     def test_terminal_failure(self):
         self.assertEqual(self.trial(endpoint="exited")["status"], "incomplete")
 
-    def test_skip_ui_when_locked(self):
+    def test_skip_ui_when_console_is_unavailable(self):
         with patch.object(editor.subprocess, "check_output", return_value="unavailable"):
-            with self.assertRaisesRegex(ValueError, "console locked"):
+            with self.assertRaisesRegex(ValueError, "console session unavailable"):
                 editor.await_ui(None, Mock(), {}, "probe")
 
     def test_dedicated_environment(self):
@@ -234,26 +247,140 @@ sys.stdin.readline()
 
 
 class EditorLaunchIsolationTests(unittest.TestCase):
+    def test_competitor_profiles_and_user_data_paths_are_confined_to_trial(self):
+        for name, executable in (
+            ("vscode", Path("/Applications/Visual Studio Code.app/Contents/MacOS/Code")),
+            ("zed", Path("/Applications/Zed.app/Contents/MacOS/zed")),
+        ):
+            with self.subTest(editor=name), tempfile.TemporaryDirectory() as temporary:
+                profile = Path(temporary).resolve()
+                launch, env, data_directory, config_directory = editor.build_editor_launch(
+                    name, executable, profile)
+                isolated = [
+                    Path(env[key]) for key in (
+                        "HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                        "XDG_CACHE_HOME", "XDG_STATE_HOME",
+                    )
+                ]
+                isolated.extend(path for path in (data_directory, config_directory) if path is not None)
+                self.assertTrue(all(path.is_relative_to(profile) for path in isolated))
+                for flag in ("--user-data-dir", "--extensions-dir", "--shared-data-dir",
+                             "--agent-plugins-dir", "--agents-user-data-dir", "--agents-extensions-dir"):
+                    if flag in launch:
+                        value = Path(launch[launch.index(flag) + 1])
+                        self.assertTrue(value.is_relative_to(profile), (name, flag, value))
+                self.assertNotIn("VSCODE_IPC_HOOK_CLI", env)
+                self.assertNotIn("GIT_CONFIG_GLOBAL", env)
+
+    def test_competitor_launchers_request_each_project_in_its_own_window(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary).resolve()
+            projects = [profile / f"project-{index}" for index in range(5)]
+            for name, executable, window_flag in (
+                ("vscode", Path("/Applications/Visual Studio Code.app/Contents/MacOS/Code"),
+                 "--new-window"),
+                ("zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), "--new"),
+            ):
+                launch, _, _, _ = editor.build_editor_launch(name, executable, profile)
+                commands = editor.build_window_launches(name, launch, projects)
+                self.assertEqual(len(commands), 5)
+                for command, project in zip(commands, projects):
+                    self.assertEqual(command[0], str(executable))
+                    self.assertIn(window_flag, command)
+                    self.assertEqual(command[-2:], [str(project), str(project / "reading.ts")])
+                    self.assertEqual(command.count(window_flag), 1)
+
+    def test_competitor_launcher_rejects_partial_multiwindow_fixture(self):
+        with self.assertRaisesRegex(ValueError, "one or five"):
+            editor.build_window_launches("zed", ["zed"], [Path("one"), Path("two")])
+
+    def test_competitor_cli_rejects_partial_window_count_before_creating_trial_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "partial trial"
+            arguments = ["run-editor-reading.py", "zed", str(root / "project"), str(output),
+                         "--additional-project", str(root / "second"), "--window-probe", str(root / "probe")]
+            with patch.object(sys, "argv", arguments), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    editor.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(output.exists())
+
+    def test_competitor_launcher_requests_all_additional_windows_and_records_logs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            projects = [output / f"project-{index}" for index in range(5)]
+            launch, env, _, _ = editor.build_editor_launch(
+                "zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), output / "profile")
+            commands = editor.build_window_launches("zed", launch, projects)
+            reports = [dict(project=str(project), status="pending") for project in projects]
+            observed = []
+
+            def request(command, **kwargs):
+                observed.append((command, kwargs["timeout"]))
+                return subprocess.CompletedProcess(command, 0)
+
+            editor.request_additional_windows(commands, reports, output, env, run=request)
+            self.assertEqual([command for command, _ in observed], commands[1:])
+            self.assertEqual([timeout for _, timeout in observed], [30] * 4)
+            self.assertEqual([item["status"] for item in reports[1:]], ["requested"] * 4)
+            self.assertEqual([item["exitCode"] for item in reports[1:]], [0] * 4)
+            self.assertTrue(all((output / f"window-{index}-launch.log").exists()
+                                for index in range(2, 6)))
+
+    def test_competitor_launcher_records_failed_and_timed_out_window_requests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            projects = [output / f"project-{index}" for index in range(5)]
+            launch, env, _, _ = editor.build_editor_launch(
+                "vscode", Path("/Applications/Visual Studio Code.app/Contents/MacOS/Code"), output / "profile")
+            commands = editor.build_window_launches("vscode", launch, projects)
+            reports = [dict(project=str(project), status="pending") for project in projects]
+            calls = []
+
+            def reject(command, **_):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 9)
+
+            with self.assertRaisesRegex(ValueError, "rejected window 2"):
+                editor.request_additional_windows(commands, reports, output, env, run=reject)
+            self.assertEqual(calls, [commands[1]])
+            self.assertEqual(reports[1]["status"], "failed")
+            self.assertEqual(reports[1]["exitCode"], 9)
+
+            def timeout(*_, **__):
+                raise subprocess.TimeoutExpired(commands[1], 30)
+
+            with self.assertRaisesRegex(ValueError, "did not finish.*30 seconds"):
+                editor.request_additional_windows(commands, reports, output, env, run=timeout)
+            self.assertEqual(reports[1]["status"], "timed-out")
+
     def test_zed_config_and_user_data_are_both_isolated(self):
         with tempfile.TemporaryDirectory() as temporary:
             profile = Path(temporary) / "zed trial"
-            for launcher in (editor, benchmark_editor):
-                command, env, data_directory, config_directory = launcher.build_editor_launch(
-                    "zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), profile)
-                self.assertIn("--user-data-dir", command)
-                self.assertEqual(command[command.index("--user-data-dir") + 1], str(profile / "data"))
-                self.assertEqual(data_directory, profile / "data")
-                self.assertEqual(config_directory, profile / "config")
-                self.assertEqual(env["XDG_CONFIG_HOME"], str(profile / "config"))
+            command, env, data_directory, config_directory = editor.build_editor_launch(
+                "zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), profile)
+            self.assertIn("--user-data-dir", command)
+            self.assertEqual(command[command.index("--user-data-dir") + 1], str(profile / "data"))
+            self.assertEqual(data_directory, profile / "data")
+            self.assertEqual(config_directory, profile / "config")
+            self.assertEqual(env["XDG_CONFIG_HOME"], str(profile / "config"))
+            self.assertEqual(Path(env["HOME"]), profile / "home")
+            self.assertEqual(Path(env["TMPDIR"]), profile / "tmp")
+            for key in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+                self.assertEqual(Path(env[key]).parent, profile)
 
-    def test_vscode_settings_extensions_shared_trust_and_agent_data_are_isolated(self):
+    def test_vscode_settings_extensions_and_home_scoped_storage_are_isolated(self):
         with tempfile.TemporaryDirectory() as temporary:
             profile = Path(temporary) / "vscode trial"
             command, env, data_directory, config_directory = editor.build_editor_launch(
                 "vscode", Path("/Applications/Visual Studio Code.app/Contents/MacOS/Code"), profile)
             self.assertEqual(data_directory, profile)
             self.assertIsNone(config_directory)
-            self.assertIsNone(env.get("XDG_CONFIG_HOME"))
+            self.assertEqual(Path(env["HOME"]), profile / "home")
+            self.assertEqual(Path(env["TMPDIR"]), profile / "tmp")
+            for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+                self.assertEqual(Path(env[key]).parent, profile)
             for option in ("--user-data-dir", "--extensions-dir", "--shared-data-dir",
                            "--agent-plugins-dir", "--agents-user-data-dir", "--agents-extensions-dir"):
                 path = Path(command[command.index(option) + 1])
@@ -386,6 +513,7 @@ class VSCodeGitEvidenceTests(unittest.TestCase):
                 report = json.loads((output / "trial.json").read_text())
                 self.assertEqual(report["status"], status)
                 self.assertEqual(report["fixtureRechecked"], fixture_rechecked)
+                self.assertEqual(Path(report["temporaryDirectory"]), Path(profile.name).parent.resolve())
                 self.assertEqual("beforeSampling" in report["gitExtension"], "reason" not in before)
                 self.assertEqual("afterTrial" in report["gitExtension"], "reason" not in after)
                 self.assertEqual((output / "idle.json").exists(), starts_sampling)
@@ -394,10 +522,15 @@ class VSCodeGitEvidenceTests(unittest.TestCase):
                 for flag in ("--user-data-dir", "--extensions-dir", "--shared-data-dir", "--agent-plugins-dir",
                              "--agents-user-data-dir", "--agents-extensions-dir"):
                     self.assertTrue(Path(launch_args[launch_args.index(flag) + 1]).is_relative_to(self.profile))
+                launch_env = commands.Popen.call_args.kwargs["env"]
+                self.assertEqual(Path(launch_env["HOME"]), self.profile / "home")
+                self.assertEqual(Path(launch_env["TMPDIR"]), self.profile / "tmp")
 
 
 class LoffoLaunchOrderTests(unittest.TestCase):
-    def trial(self, *, activate=False, placement_confirmed=True, final_fixture_changed=False):
+    def trial(self, *, activate=False, placement_confirmed=True, final_fixture_changed=False,
+              mode="reading", changed_end=False, five_cell=False, slots=None, viewport_proof=False,
+              console_available=True):
         events = []
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp).resolve()
@@ -414,15 +547,23 @@ class LoffoLaunchOrderTests(unittest.TestCase):
 
             @contextlib.contextmanager
             def launch(*args, **kwargs):
+                self.assertEqual("--benchmark-five-window-cell" in args[0], five_cell)
+                if mode != "reading":
+                    argv = args[0]
+                    self.assertIn("--diff", argv)
+                    self.assertEqual(argv[argv.index("--benchmark-verify-diff") + 1], mode)
+                    self.assertEqual(argv[argv.index("-Loffo.diffDisplayMode.sideBySide") + 1],
+                                     "YES" if mode == "side-by-side" else "NO")
                 (output / "native.json").write_text(json.dumps(dict(
-                    arrangementDisplayID=3, arrangementConfirmed=placement_confirmed)))
+                    arrangementDisplayID=3, arrangementConfirmed=placement_confirmed,
+                    layoutSlotCount=slots, verifiesViewports=viewport_proof)))
                 yield process
 
             def read_command(args, **kwargs):
                 if args == ["/usr/bin/sw_vers", "-buildVersion"]:
                     return "25G241"
                 if args == [probe, "--session"]:
-                    return "available"
+                    return "available" if console_available else "unavailable"
                 self.assertEqual(args, [probe, str(process.pid), "--activate-once"])
                 events.append("activate")
                 return "requested"
@@ -440,24 +581,46 @@ class LoffoLaunchOrderTests(unittest.TestCase):
                 if len(metadata_reads) == 1:
                     self.assertFalse(process.terminate.called)
                     return initial_metadata
-                process.terminate.assert_called_once_with()
-                process.wait.assert_called_once_with(timeout=15)
+                if console_available:
+                    process.terminate.assert_called_once_with()
+                    process.wait.assert_called_once_with(timeout=15)
                 return {"gitHead": "changed"} if final_fixture_changed else initial_metadata
+
+            def end_request(sig):
+                self.assertEqual(sig, loffo.signal.SIGUSR1)
+                events.append("end-request")
+                (output / "native-end.json").write_text(json.dumps({"end": True}))
+
+            process.send_signal.side_effect = end_request
+
+            def inspect(report, pid, fixtures, *, native, mode):
+                events.append("end-ready" if report.get("end") else "ready")
+                return [12] if report.get("end") and changed_end else [11]
 
             commands = Mock(Popen=launch, check_output=read_command, run=run_command,
                             TimeoutExpired=subprocess.TimeoutExpired, SubprocessError=subprocess.SubprocessError)
             args = ["run-loffo-reading", str(fixture), str(output), "--app", str(app),
                     "--window-probe", str(probe), "--display-id", "3"]
+            if five_cell:
+                args.append("--five-window-cell")
+            if mode != "reading":
+                args += ["--mode", mode]
             if activate:
                 args.append("--activate-once")
             with patch.object(sys, "argv", args), patch.object(loffo, "subprocess", commands), \
                     patch.object(loffo, "activate_window", side_effect=lambda *_: events.append("activate") or "requested"), \
+                    patch.object(loffo, "verify_bundle_integrity", return_value={
+                        "status": "valid", "trustEvaluated": False, "checks": ["strict-seal"]}), \
                     patch.object(loffo, "measurement_environment", return_value={}), patch.object(loffo, "settle", side_effect=lambda _: events.append("settle") or 30), \
                     patch.object(loffo, "read_fixtures", side_effect=verify_fixture), \
-                    patch.object(loffo, "document_evidence", side_effect=lambda *_, **kwargs: events.append("ready") or [11]), \
+                    patch.object(loffo, "document_evidence", side_effect=inspect), \
                     contextlib.redirect_stdout(io.StringIO()):
                 exit_code = loffo.main()
-            process.terminate.assert_called_once_with()
+            if console_available:
+                process.terminate.assert_called_once_with()
+            else:
+                process.terminate.assert_not_called()
+                self.assertFalse((output / "app.log").exists())
             self.assertEqual(metadata_reads, [[fixture], [fixture]])
             return exit_code, events, json.loads((output / "trial.json").read_text())
 
@@ -473,6 +636,14 @@ class LoffoLaunchOrderTests(unittest.TestCase):
         self.assertEqual((exit_code, events), (0, ["activate", "ready", "settle", "sample"]))
         self.assertEqual(report["activation"], "requested")
 
+    def test_unavailable_console_records_exclusion_without_launch(self):
+        code, events, report = self.trial(console_available=False, mode="unified")
+        self.assertEqual((code, events, report["status"]), (1, [], "incomplete"))
+        self.assertIn("console is unavailable", report["reason"])
+        self.assertNotIn("cacheCondition", report)
+        self.assertEqual(report["mode"], "unified")
+        self.assertEqual(report["binarySHA256"], hashlib.sha256(b"test executable").hexdigest())
+
     def test_unconfirmed_placement_prevents_sampling(self):
         exit_code, events, report = self.trial(activate=True, placement_confirmed=False)
         self.assertEqual((exit_code, events), (1, ["activate", "ready"]))
@@ -484,6 +655,25 @@ class LoffoLaunchOrderTests(unittest.TestCase):
         self.assertEqual(report["status"], "incomplete")
         self.assertIs(report["fixtureRechecked"], False)
         self.assertIn("Fixture changed", report["cleanupOrFixtureError"])
+
+
+    def test_diff_requires_a_matching_second_snapshot_after_resource_sampling(self):
+        for mode in ("unified", "side-by-side"):
+            for changed in (False, True):
+                with self.subTest(mode=mode, changed=changed):
+                    code, events, report = self.trial(mode=mode, changed_end=changed)
+                    self.assertEqual(events, ["ready", "settle", "sample", "end-request", "end-ready"])
+                    self.assertEqual(code, int(changed))
+                    self.assertEqual(report["mode"], mode)
+                    self.assertEqual(report["status"], "incomplete" if changed else "sampled")
+
+
+    def test_control_geometry_requires_native_confirmation_and_reading_recheck(self):
+        for slots in (None, 1, 5):
+            code, events, _ = self.trial(five_cell=True, slots=slots, viewport_proof=True)
+            self.assertEqual(code, int(slots != 5))
+            self.assertEqual(events, ["ready", "settle", "sample", "end-request", "end-ready"]
+                             if slots == 5 else ["ready"])
 
 
 class StandardFixtureTests(unittest.TestCase):

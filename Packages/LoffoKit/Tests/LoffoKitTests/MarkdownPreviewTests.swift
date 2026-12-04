@@ -153,7 +153,7 @@ import Testing
 @Test func markdownPreviewCancelsQueuedWorkAndReleasesAdmission() async throws {
     let admission = WorkAdmission(maximumJobs: 1)
     let parser = MarkdownPreviewParser(admission: admission)
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     let pending = Task { try await parser.parse("# Pending") }
     for _ in 0..<100 where await admission.queuedJobs == 0 {
         try await Task.sleep(for: .milliseconds(5))
@@ -162,7 +162,7 @@ import Testing
     pending.cancel()
     await #expect(throws: CancellationError.self) { try await pending.value }
     #expect(await admission.queuedJobs == 0)
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     let completed = try await parser.parse("# Completed")
     #expect(completed.blocks == [.heading(level: 1, content: [.init(text: "Completed")])])
     #expect(await admission.activeJobs == 0)

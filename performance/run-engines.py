@@ -22,7 +22,10 @@ def source_provenance():
     common = ["Packages/LoffoKit/Package.swift", "Packages/LoffoKit/Package.resolved",
               "performance/run-engines.py", "performance/reading_fixture.py", "performance/standard-fixtures.json",
               "performance/engine-samples.json", *["performance/" + name for name in DRIVERS.values()]]
-    scoped = [*common, "Packages/LoffoKit/Sources/LoffoDomain", "Packages/LoffoKit/Sources/LoffoDiff"]
+    scoped = [
+        *common, "Packages/LoffoKit/Sources/LoffoDomain", "Packages/LoffoKit/Sources/LoffoDiff",
+        "Packages/LoffoKit/Sources/LoffoProcessing",
+    ]
 
     def git(*args):
         return subprocess.check_output(["git", "-C", root, *args])
@@ -71,10 +74,14 @@ def build_drivers(work, args):
     modules = products / "Modules" if native else products
     flags = ["swiftc", "-O", "-parse-as-library", "-I", modules]
     domain = objects("LoffoDomain")
+    processing = objects("LoffoProcessing")
+    diff = objects("LoffoDiff")
     subprocess.run([*flags, "-swift-version", "6", "-package-name", "loffokit", *domain,
                     HERE / "measure-reading-lines.swift", "-o", work / "read"], check=True)
     for name in ("diff", "prefix"):
-        subprocess.run([*flags, *domain, *objects("LoffoDiff"), HERE / DRIVERS[name], "-o", work / name], check=True)
+        subprocess.run(
+            [*flags, *domain, *processing, *diff, HERE / DRIVERS[name], "-o", work / name],
+            check=True)
     return "native" if native else "swiftbuild"
 
 

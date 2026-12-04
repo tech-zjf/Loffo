@@ -7,7 +7,7 @@ public actor DocumentStore {
     private var sequence: UInt64 = 0
     private struct Observation: Sendable {
         let snapshot: TextSnapshot
-        let isMissing: Bool
+        let missingErrno: Int?
     }
     private struct Read {
         let id: UUID
@@ -68,8 +68,8 @@ public actor DocumentStore {
 
     public func read(_ url: URL) async throws -> TextSnapshot {
         let observation = try await observe(.absolute(url))
-        guard !observation.isMissing else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        if let code = observation.missingErrno {
+            throw NSError(domain: NSPOSIXErrorDomain, code: code)
         }
         return observation.snapshot
     }
@@ -87,16 +87,30 @@ public actor DocumentStore {
         in root: URL, path: String, allowMissing: Bool,
         expectedRootIdentity: WorkspaceRootIdentity?
     ) async throws -> TextSnapshot {
-        if let expectedRootIdentity {
-            try await io.run {
-                try StableFileReader.validateRootIdentity(at: root, expected: expectedRootIdentity)
-            }
-        }
-        let observation = try await observe(.workspace(root, path, expectedRootIdentity))
-        guard allowMissing || !observation.isMissing else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        let observation = try await workspaceObservation(in: root, path: path, identity: expectedRootIdentity)
+        if !allowMissing, let code = observation.missingErrno {
+            throw NSError(domain: NSPOSIXErrorDomain, code: code)
         }
         return observation.snapshot
+    }
+
+    /// A Git deletion can occupy a path that is now a directory, or a child of a new regular file.
+    /// A present zero-byte file must still yield a snapshot.
+    package func readIfPresent(in opened: OpenedWorkspaceRoot, path: String) async throws -> TextSnapshot? {
+        let observation = try await workspaceObservation(
+            in: opened.url, path: path, identity: opened.identity)
+        return observation.missingErrno == nil ? observation.snapshot : nil
+    }
+
+    private func workspaceObservation(in root: URL, path: String, identity: WorkspaceRootIdentity?)
+        async throws -> Observation
+    {
+        if let identity {
+            try await io.run {
+                try StableFileReader.validateRootIdentity(at: root, expected: identity)
+            }
+        }
+        return try await observe(.workspace(root, path, identity))
     }
 
     private func observe(_ key: Key) async throws -> Observation {
@@ -146,7 +160,7 @@ public actor DocumentStore {
         defer { signposter.endInterval("snapshotRead", interval) }
         let limit = byteLimit
         let generation = cacheGeneration
-        let text: SnapshotText? = try await io.run {
+        let (content, missingCode): (SnapshotText, Int?) = try await io.run {
             do {
                 let data: Data
                 switch key {
@@ -156,16 +170,18 @@ public actor DocumentStore {
                         in: root, path: path, limit: limit,
                         expectedRootIdentity: expectedRootIdentity)
                 }
-                return try TextLimits.decodeIndexed(data)
+                return (try TextLimits.decodeIndexed(data), nil)
             } catch {
                 let failure = error as NSError
-                if failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOENT) { return nil }
+                guard failure.domain == NSPOSIXErrorDomain else { throw error }
+                if failure.code == Int(ENOENT) { return (SnapshotText(""), failure.code) }
+                if case .workspace = key, failure.code == Int(ENOTDIR) || failure.code == Int(EISDIR) {
+                    return (SnapshotText(""), failure.code)
+                }
                 throw error
             }
         }
-        let missing = text == nil
-        let content = text ?? SnapshotText("")
-        if generation == cacheGeneration, let previous = cached[key], previous.isMissing == missing,
+        if generation == cacheGeneration, let previous = cached[key], previous.missingErrno == missingCode,
             previous.snapshot.text.utf8.elementsEqual(content.text.utf8)
         {
             recency.removeAll { $0 == key }
@@ -174,7 +190,8 @@ public actor DocumentStore {
         }
         sequence += 1
         let observation = Observation(
-            snapshot: TextSnapshot(url: key.url, version: sequence, content: content), isMissing: missing)
+            snapshot: TextSnapshot(url: key.url, version: sequence, content: content),
+            missingErrno: missingCode)
         guard generation == cacheGeneration else { return observation }
         cached[key] = observation
         recency.removeAll { $0 == key }

@@ -52,7 +52,7 @@ public final class NavigationIndexStore: Sendable {
 
     func snapshot(for listing: FileListing, previous: FileTreeSnapshot?) async throws -> FileTreeSnapshot {
         let locale = Locale.current.identifier
-        let memory = Self.estimatedTreeWorkingBytes(for: listing)
+        let memory = FileTreeNode.estimatedProjectionWorkingBytes(for: listing)
         return try await trees.value(for: Key(capture: listing.id, locale: locale), memory: .estimate(memory))
         {
             try FileTreeSnapshot(
@@ -65,12 +65,6 @@ public final class NavigationIndexStore: Sendable {
         return try await searchIndices.value(for: listing.id, memory: .estimate(memory)) {
             QuickOpenIndex(files: listing.files)
         }
-    }
-
-    static func estimatedTreeWorkingBytes(for listing: FileListing) -> Int {
-        // Two packed nodes per path at most, plus the child ordering, membership set and
-        // transient lookups. Charge path bytes for temporary component names and sorting.
-        64 * 1_024 + 512 * listing.files.count + 2 * listing.pathUTF8Bytes
     }
 
     static func estimatedQuickOpenWorkingBytes(for listing: FileListing) -> Int {

@@ -1,0 +1,209 @@
+import AppKit
+import LoffoDesignSystem
+import LoffoDiff
+import LoffoInfrastructure
+import LoffoSyntax
+import SwiftUI
+import Testing
+
+@testable import LoffoFeatures
+
+@MainActor private func waitForStaging(_ message: String, _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(8)
+    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(15)) }
+    try #require(condition(), Comment(rawValue: message))
+}
+
+@MainActor private func descendants(_ view: NSView) -> [NSView] {
+    [view] + view.subviews.flatMap(descendants)
+}
+
+@MainActor private struct StagingKeyboardFixture {
+    let git: GitFixture
+    let model: WorkspaceModel
+    let partial = "RepositoryChangesCoordinatorSession.swift"
+    let others = (0..<32).map { String(format: "RepositoryHistory%02dCoordinatorSession.swift", $0) }
+
+    init() throws {
+        git = try GitFixture()
+        let file = git.folder.url.appendingPathComponent(partial)
+        try Data("let base = 0\n".utf8).write(to: file)
+        try git.run(["add", "--", partial])
+        try git.run(["commit", "-m", "baseline"])
+        try Data("let staged = 1\n".utf8).write(to: file)
+        try git.run(["add", "--", partial])
+        try Data("let working = 2\n".utf8).write(to: file)
+        for (index, path) in others.enumerated() {
+            try Data("let value = \(index)\n".utf8).write(to: git.folder.url.appendingPathComponent(path))
+        }
+        model = WorkspaceModel(
+            workspace: LocalWorkspace(gitExecutable: git.git), syntax: TreeSyntax(), diff: LineDiff(),
+            observer: FileWatchHub())
+    }
+
+    func open() async throws {
+        await model.open(git.folder.url)
+        model.setDiff(true)
+        try await waitForStaging("Review listing") { !model.isRefreshingFiles && !model.changedFiles.isEmpty }
+        model.setStagingPresented(true)
+        try await waitForStaging("Initial staged comparison") {
+            model.staging.selection?.group == .staged && model.staging.presentation?.diff != nil
+        }
+    }
+}
+
+@Test @MainActor func stagingRetainsChoiceDuringRefreshAndFindsTheNeighborOfARemovedFile() async throws {
+    let fixture = try StagingKeyboardFixture()
+    let stage = fixture.model.staging
+    defer { fixture.model.close() }
+    try await fixture.open()
+    let paths = fixture.others
+    let row = try #require(stage.rows.searchResult(paths[28], group: .untracked))
+    stage.invalidate()
+    stage.select(row)
+    #expect(stage.selection == row && stage.presentation == nil && stage.loading)
+    stage.refresh(explicit: true)
+    try await waitForStaging("Newly selected path should survive refresh") {
+        stage.selection == row && stage.presentation?.text.contains("let value = 28") == true
+    }
+    // One external batch also removes earlier rows, shifting all surviving indices.
+    for index in [2, 3, 27, 28, 29] {
+        try FileManager.default.removeItem(at: fixture.git.folder.url.appendingPathComponent(paths[index]))
+    }
+    try await waitForStaging("Stay in the section at the nearest surviving successor") {
+        stage.selection == stage.rows.searchResult(paths[30], group: .untracked)
+            && stage.presentation?.text.contains("let value = 30") == true
+    }
+    for index in [30, 31] {
+        try FileManager.default.removeItem(at: fixture.git.folder.url.appendingPathComponent(paths[index]))
+    }
+    try await waitForStaging("Removing the end of a group selects its last predecessor") {
+        stage.selection == stage.rows.searchResult(paths[26], group: .untracked)
+            && stage.presentation?.text.contains("let value = 26") == true
+    }
+}
+
+@Test @MainActor func stagingKeyboardOpensBothVersionsOfALongPathAndRevealsAnOffscreenSelection() async throws
+{
+    _ = NSApplication.shared
+    let fixture = try StagingKeyboardFixture()
+    let model = fixture.model
+    let stage = model.staging
+    let host = NSHostingView(rootView: WorkspaceView(model: model))
+    let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 720, height: 540),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer {
+        model.close()
+        window.close()
+    }
+    try await fixture.open()
+    try await waitForStaging("First comparison in native text") {
+        descendants(host).compactMap { $0 as? NSTextView }.contains {
+            $0.accessibilityLabel() == "Staged, \(fixture.partial)"
+                && $0.string.contains("let base = 0") && $0.string.contains("let staged = 1")
+        }
+    }
+    host.layoutSubtreeIfNeeded()
+    let sidebar = try #require(
+        descendants(host).compactMap { $0 as? NSScrollView }.first {
+            $0.bounds.width > 100 && $0.bounds.width < 240 && $0.bounds.height > 200
+        })
+    let clip = sidebar.contentView
+    let start = clip.convert(
+        CGPoint(x: 60, y: clip.bounds.minY + 4 + 30 + LoffoMetrics.changesRow / 2), to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = try #require(
+            NSEvent.mouseEvent(
+                with: type, location: start, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1))
+        window.sendEvent(event)
+    }
+    func key(_ text: String, _ code: UInt16) throws {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil,
+                characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+        window.sendEvent(event)
+    }
+    func inspectPath(_ path: String) async throws {
+        try key("i", 34)
+        try await waitForStaging("Full path for focused row \(path)") {
+            window.childWindows?.contains { $0.isVisible && $0.accessibilityTitle() == path }
+                == true
+        }
+        try key("\u{1b}", 53)
+        try await waitForStaging("Dismiss full path") {
+            window.childWindows?.contains { $0.isVisible } != true
+        }
+    }
+    try await inspectPath(fixture.partial)
+    try key("\u{F701}", 125)
+    try await Task.sleep(for: .milliseconds(100))
+    try await inspectPath(fixture.partial)
+    #expect(stage.selection?.group == .staged)
+    try key("\r", 36)
+    try await waitForStaging("Return opens the unstaged version of the same path") {
+        stage.selection?.group == .unstaged
+            && descendants(host).compactMap { $0 as? NSTextView }.contains {
+                $0.accessibilityLabel() == "Unstaged, \(fixture.partial)"
+                    && $0.string.contains("let staged = 1") && $0.string.contains("let working = 2")
+            }
+    }
+    try key("\u{F700}", 126)
+    try await Task.sleep(for: .milliseconds(100))
+    try key("\r", 36)
+    try await waitForStaging("Return to the staged version") {
+        stage.selection?.group == .staged && stage.presentation?.text.contains("let base = 0") == true
+    }
+    for _ in 0..<26 {
+        try key("\u{F701}", 125)
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(clip.bounds.minY > 0 && stage.selection?.group == .staged)
+    try await inspectPath(fixture.others[24])
+    try key("\r", 36)
+    try await waitForStaging("Open the row reached across the lower viewport edge") {
+        stage.presentation?.text.contains("let value = 24") == true
+    }
+    try FileManager.default.removeItem(at: fixture.git.folder.url.appendingPathComponent(fixture.others[24]))
+    // Exercise the same reveal callback as AppKit on a headless test host.
+    model.setVisible(true)
+    try await waitForStaging("Restore selection after the focused row disappears") {
+        stage.presentation?.text.contains("let value = 25") == true
+    }
+    try await inspectPath(fixture.others[25])
+    let path = try #require(fixture.others.last)
+    let last = try #require(stage.rows.searchResult(path, group: .untracked))
+    let shortcut = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "p", charactersIgnoringModifiers: "p", isARepeat: false, keyCode: 35))
+    try #require(window.performKeyEquivalent(with: shortcut))
+    func field() -> NSTextField? {
+        descendants(host).compactMap { $0 as? NSTextField }.first { $0.isEditable }
+    }
+    try await waitForStaging("Quick Open field") { field()?.currentEditor() != nil }
+    let editor = try #require(field()?.currentEditor() as? NSTextView)
+    // Submit an ambiguous prefix, then its exact replacement before the search can publish.
+    editor.insertText("RepositoryHistory", replacementRange: NSRange(location: 0, length: 0))
+    try key("\r", 36)
+    editor.insertText(path, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    try key("\r", 36)
+    try await waitForStaging("Return selects the requested Staging row") { stage.selection == last }
+    try await waitForStaging("Selected Quick Open result loads its comparison") {
+        stage.presentation?.text.contains("let value = 31") == true
+    }
+    try await waitForStaging("Last Quick Open result scrolls into view") {
+        guard let document = sidebar.documentView else { return false }
+        return clip.bounds.maxY >= document.bounds.height - 2
+    }
+}

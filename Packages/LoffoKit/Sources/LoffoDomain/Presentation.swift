@@ -84,6 +84,7 @@ public struct CodePresentation: Sendable {
     public let id: UUID
     public let text: String
     package private(set) var readingContentID: UUID?
+    package private(set) var readingHighlightsID: UUID?
     package private(set) var readingLineStarts: [Int]?
     package private(set) var readingUTF16Length: Int?
     package private(set) var diffLineStarts: [Int]?
@@ -143,12 +144,14 @@ public struct CodePresentation: Sendable {
         return copy
     }
 
-    package init(reading snapshot: TextSnapshot, syntax: [SyntaxSpan] = [], syntaxLimited: Bool = false) {
+    package init(reading snapshot: TextSnapshot, highlights: SyntaxHighlights? = nil) {
+        let syntax = highlights?.spans ?? []
         self.init(
-            text: snapshot.text, syntax: syntax, syntaxLimited: syntaxLimited,
+            text: snapshot.text, syntax: syntax, syntaxLimited: highlights?.isLimited ?? false,
             estimatedCacheBytes: snapshot.byteCount * 4 + syntax.count * 48
                 + (snapshot.content.lineStarts?.count ?? 0) * MemoryLayout<Int>.stride)
         readingContentID = snapshot.content.id
+        readingHighlightsID = highlights?.id
         readingLineStarts = snapshot.content.lineStarts
         readingUTF16Length = snapshot.content.validatedUTF16Length
     }

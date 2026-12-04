@@ -9,6 +9,7 @@ public final class BoundedIO: Sendable {
         private struct State {
             var continuation: CheckedContinuation<T, any Error>?
             var isCancelled = false
+            var started = false
         }
 
         private let state = OSAllocatedUnfairLock(initialState: State())
@@ -23,14 +24,23 @@ public final class BoundedIO: Sendable {
             return shouldEnqueue
         }
 
-        func cancel() {
-            let continuation = state.withLock { state in
+        func cancel(finishingStarted: Bool) {
+            let continuation: CheckedContinuation<T, any Error>? = state.withLock { state in
+                guard !(finishingStarted && state.started) else { return nil }
                 state.isCancelled = true
                 let continuation = state.continuation
                 state.continuation = nil
                 return continuation
             }
             continuation?.resume(throwing: CancellationError())
+        }
+
+        func begin() -> Bool {
+            state.withLock { state in
+                guard !state.isCancelled else { return false }
+                state.started = true
+                return true
+            }
         }
 
         func shouldExecute() -> Bool {
@@ -68,33 +78,46 @@ public final class BoundedIO: Sendable {
     public func runCancellable<T: Sendable>(
         _ operation: @escaping @Sendable (@Sendable () -> Bool) throws -> T
     ) async throws -> T {
+        try await schedule(finishingStarted: false, operation)
+    }
+
+    /// Cancellation removes queued work. Once the worker starts, return its actual result after cleanup.
+    package func runFinishingStarted<T: Sendable>(
+        _ operation: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try await schedule(finishingStarted: true) { _ in try operation() }
+    }
+
+    private func schedule<T: Sendable>(
+        finishingStarted: Bool, _ operation: @escaping @Sendable (@Sendable () -> Bool) throws -> T
+    ) async throws -> T {
         try Task.checkCancellation()
-        try await admission.acquire(bytes: 0)
+        let permit = try await admission.acquire(bytes: 0)
         do {
             try Task.checkCancellation()
         } catch {
-            await admission.release(bytes: 0)
+            await permit.release()
             throw error
         }
         let state = OperationState<T>()
         let value: T = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard state.install(continuation) else {
-                    Task { await admission.release(bytes: 0) }
+                    Task { await permit.release() }
                     return
                 }
                 queue.addOperation {
-                    defer { Task { await self.admission.release(bytes: 0) } }
-                    guard state.shouldExecute() else { return }
+                    defer { Task { await permit.release() } }
+                    guard state.begin() else { return }
                     do { state.complete(.success(try operation { !state.shouldExecute() })) } catch {
                         state.complete(.failure(error))
                     }
                 }
             }
         } onCancel: {
-            state.cancel()
+            state.cancel(finishingStarted: finishingStarted)
         }
-        try Task.checkCancellation()
+        if !finishingStarted { try Task.checkCancellation() }
         return value
     }
 }

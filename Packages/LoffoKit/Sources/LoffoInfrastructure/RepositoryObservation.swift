@@ -9,6 +9,7 @@ import LoffoDomain
         label: "app.loffo.repository-events", qos: .utility)
 
     var listeners: [UUID: @MainActor @Sendable (WorkspaceChange) -> Void] = [:]
+    var statusListeners: [UUID: @MainActor @Sendable () -> Void] = [:]
     private let root: URL
     private let streamSetup: StreamSetup
     private var stream: FSEventStreamRef?
@@ -65,19 +66,29 @@ import LoffoDomain
             startTask = nil
             eventRelay = nil
             result.stop()
+            notifyStatusListeners()
             return
         }
         self.stream = stream
         startTask = nil
+        notifyStatusListeners()
     }
 
     fileprivate func received(_ change: WorkspaceChange, rootChanged: Bool, token: UUID) {
         guard !stopped, token == startToken else { return }
-        if rootChanged { self.rootChanged = true }
+        if rootChanged {
+            self.rootChanged = true
+            notifyStatusListeners()
+        }
         for listener in Array(listeners.values) { listener(change) }
     }
 
+    private func notifyStatusListeners() {
+        for listener in Array(statusListeners.values) { listener() }
+    }
+
     func stop() {
+        let wasActive = isActive
         stopped = true
         startToken = UUID()
         startTask?.cancel()
@@ -90,6 +101,7 @@ import LoffoDomain
         }
         stream = nil
         eventRelay = nil
+        if wasActive { notifyStatusListeners() }
     }
 
     private static nonisolated func createStream(

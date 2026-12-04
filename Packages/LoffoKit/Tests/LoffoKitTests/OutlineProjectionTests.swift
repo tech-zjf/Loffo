@@ -32,7 +32,7 @@ import Testing
     let admission = WorkAdmission(maximumJobs: 1, maximumBytes: 1_024 * 1_024)
     let cache = OutlineProjectionCache(admission: admission, extract: SyntaxOutline.extract)
     let presentation = CodePresentation(text: (0..<2_000).map { "struct Item\($0) {}\n" }.joined())
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     let pending = Task { try await cache.outline(for: presentation, path: "outline.swift") }
     for _ in 0..<200 where await admission.queuedJobs == 0 {
         try await Task.sleep(for: .milliseconds(2))
@@ -40,7 +40,7 @@ import Testing
     #expect(await admission.queuedJobs == 1)
 
     await cache.discardAll()
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     #expect(try await pending.value.symbols.count == 256)
     #expect(await cache.diagnosticCachedBytes == 0)
 
@@ -61,7 +61,7 @@ import Testing
     let admission = WorkAdmission(maximumJobs: 1)
     let cache = OutlineProjectionCache(admission: admission, extract: SyntaxOutline.extract)
     let document = CodePresentation(text: "struct Example {}")
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     let requests = (0..<5).map { _ in Task { try await cache.outline(for: document, path: "file.swift") } }
     for _ in 0..<500 where await cache.diagnosticSubscriberCount < 5 {
         try await Task.sleep(for: .milliseconds(2))
@@ -79,7 +79,7 @@ import Testing
     }
     #expect(await admission.queuedJobs == 0)
     #expect(await cache.diagnosticSubscriberCount == 0)
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     for request in requests {
         await #expect(throws: CancellationError.self) { try await request.value }
     }

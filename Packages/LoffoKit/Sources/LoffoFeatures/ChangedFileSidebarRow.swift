@@ -2,9 +2,22 @@ import LoffoDesignSystem
 import LoffoDomain
 import SwiftUI
 
-struct ChangedFileSidebarRow: View {
+/// Preserves path identity in ForEach while providing constant-time keyboard neighbors.
+struct ChangedFileRows: RandomAccessCollection {
+    let files: [ProjectFile]
+    var startIndex: Int { files.startIndex }
+    var endIndex: Int { files.endIndex }
+
+    subscript(index: Int) -> (index: Int, file: ProjectFile) { (index, files[index]) }
+}
+
+struct ChangedFileSidebarRow<ID: Hashable>: View {
+    let id: ID
+    var accessibilityName: String? = nil
     let path: String
-    let parent: String?
+    @State private var showsPath = false
+    let focus: FocusState<ID?>.Binding
+    let moveFocus: (Int) -> Void
     let changeKind: FileChangeKind?
     let isSelected: Bool
     let isReviewed: Bool
@@ -18,30 +31,77 @@ struct ChangedFileSidebarRow: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: "doc").font(.system(size: 11))
-                ChangedFileTitle(path: path, parent: parent)
-                if isReviewed {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(LoffoPalette.secondary)
-                }
-                Spacer(minLength: 4)
-                changeMarker
-            }
-            .padding(.horizontal, 8)
-            .frame(height: LoffoMetrics.changesRow)
-            .background(
-                isSelected ? LoffoPalette.selection : .clear,
-                in: RoundedRectangle(cornerRadius: 6)
-            )
-            .contentShape(Rectangle())
+        Button {
+            focus.wrappedValue = id
+            action()
+        } label: {
+            rowContents
         }
         .buttonStyle(.plain)
-        .modifier(DelayedPathTooltip(text: path))
-        .accessibilityLabel(path)
+        .focusEffectDisabled()
+        .focusable(true)
+        .focused(focus, equals: id)
+        .onKeyPress(.upArrow) {
+            moveFocus(-1)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            moveFocus(1)
+            return .handled
+        }
+        .onKeyPress(.return) {
+            action()
+            return .handled
+        }
+        .onKeyPress("i") {
+            showsPath = true
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            guard showsPath else { return .ignored }
+            showsPath = false
+            return .handled
+        }
+        .contextMenu {
+            Button(L10n.text("Show full path")) { showsPath = true }
+        }
+        .onChange(of: showsPath) { _, showing in
+            if !showing, focus.wrappedValue == nil { focus.wrappedValue = id }
+        }
+        .onChange(of: focus.wrappedValue == id) { _, hasFocus in
+            if !hasFocus { showsPath = false }
+        }
+        .accessibilityAction(named: Text(L10n.text("Show full path"))) { showsPath = true }
+        .modifier(DelayedPathTooltip(text: path, isPinned: $showsPath))
+        .accessibilityLabel(accessibilityName ?? path)
         .accessibilityValue(accessibilityValue)
+    }
+
+    private var rowContents: some View {
+        HStack(spacing: 8) {
+            fileIcon
+            ChangedFileTitle(path: path).frame(maxWidth: .infinity, alignment: .leading)
+            if isReviewed { reviewMarker }
+            changeMarker
+        }
+        .padding(.horizontal, 8)
+        .frame(height: LoffoMetrics.changesRow)
+        .background(selectionBackground, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+    }
+
+    private var fileIcon: some View {
+        Image(systemName: "doc").font(.system(size: 11))
+    }
+
+    private var reviewMarker: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 10))
+            .foregroundStyle(LoffoPalette.secondary)
+    }
+
+    private var selectionBackground: Color {
+        isSelected ? LoffoPalette.selection : .clear
     }
 
     private var changeMarker: some View {

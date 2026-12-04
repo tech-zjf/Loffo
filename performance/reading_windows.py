@@ -32,9 +32,10 @@ def auxiliary_titlebars(state, document_numbers):
     return auxiliaries
 
 
-def window_layout(state, document_numbers=None, display_id=None, require_frontmost=True):
+def window_layout(state, document_numbers=None, display_id=None, require_frontmost=True,
+                  allow_document_cohort=False):
     if not state["consoleAvailable"]:
-        raise ValueError("Console locked or unavailable")
+        raise ValueError("Console session unavailable")
     if require_frontmost and not state["frontmost"]:
         raise ValueError("Target must be foreground")
     windows = state["windows"]
@@ -49,6 +50,7 @@ def window_layout(state, document_numbers=None, display_id=None, require_frontmo
     elif set(document_numbers) != set(numbers):
         raise ValueError("Visible windows differ from the verified documents")
     result = {}
+    document_set = set(document_numbers or ())
     for window in windows:
         if len(window["displays"]) != 1:
             raise ValueError("Document window must be on one display")
@@ -57,10 +59,21 @@ def window_layout(state, document_numbers=None, display_id=None, require_frontmo
             raise ValueError(f"Target window is on display {display['id']}, expected display {display_id}")
         if display["awake"] is not True or display["containsWindow"] is not True:
             raise ValueError("Window is partly offscreen or display asleep")
-        if any(not (overlap.get("ownedByTarget") is True
-                    and auxiliaries.get(overlap.get("windowNumber")) == window["number"])
-               for overlap in window["overlaps"]):
-            raise ValueError("Document window overlapped at observation time")
+        obstructions = [overlap for overlap in window["overlaps"]
+                        if not (overlap.get("ownedByTarget") is True
+                                and (auxiliaries.get(overlap.get("windowNumber")) == window["number"]
+                                     or allow_document_cohort
+                                     and overlap.get("windowNumber") in document_set))]
+        if obstructions:
+            details = "; ".join(
+                f"window {overlap.get('windowNumber', 'unknown')} "
+                f"layer {overlap.get('layer', 'unknown')} "
+                f"owner {overlap.get('ownerName') or overlap.get('ownerPID', 'unknown')} "
+                f"alpha {overlap.get('alpha', 'unknown')} "
+                f"sharing {overlap.get('sharingState', 'unknown')}"
+                for overlap in obstructions
+            )
+            raise ValueError(f"Document window overlapped at observation time: {details}")
         hz = display.get("currentModeHz")
         if type(hz) not in (float, int) or not math.isfinite(hz) or hz <= 0:
             raise ValueError("Current display refresh rate was not verified")
@@ -70,3 +83,12 @@ def window_layout(state, document_numbers=None, display_id=None, require_frontmo
             raise ValueError("Window bounds are invalid")
         result[window["number"]] = {"id": display["id"], "refreshHz": hz, "bounds": [origin, size]}
     return result
+
+
+def foreground_document_number(state, document_numbers):
+    """Return the front-to-back first requested document reported by WindowServer."""
+    requested = set(document_numbers)
+    ordered = [window["number"] for window in state["windows"] if window["number"] in requested]
+    if len(ordered) != len(requested):
+        raise ValueError("Missing a requested document window")
+    return ordered[0]

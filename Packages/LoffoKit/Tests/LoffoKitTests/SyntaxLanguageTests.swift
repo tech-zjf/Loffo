@@ -83,6 +83,17 @@ private struct SyntaxLanguageFixture: Sendable {
     ]
 }
 
+@Test func treeSyntaxRunsOnItsDedicatedSerialExecutor() async throws {
+    let syntax = TreeSyntax()
+    #expect(await syntax.diagnosticRunsOnDedicatedExecutor)
+    let snapshot = TextSnapshot(
+        url: URL(fileURLWithPath: "/workspace/reading.swift"), version: 1,
+        text: "let answer = 42\n")
+    let result = await syntax.highlightsWithStatus(for: snapshot)
+    #expect(!result.spans.isEmpty)
+    #expect(await syntax.diagnosticRunsOnDedicatedExecutor)
+}
+
 @Test(arguments: SyntaxLanguageFixture.expanded)
 private func frameworkLanguageFixturesUseNativeQueries(fixture: SyntaxLanguageFixture) async {
     let syntax = TreeSyntax()

@@ -73,12 +73,8 @@ public final class VerifiedFileReadLease: @unchecked Sendable {
         guard offset <= size else {
             throw WorkspaceFailure.unavailable("The media reader requested bytes past the end of the file.")
         }
-        guard length == 0 || offset < size else { return Data() }
         let available = size - offset
         let count = min(length, Int(min(available, UInt64(Int.max))))
-        guard let fileOffset = off_t(exactly: offset) else {
-            throw WorkspaceFailure.unavailable("The media byte range is out of bounds.")
-        }
 
         lock.lock()
         defer { lock.unlock() }
@@ -86,6 +82,10 @@ public final class VerifiedFileReadLease: @unchecked Sendable {
             throw WorkspaceFailure.unavailable("The media read lease has been closed.")
         }
         try validateSourceIdentity()
+        guard count > 0 else { return Data() }
+        guard let fileOffset = off_t(exactly: offset) else {
+            throw WorkspaceFailure.unavailable("The media byte range is out of bounds.")
+        }
 
         var data = Data(count: count)
         try data.withUnsafeMutableBytes { buffer in
@@ -198,6 +198,17 @@ enum StableFileReader {
             let next = openat(directory, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard next >= 0 else {
                 let failure = errno
+                if failure == ENOTDIR {
+                    var entry = stat()
+                    if fstatat(directory, component, &entry, AT_SYMLINK_NOFOLLOW) == 0,
+                        entry.st_mode & S_IFMT == S_IFREG
+                    {
+                        try verifyDirectoryChain(
+                            root: root, descriptor: rootDescriptor, ancestors: ancestors,
+                            expectedRootIdentity: expectedRootIdentity)
+                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR))
+                    }
+                }
                 if failure == ELOOP || failure == ENOTDIR {
                     throw WorkspaceFailure.unavailable(
                         "A parent folder is a symbolic link or is no longer a directory.")
@@ -237,8 +248,10 @@ enum StableFileReader {
         defer { closeDescriptor(descriptor) }
         var opened = stat()
         var path = stat()
-        guard fstat(descriptor, &opened) == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        // Resolving "." from the opened descriptor also verifies directory search permission.
+        // A directory can permit listing names while denying access to every listed file.
+        guard fstatat(descriptor, ".", &opened, AT_SYMLINK_NOFOLLOW) == 0 else {
+            throw rootIdentityLookupFailure(errno)
         }
         guard lstat(root.path, &path) == 0 else {
             throw rootIdentityLookupFailure(errno)
@@ -381,6 +394,9 @@ enum StableFileReader {
         if code == ELOOP {
             return .workspaceRootChanged
         }
+        if code == EACCES || code == EPERM {
+            return .unavailable("Loffo needs permission to read this folder.")
+        }
         return .unavailable("The opened folder identity could not be verified.")
     }
 
@@ -429,6 +445,13 @@ enum StableFileReader {
             var before = stat()
             guard fstat(descriptor, &before) == 0 else {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            if before.st_mode & S_IFMT == S_IFDIR {
+                var current = stat()
+                guard fstatat(directory, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                    current.st_dev == before.st_dev, current.st_ino == before.st_ino
+                else { continue }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(EISDIR))
             }
             guard before.st_mode & S_IFMT == S_IFREG else {
                 throw WorkspaceFailure.unavailable("Only regular files can be opened in this prototype.")

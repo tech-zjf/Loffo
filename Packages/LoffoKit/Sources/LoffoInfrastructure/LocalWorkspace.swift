@@ -56,9 +56,9 @@ public actor LocalWorkspace: WorkspaceReading {
     var activeObservationSubscribers: Int { observationScans.values.reduce(0) { $0 + $1.subscribers.count } }
     var activeRevalidationSubscribers: Int { revalidationOwners.count }
     private let io = BoundedIO()
-    private let documents: DocumentStore
+    let documents: DocumentStore
     private let previewAdmission: WorkAdmission
-    private let git: GitRunner?
+    let git: GitRunner?
     private let environmentOverride: [String: String]?
     private let revalidationDelayNanoseconds: UInt64
     public init(
@@ -101,6 +101,10 @@ public actor LocalWorkspace: WorkspaceReading {
         scanGenerations.withLock { $0.invalidate(path) }
     }
 
+    nonisolated func scanGeneration(for path: String) -> UInt64 {
+        scanGenerations.withLock { $0.roots[path] ?? $0.fallback }
+    }
+
     nonisolated var scanGenerationEntryCount: Int { scanGenerations.withLock { $0.roots.count } }
 
     private func sharedScan(
@@ -108,7 +112,7 @@ public actor LocalWorkspace: WorkspaceReading {
     ) async throws -> FileListing {
         try Task.checkCancellation()
         let path = root.standardizedFileURL.path
-        let generation = scanGenerations.withLock { $0.roots[path] ?? $0.fallback }
+        let generation = scanGeneration(for: path)
         let key = ScanKey(root: path, generation: generation, kind: kind)
         let subscriber = UUID()
         let result: FileListing = try await withTaskCancellationHandler {
@@ -176,7 +180,7 @@ public actor LocalWorkspace: WorkspaceReading {
         decode: @escaping @Sendable (Data, @Sendable () -> Bool) throws -> ImagePreview
     ) async throws -> ImagePreview {
         let reservedBytes = ImagePreviewLimits.maximumFileBytes
-        try await previewAdmission.acquire(bytes: reservedBytes)
+        let permit = try await previewAdmission.acquire(bytes: reservedBytes)
         do {
             try Task.checkCancellation()
             let data: Data
@@ -204,10 +208,10 @@ public actor LocalWorkspace: WorkspaceReading {
             }
             try Task.checkCancellation()
             let preview = try result.get()
-            await previewAdmission.release(bytes: reservedBytes)
+            await permit.release()
             return preview
         } catch {
-            await previewAdmission.release(bytes: reservedBytes)
+            await permit.release()
             throw error
         }
     }
@@ -225,7 +229,7 @@ public actor LocalWorkspace: WorkspaceReading {
         decode: @escaping @Sendable (Data) throws -> PDFPreview
     ) async throws -> PDFPreview {
         let reservedBytes = PDFPreviewLimits.maximumWorkingBytes
-        try await previewAdmission.acquire(bytes: reservedBytes)
+        let permit = try await previewAdmission.acquire(bytes: reservedBytes)
         do {
             try Task.checkCancellation()
             let data: Data
@@ -249,10 +253,10 @@ public actor LocalWorkspace: WorkspaceReading {
             }
             try Task.checkCancellation()
             let preview = try result.get()
-            await previewAdmission.release(bytes: reservedBytes)
+            await permit.release()
             return preview
         } catch {
-            await previewAdmission.release(bytes: reservedBytes)
+            await permit.release()
             throw error
         }
     }
@@ -319,7 +323,9 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     public func repositoryObservationRoots(in root: URL) async throws -> [URL] {
-        guard let git else { return [] }
+        // Opening a workspace is the recovery point after installing Git. Background scans
+        // share the result and never repeat a failed capability probe on each file save.
+        guard let git, try await git.isAvailable(recheckIfMissing: true) else { return [] }
         var roots: Set<URL> = []
         for (index, argument) in ["--absolute-git-dir", "--git-common-dir"].enumerated() {
             let result = try await git.run(["rev-parse", argument], at: root)
@@ -345,7 +351,7 @@ public actor LocalWorkspace: WorkspaceReading {
     public func repositoryObservationFiles(in root: URL) async throws -> [URL] {
         try Task.checkCancellation()
         let path = root.standardizedFileURL.path
-        let generation = scanGenerations.withLock { $0.roots[path] ?? $0.fallback }
+        let generation = scanGeneration(for: path)
         let key = ScanKey(root: path, generation: generation, kind: .observationFiles)
         let subscriber = UUID()
         let result: [URL] = try await withTaskCancellationHandler {
@@ -379,7 +385,7 @@ public actor LocalWorkspace: WorkspaceReading {
     public func revalidateRepositoryObservationFiles(in root: URL) async throws -> [URL] {
         try Task.checkCancellation()
         let path = root.standardizedFileURL.path
-        let generation = scanGenerations.withLock { $0.roots[path] ?? $0.fallback }
+        let generation = scanGeneration(for: path)
         let key = ScanKey(root: path, generation: generation, kind: .observationFiles)
         let subscriber = UUID()
         let result: [URL] = try await withTaskCancellationHandler {
@@ -459,7 +465,7 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     private func discoverObservationFiles(in root: URL) async throws -> [URL] {
-        guard let git else { return [] }
+        guard let git, try await git.isAvailable() else { return [] }
         let configured = try await git.run(
             ["config", "--null", "--path", "--get", "core.attributesFile"], at: root)
         guard configured.status == 0 || configured.status == 1 else {
@@ -645,11 +651,9 @@ public actor LocalWorkspace: WorkspaceReading {
             return try await fallbackAfterGitListingFailure(in: root, git: git)
         }
         // A workspace with repository metadata cannot claim an ordinary, Git-aware listing.
-        let hasPossibleRepository = try await io.run {
-            Self.gitMetadataPresence(inAncestorsOf: root) != .absent
-        }
+        let hasPossibleRepository = try await readGitMetadataPresence(in: root) != .absent
         if hasPossibleRepository {
-            return try await limitedFilesystemListing(in: root)
+            return try await limitedFilesystemListing(in: root, issue: .gitUnavailable)
         }
         return try await io.runCancellable { isCancelled in
             try Self.enumerate(root, isCancelled: isCancelled)
@@ -669,16 +673,14 @@ public actor LocalWorkspace: WorkspaceReading {
                 case "true":
                     fallback = .limitedFilesystem
                 case "false":
-                    fallback =
-                        Self.gitMetadataPresence(inAncestorsOf: root) == .absent
-                        ? .plainFolder : .limitedFilesystem
+                    let metadata = try await readGitMetadataPresence(in: root)
+                    fallback = metadata == .absent ? .plainFolder : .limitedFilesystem
                 default:
                     fallback = .limitedFilesystem
                 }
             } else {
-                fallback =
-                    Self.gitMetadataPresence(inAncestorsOf: root) == .absent
-                    ? .plainFolder : .limitedFilesystem
+                let metadata = try await readGitMetadataPresence(in: root)
+                fallback = metadata == .absent ? .plainFolder : .limitedFilesystem
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -691,16 +693,21 @@ public actor LocalWorkspace: WorkspaceReading {
                 try Self.enumerate(root, isCancelled: isCancelled)
             }
         case .limitedFilesystem:
-            return try await limitedFilesystemListing(in: root)
+            return try await limitedFilesystemListing(in: root, issue: .gitListingFailed)
         }
     }
 
-    private func limitedFilesystemListing(in root: URL) async throws -> FileListing {
+    private func limitedFilesystemListing(in root: URL, issue: FileListingIssue) async throws -> FileListing {
         let listing = try await io.runCancellable { isCancelled in
             try Self.enumerate(root, isCancelled: isCancelled)
         }
         return FileListing(
-            files: listing.files, isLimited: true, usesGitIgnore: false, issue: .gitListingFailed)
+            files: listing.files, isLimited: true, usesGitIgnore: false, issue: issue)
+    }
+
+    /// Ancestor metadata checks use filesystem syscalls, so keep them off the actor executor.
+    private func readGitMetadataPresence(in root: URL) async throws -> GitMetadataPresence {
+        try await io.run { Self.gitMetadataPresence(inAncestorsOf: root) }
     }
 
     private static func gitMetadataPresence(inAncestorsOf root: URL) -> GitMetadataPresence {
@@ -723,8 +730,7 @@ public actor LocalWorkspace: WorkspaceReading {
 
     public func baseline(in root: URL, path: String, workingText: String) async throws -> ComparisonInput {
         guard let git else {
-            throw WorkspaceFailure.unavailable(
-                "Git is unavailable. Files remain readable; set LOFFO_GIT_EXECUTABLE to enable comparisons.")
+            throw WorkspaceFailure.gitUnavailable
         }
         try await validateComparison(in: root, path: path)
         let commit = try await Self.headRevision(git, in: root)
@@ -748,23 +754,16 @@ public actor LocalWorkspace: WorkspaceReading {
             throw WorkspaceFailure.unavailable("Git returned an invalid baseline tree entry.")
         }
         let metadata = String(decoding: entry[..<tab], as: UTF8.self).split(separator: " ")
+        if metadata.count == 3, metadata[0] == "040000", metadata[1] == "tree" {
+            // Git tracks the former directory's children. The new file has no previous blob.
+            return ComparisonInput(
+                before: "", after: workingText, label: String(commit.prefix(7)), revision: commit)
+        }
         guard metadata.count == 3, metadata[1] == "blob", metadata[0] != "120000" else {
             throw WorkspaceFailure.binary
         }
         let object = String(metadata[2])
-        let size = try await git.run(["cat-file", "-s", object], at: root)
-        guard size.status == 0,
-            let count = Int(
-                String(decoding: size.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
-            count >= 0
-        else { throw WorkspaceFailure.unavailable("The baseline object is not available locally.") }
-        guard count <= 2 * 1024 * 1024 else { throw WorkspaceFailure.tooLarge }
-        let blob = try await git.run(["cat-file", "blob", object], at: root, limit: 2 * 1024 * 1024)
-        guard blob.status == 0 else {
-            throw WorkspaceFailure.unavailable("The baseline object is not available locally.")
-        }
-        let baseline = try TextLimits.decodeSnapshot(blob.data, indexed: false)
-        try baseline.validateComparisonLineEndings()
+        let baseline = try await git.comparisonBlob(object, at: root)
         return ComparisonInput(
             baseline: baseline, after: workingText, label: String(commit.prefix(7)), revision: commit)
     }
@@ -774,7 +773,7 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     private func scanChanges(in root: URL, inspectSubmodules: Bool = true) async throws -> FileListing {
-        guard let git else { throw WorkspaceFailure.unavailable("Git is unavailable for this folder.") }
+        guard let git else { throw WorkspaceFailure.gitUnavailable }
         let commit = try await Self.headRevision(git, in: root)
         // Select only paths whose current attributes permit Git to inspect the worktree without
         // a filter. Detect omitted paths separately using metadata-only commands.
@@ -923,7 +922,7 @@ public actor LocalWorkspace: WorkspaceReading {
         return (tracked, isLimited)
     }
 
-    private static func headRevision(_ git: GitRunner, in root: URL) async throws -> String {
+    static func headRevision(_ git: GitRunner, in root: URL) async throws -> String {
         let head = try await git.run(["rev-parse", "--verify", "HEAD^{commit}"], at: root)
         if head.status != 0 {
             let symbolic = try await git.run(["symbolic-ref", "--quiet", "HEAD"], at: root)
@@ -1053,32 +1052,8 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     public func validateComparison(in root: URL, path: String) async throws {
-        guard let git else { throw WorkspaceFailure.unavailable("Git is unavailable.") }
-        let names = ["text", "eol", "filter", "working-tree-encoding", "ident", "diff"]
-        let attributes = try await git.run(
-            ["check-attr", "-z"] + names + ["--", path], at: root)
-        guard attributes.status == 0 else {
-            throw WorkspaceFailure.unavailable("This folder does not have an available Git baseline.")
-        }
-        // Each record is path NUL name NUL value NUL. An explicitly empty value is still a field.
-        let fields = attributes.data.split(separator: 0, omittingEmptySubsequences: false)
-        guard fields.count == names.count * 3 + 1, fields.last?.isEmpty == true else {
-            throw WorkspaceFailure.unavailable("Git returned incomplete comparison attributes.")
-        }
-        var attrs: [String: String] = [:]
-        for index in names.indices {
-            let name = String(decoding: fields[index * 3 + 1], as: UTF8.self)
-            attrs[name] = String(decoding: fields[index * 3 + 2], as: UTF8.self)
-        }
-        guard names.allSatisfy({ attrs[$0] != nil }) else {
-            throw WorkspaceFailure.unavailable("Git returned incomplete comparison attributes.")
-        }
-        for key in ["filter", "working-tree-encoding", "ident"] {
-            if let value = attrs[key], value != "unspecified", value != "unset" {
-                throw WorkspaceFailure.unsupportedAttribute(key)
-            }
-        }
-        if attrs["diff"] == "unset" { throw WorkspaceFailure.binary }
+        guard let git else { throw WorkspaceFailure.gitUnavailable }
+        try await git.validateAttributes(at: root, path: path, source: [])
     }
 
     public func validateComparisonRevision(in root: URL, path: String, revision: String) async throws -> Bool

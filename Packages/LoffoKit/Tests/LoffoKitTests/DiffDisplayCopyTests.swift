@@ -135,6 +135,9 @@ func diffDisplayRendersOneBreakAndCopiesTheOriginalTerminator(_ terminator: Stri
     defer { clipboard.releaseGlobally() }
     clipboard.declareTypes([.string], owner: nil)
     field.setSelectedRange(NSRange(location: 0, length: field.string.utf16.count))
-    #expect(field.writeSelection(to: clipboard, type: .string))
-    #expect(clipboard.string(forType: .string)?.utf8.elementsEqual(original.utf8) == true)
+    let selectionWritten = field.writeSelection(to: clipboard, type: .string)
+    #expect(selectionWritten, "The selected diff should be available on the test pasteboard")
+    let copiedTextMatchesOriginal =
+        clipboard.string(forType: .string)?.utf8.elementsEqual(original.utf8) == true
+    #expect(copiedTextMatchesOriginal, "Copy should preserve the original UTF-8 bytes")
 }

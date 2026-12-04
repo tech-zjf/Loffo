@@ -265,6 +265,7 @@ public enum FileChangeKind: Sendable, Hashable {
 
 public enum FileListingIssue: Sendable, Equatable {
     case gitListingFailed
+    case gitUnavailable
     case filteredPathsOmitted
 }
 
@@ -336,6 +337,9 @@ public enum WorkspaceFailure: Error, Sendable, LocalizedError {
     case unavailable(String)
     case unsupportedComparison(String)
     case unsupportedAttribute(String)
+    public static let gitUnavailable = WorkspaceFailure.unavailable(
+        "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O)."
+    )
     public var errorDescription: String? {
         switch self {
         case .tooLarge: DomainStrings.text("This file exceeds the prototype's 2 MB reading limit.")
@@ -373,6 +377,8 @@ public struct SyntaxSpan: Sendable {
 }
 
 public struct SyntaxHighlights: Sendable {
+    /// Copies of a provider result identify the same immutable spans, including their paint order.
+    package let id = UUID()
     public let spans: [SyntaxSpan]
     public let isLimited: Bool
     public init(spans: [SyntaxSpan], isLimited: Bool) {
@@ -511,4 +517,16 @@ public enum ObservedFileChange: Sendable {
     func observeWorkspaceChanges(
         _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
     ) async -> any ObservationLease
+    func observeWorkspaceChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) async -> any ObservationLease
+}
+
+extension FileObserving {
+    public func observeWorkspaceChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
+    ) async -> any ObservationLease {
+        await observeWorkspaceChanges(url, onChange: onChange, onStatusChange: {})
+    }
 }

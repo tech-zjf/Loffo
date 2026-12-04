@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import LoffoDomain
 import LoffoProcessing
@@ -6,6 +7,11 @@ import TreeSitter
 
 /// One actor owns the parser and its editable tree. No C objects escape this boundary.
 public actor TreeSyntax: SyntaxProviding {
+    nonisolated private let syntaxExecutor: DispatchSerialQueue
+    public nonisolated var unownedExecutor: UnownedSerialExecutor {
+        syntaxExecutor.asUnownedSerialExecutor()
+    }
+
     private struct ParseInput {
         let bytes: UnsafePointer<CChar>?
         let count: Int
@@ -26,7 +32,11 @@ public actor TreeSyntax: SyntaxProviding {
     private var cacheGeneration: UInt64 = 0
     private let admission: WorkAdmission
     fileprivate static let spanLimit = 120_000
-    public init(admission: WorkAdmission = WorkAdmission()) { self.admission = admission }
+    public init(admission: WorkAdmission = WorkAdmission()) {
+        self.admission = admission
+        syntaxExecutor = DispatchSerialQueue(
+            label: "app.loffo.syntax.\(UUID().uuidString)", qos: .userInitiated)
+    }
 
     public func discardCachedTree() {
         cacheGeneration &+= 1
@@ -35,6 +45,10 @@ public actor TreeSyntax: SyntaxProviding {
 
     #if DEBUG
         public var diagnosticHasCachedTree: Bool { previous != nil }
+        public var diagnosticRunsOnDedicatedExecutor: Bool {
+            dispatchPrecondition(condition: .onQueue(syntaxExecutor))
+            return !Thread.isMainThread
+        }
     #endif
 
     public func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
@@ -54,12 +68,13 @@ public actor TreeSyntax: SyntaxProviding {
     {
         let generation = cacheGeneration
         let cost = snapshot.byteCount * 12 + Self.spanLimit * 48
-        do { try await admission.acquire(bytes: cost) } catch {
+        let permit: WorkPermit
+        do { permit = try await admission.acquire(bytes: cost) } catch {
             if !retainingTree { discardTree() }
             return SyntaxHighlights(spans: [], isLimited: true)
         }
         let spans = compute(snapshot, retainingTree: retainingTree && generation == cacheGeneration)
-        await admission.release(bytes: cost)
+        await permit.release()
         return spans
     }
 
@@ -389,33 +404,47 @@ public actor TreeSyntax: SyntaxProviding {
         return result
     }
 
-    private static func edit(from old: [UInt8], to new: [UInt8]) -> TSInputEdit {
+    static func edit(from old: [UInt8], to new: [UInt8]) -> TSInputEdit {
         var prefix = 0
         var suffix = 0
-        while prefix < min(old.count, new.count), old[prefix] == new[prefix] { prefix += 1 }
+        var startPoint = TSPoint(row: 0, column: 0)
+        while prefix < min(old.count, new.count), old[prefix] == new[prefix] {
+            if old[prefix] == 10 {
+                startPoint.row += 1
+                startPoint.column = 0
+            } else {
+                startPoint.column += 1
+            }
+            prefix += 1
+        }
         // A tree edit must start/end on UTF-8 scalar boundaries, including emoji.
-        while prefix > 0, prefix < old.count, old[prefix] & 0xC0 == 0x80 { prefix -= 1 }
+        while prefix > 0, prefix < old.count, old[prefix] & 0xC0 == 0x80 {
+            prefix -= 1
+            startPoint.column -= 1
+        }
         while suffix < min(old.count, new.count) - prefix,
             old[old.count - suffix - 1] == new[new.count - suffix - 1]
         { suffix += 1 }
         while suffix > 0, old[old.count - suffix] & 0xC0 == 0x80 { suffix -= 1 }
-        func point(_ bytes: [UInt8], _ end: Int) -> TSPoint {
-            var row: UInt32 = 0
-            var column: UInt32 = 0
-            for byte in bytes.prefix(end) {
+        func advanced(_ initial: TSPoint, through bytes: ArraySlice<UInt8>) -> TSPoint {
+            var point = initial
+            for byte in bytes {
                 if byte == 10 {
-                    row += 1
-                    column = 0
+                    point.row += 1
+                    point.column = 0
                 } else {
-                    column += 1
+                    point.column += 1
                 }
             }
-            return TSPoint(row: row, column: column)
+            return point
         }
+        let oldEnd = old.count - suffix
+        let newEnd = new.count - suffix
         return TSInputEdit(
             start_byte: UInt32(prefix), old_end_byte: UInt32(old.count - suffix),
-            new_end_byte: UInt32(new.count - suffix), start_point: point(old, prefix),
-            old_end_point: point(old, old.count - suffix), new_end_point: point(new, new.count - suffix))
+            new_end_byte: UInt32(newEnd), start_point: startPoint,
+            old_end_point: advanced(startPoint, through: old[prefix..<oldEnd]),
+            new_end_point: advanced(startPoint, through: new[prefix..<newEnd]))
     }
 }
 

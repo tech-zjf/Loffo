@@ -1,6 +1,28 @@
 import Foundation
 import LoffoDomain
 
+/// A unique claim on one exact shared-work reservation.
+public final class WorkPermit: Sendable {
+    fileprivate let id: UUID
+    fileprivate let admission: WorkAdmission
+
+    fileprivate init(id: UUID, admission: WorkAdmission) {
+        self.id = id
+        self.admission = admission
+    }
+
+    /// Releasing the same permit more than once is harmless; only its first release changes the budget.
+    public func release() async {
+        await admission.release(id: id)
+    }
+
+    deinit {
+        let admission = admission
+        let id = id
+        Task { await admission.release(id: id) }
+    }
+}
+
 /// Shared admission for bounded application work. Queue entries retain inputs, not derived output.
 public actor WorkAdmission {
     package enum MemoryRequest: Sendable {
@@ -21,7 +43,7 @@ public actor WorkAdmission {
         let id: UUID
         let reservation: Reservation
         let urgency: Urgency
-        let continuation: CheckedContinuation<Void, any Error>
+        let continuation: CheckedContinuation<WorkPermit, any Error>
         var bypasses = 0
     }
     private let maximumJobs: Int
@@ -29,6 +51,7 @@ public actor WorkAdmission {
     private var jobs = 0
     private var bytes = 0
     private var exclusive = false
+    private var activeReservations: [UUID: Reservation] = [:]
     private var waiting: [Waiter] = []
 
     public init(maximumJobs: Int = 2, maximumBytes: Int = 64 * 1024 * 1024) {
@@ -39,18 +62,20 @@ public actor WorkAdmission {
     public var admittedBytes: Int { bytes }
     public var queuedJobs: Int { waiting.count }
 
-    public func acquire(bytes requested: Int) async throws {
+    public func acquire(bytes requested: Int) async throws -> WorkPermit {
         try await acquire(Reservation(bytes: requested))
     }
 
-    private func acquire(_ reservation: Reservation, urgency: Urgency = .normal) async throws {
+    private func acquire(_ reservation: Reservation, urgency: Urgency = .normal) async throws
+        -> WorkPermit
+    {
         try Task.checkCancellation()
         guard reservation.bytes >= 0, reservation.bytes <= maximumBytes, waiting.count < 32 else {
             throw WorkspaceFailure.unavailable(
                 "The shared processing budget is full. Retry after other work finishes.")
         }
         let id = UUID()
-        try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 waiting.append(
                     Waiter(id: id, reservation: reservation, urgency: urgency, continuation: continuation))
@@ -61,11 +86,8 @@ public actor WorkAdmission {
         }
         // Once admitted, the caller owns release even if cancellation raced with admission.
     }
-    public func release(bytes released: Int) {
-        release(Reservation(bytes: released))
-    }
-
-    private func release(_ reservation: Reservation) {
+    fileprivate func release(id: UUID) {
+        guard let reservation = activeReservations.removeValue(forKey: id) else { return }
         jobs -= 1
         bytes -= reservation.bytes
         if reservation.exclusive { exclusive = false }
@@ -94,7 +116,7 @@ public actor WorkAdmission {
             case .estimate(let requested):
                 Reservation(bytes: min(requested, maximumBytes), exclusive: requested > maximumBytes)
             }
-        try await acquire(reservation, urgency: urgency)
+        let permit = try await acquire(reservation, urgency: urgency)
         let worker = Task.detached(priority: priority) {
             try Task.checkCancellation()
             return try operation()
@@ -104,7 +126,7 @@ public actor WorkAdmission {
         } onCancel: {
             worker.cancel()
         }
-        release(reservation)
+        await permit.release()
         try Task.checkCancellation()
         return try result.get()
     }
@@ -137,7 +159,8 @@ public actor WorkAdmission {
             jobs += 1
             bytes += next.reservation.bytes
             exclusive = next.reservation.exclusive
-            next.continuation.resume()
+            activeReservations[next.id] = next.reservation
+            next.continuation.resume(returning: WorkPermit(id: next.id, admission: self))
         }
     }
 

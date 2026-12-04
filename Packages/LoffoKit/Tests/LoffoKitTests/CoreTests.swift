@@ -296,12 +296,12 @@ import os
     let budget = WorkAdmission(maximumJobs: 1)
     let waitingParser = TreeSyntax(admission: budget)
     _ = await waitingParser.highlightsWithStatus(for: working)
-    try await budget.acquire(bytes: 1)
+    let admissionPermit = try await budget.acquire(bytes: 1)
     let waiting = Task { await waitingParser.transientHighlightsWithStatus(for: baseline) }
     waiting.cancel()
     #expect(await waiting.value.isLimited)
     #expect(await waitingParser.retainedSnapshot == nil)
-    await budget.release(bytes: 1)
+    await admissionPermit.release()
 }
 
 @Test func failedIncrementalParseReleasesReusedTreeOnlyOnce() {
@@ -399,7 +399,7 @@ import os
 @Test func cancelledSyntaxWaitingForBudgetAllowsAnotherFile() async throws {
     let admission = WorkAdmission(maximumJobs: 1)
     let syntax = TreeSyntax(admission: admission)
-    try await admission.acquire(bytes: 64 * 1_024 * 1_024)
+    let admissionPermit = try await admission.acquire(bytes: 64 * 1_024 * 1_024)
     let text = String(repeating: "return ", count: 280_000)
     let snapshot = TextSnapshot(url: URL(fileURLWithPath: "/large.py"), version: 1, text: text)
     let task = Task.detached { await syntax.highlightsWithStatus(for: snapshot) }
@@ -407,7 +407,7 @@ import os
     let result = await task.value
     #expect(result.isLimited)
     #expect(result.spans.isEmpty)
-    await admission.release(bytes: 64 * 1_024 * 1_024)
+    await admissionPermit.release()
     #expect(await admission.activeJobs == 0)
     #expect(await admission.admittedBytes == 0)
     let next = TextSnapshot(url: URL(fileURLWithPath: "/next.py"), version: 2, text: "return True\n")
@@ -519,6 +519,71 @@ func cancelledTreeSitterParseAllowsAnotherFile(fileExtension: String) async thro
         #expect(incremental.map(\.range) == fresh.map(\.range))
         #expect(incremental.map { String(describing: $0.kind) } == fresh.map { String(describing: $0.kind) })
         #expect(incremental.allSatisfy { NSMaxRange($0.range) <= text.utf16.count })
+    }
+}
+
+@Test func incrementalEditPointsUseUTF8BytesAndPreserveLongPrefixCoordinates() async throws {
+    let base = (0..<20_000).map {
+        "export const item\(String(format: "%05d", $0)): string = \"Loffo fixture \(String(format: "%05d", $0))\";\n"
+    }.joined()
+    let cases = [
+        (
+            base,
+            base.replacingOccurrences(
+                of: "export const item19997: string = \"Loffo fixture 19997\";",
+                with: "export const item19997: string = \"😃\";\nextra")
+        ),
+        ("const value = '😃';\nnext\n", "const value = '😄';\nnext\n"),
+        ("first\r\nsecond\r\n", "first\r\nsecond updated\r\n"),
+    ]
+
+    func point(_ bytes: [UInt8], before end: Int) -> (UInt32, UInt32) {
+        var row: UInt32 = 0
+        var column: UInt32 = 0
+        for byte in bytes[..<end] {
+            if byte == 10 {
+                row += 1
+                column = 0
+            } else {
+                column += 1
+            }
+        }
+        return (row, column)
+    }
+
+    for (oldText, newText) in cases {
+        let old = Array(oldText.utf8)
+        let new = Array(newText.utf8)
+        var prefix = 0
+        while prefix < min(old.count, new.count), old[prefix] == new[prefix] { prefix += 1 }
+        while prefix > 0, prefix < old.count, old[prefix] & 0xC0 == 0x80 { prefix -= 1 }
+        var suffix = 0
+        while suffix < min(old.count, new.count) - prefix,
+            old[old.count - suffix - 1] == new[new.count - suffix - 1]
+        { suffix += 1 }
+        while suffix > 0, old[old.count - suffix] & 0xC0 == 0x80 { suffix -= 1 }
+
+        let edit = TreeSyntax.edit(from: old, to: new)
+        let expectedStart = point(old, before: prefix)
+        let expectedOldEnd = point(old, before: old.count - suffix)
+        let expectedNewEnd = point(new, before: new.count - suffix)
+        #expect(edit.start_byte == UInt32(prefix))
+        #expect(edit.old_end_byte == UInt32(old.count - suffix))
+        #expect(edit.new_end_byte == UInt32(new.count - suffix))
+        #expect(edit.start_point.row == expectedStart.0)
+        #expect(edit.start_point.column == expectedStart.1)
+        #expect(edit.old_end_point.row == expectedOldEnd.0)
+        #expect(edit.old_end_point.column == expectedOldEnd.1)
+        #expect(edit.new_end_point.row == expectedNewEnd.0)
+        #expect(edit.new_end_point.column == expectedNewEnd.1)
+
+        let url = URL(fileURLWithPath: "/fixture/late-edit.ts")
+        let parser = TreeSyntax()
+        _ = await parser.highlights(for: TextSnapshot(url: url, version: 1, text: oldText))
+        let incremental = await parser.highlights(for: TextSnapshot(url: url, version: 2, text: newText))
+        let fresh = await TreeSyntax().highlights(for: TextSnapshot(url: url, version: 2, text: newText))
+        #expect(incremental.map(\.range) == fresh.map(\.range))
+        #expect(incremental.map { String(describing: $0.kind) } == fresh.map { String(describing: $0.kind) })
     }
 }
 
@@ -752,7 +817,7 @@ private actor UncooperativeReadWorkspace: TestWorkspaceReading {
     let workspace = UncooperativeReadWorkspace()
     var model: WorkspaceModel? = WorkspaceModel(
         workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: FileWatchHub())
-    weak var weakModel = model
+    weak let weakModel = model
     await model?.open(folder.url)
     model?.select("slow-1.ts")
     for _ in 0..<400 where !(await workspace.isWaiting("slow-1.ts")) {
@@ -892,7 +957,7 @@ final class TemporaryFolder: Sendable {
 
 @Test func discardingSyntaxCachePreventsWaitingParseFromRetainingATree() async throws {
     let admission = WorkAdmission(maximumJobs: 1)
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     let syntax = TreeSyntax(admission: admission)
     let snapshot = TextSnapshot(
         url: URL(fileURLWithPath: "/sample.ts"), version: 1, text: "const value = 1;\n")
@@ -900,7 +965,7 @@ final class TemporaryFolder: Sendable {
     for _ in 0..<300 where await admission.queuedJobs == 0 { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await admission.queuedJobs == 1)
     await syntax.discardCachedTree()
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     let highlights = await pending.value
     #expect(!highlights.spans.isEmpty && !highlights.isLimited)
     #expect(await syntax.retainedSnapshot == nil)
@@ -960,6 +1025,7 @@ final class TemporaryFolder: Sendable {
     #expect(try lease.read(offset: 0, length: 32) == Data((0..<32).map(UInt8.init)))
     #expect(try lease.read(offset: 999_990, length: 32).count == 10)
     #expect(try lease.read(offset: lease.size, length: 32).isEmpty)
+    #expect(try lease.read(offset: 0, length: 0).isEmpty)
     #expect(throws: WorkspaceFailure.self) {
         try lease.read(offset: 0, length: VerifiedFileReadLease.maximumReadSize + 1)
     }
@@ -973,6 +1039,10 @@ final class TemporaryFolder: Sendable {
     releasableLease.close()
     releasableLease.close()
     #expect(throws: WorkspaceFailure.self) { try releasableLease.read(offset: 0, length: 32) }
+    #expect(throws: WorkspaceFailure.self) { try releasableLease.read(offset: 0, length: 0) }
+    #expect(throws: WorkspaceFailure.self) {
+        try releasableLease.read(offset: releasableLease.size, length: 32)
+    }
 }
 
 @Test func workspaceReadRejectsRootReplacementDuringRead() throws {
@@ -1300,24 +1370,57 @@ final class TemporaryFolder: Sendable {
 
 @Test func sharedAdmissionCancelsWaitersAndReleasesCapacity() async throws {
     let budget = WorkAdmission(maximumJobs: 1, maximumBytes: 10)
-    try await budget.acquire(bytes: 8)
+    let heldPermit = try await budget.acquire(bytes: 8)
     let pending = Task { try await budget.acquire(bytes: 4) }
     try await Task.sleep(for: .milliseconds(20))
     pending.cancel()
     await #expect(throws: CancellationError.self) { try await pending.value }
     #expect(await budget.activeJobs == 1)
     #expect(await budget.admittedBytes == 8)
-    await budget.release(bytes: 8)
+    await heldPermit.release()
     #expect(await budget.activeJobs == 0)
-    try await budget.acquire(bytes: 10)
-    await budget.release(bytes: 10)
+    let fullPermit = try await budget.acquire(bytes: 10)
+    await fullPermit.release()
     await #expect(throws: WorkspaceFailure.self) { try await budget.acquire(bytes: 11) }
     await #expect(throws: WorkspaceFailure.self) { try await budget.acquire(bytes: -1) }
 }
 
+@Test func repeatedWorkPermitReleaseCannotReleaseAnotherReservation() async throws {
+    let budget = WorkAdmission(maximumJobs: 1, maximumBytes: 10)
+    let first = try await budget.acquire(bytes: 8)
+    let pending = Task { try await budget.acquire(bytes: 2) }
+    for _ in 0..<200 where await budget.queuedJobs != 1 {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await budget.queuedJobs == 1)
+
+    await first.release()
+    let second = try await pending.value
+    await first.release()
+    #expect(await budget.activeJobs == 1)
+    #expect(await budget.admittedBytes == 2)
+
+    await second.release()
+    #expect(await budget.activeJobs == 0)
+    #expect(await budget.admittedBytes == 0)
+}
+
+@Test func abandonedWorkPermitReturnsItsReservation() async throws {
+    let budget = WorkAdmission(maximumJobs: 1, maximumBytes: 10)
+    var permit: WorkPermit? = try await budget.acquire(bytes: 6)
+    #expect(permit != nil)
+    #expect(await budget.activeJobs == 1)
+    permit = nil
+    for _ in 0..<200 where await budget.activeJobs != 0 {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(await budget.activeJobs == 0)
+    #expect(await budget.admittedBytes == 0)
+}
+
 @Test func cancellingFirstBudgetWaiterAdmitsTheNextEligibleTask() async throws {
     let budget = WorkAdmission(maximumJobs: 2, maximumBytes: 10)
-    try await budget.acquire(bytes: 8)
+    let heldPermit = try await budget.acquire(bytes: 8)
     let blocked = Task { try await budget.acquire(bytes: 3) }
     for _ in 0..<200 where await budget.queuedJobs != 1 { try await Task.sleep(for: .milliseconds(2)) }
     #expect(await budget.queuedJobs == 1)
@@ -1328,11 +1431,11 @@ final class TemporaryFolder: Sendable {
             Issue.record("Expected an eligible task to bypass the blocked head")
             bypass.cancel()
             blocked.cancel()
-            await budget.release(bytes: 8)
+            await heldPermit.release()
             return
         }
-        try await bypass.value
-        await budget.release(bytes: 2)
+        let bypassPermit = try await bypass.value
+        await bypassPermit.release()
     }
     let following = Task { try await budget.acquire(bytes: 2) }
     for _ in 0..<200 where await budget.queuedJobs != 2 { try await Task.sleep(for: .milliseconds(2)) }
@@ -1345,19 +1448,19 @@ final class TemporaryFolder: Sendable {
     let admitted = await budget.activeJobs == 2
     #expect(admitted, "Removing a blocked waiter must drain the queue immediately")
     if admitted {
-        try await following.value
-        await budget.release(bytes: 2)
+        let followingPermit = try await following.value
+        await followingPermit.release()
     } else {
         following.cancel()
         _ = try? await following.value
     }
-    await budget.release(bytes: 8)
+    await heldPermit.release()
     #expect(await budget.activeJobs == 0)
 }
 
 @Test func budgetAllowsLimitedBypassesWithoutStarvingLargeRequests() async throws {
     let budget = WorkAdmission(maximumJobs: 3, maximumBytes: 10)
-    try await budget.acquire(bytes: 8)
+    let heldPermit = try await budget.acquire(bytes: 8)
     let large = Task { try await budget.acquire(bytes: 4) }
     for _ in 0..<200 where await budget.queuedJobs != 1 { try await Task.sleep(for: .milliseconds(2)) }
     #expect(await budget.queuedJobs == 1)
@@ -1369,23 +1472,23 @@ final class TemporaryFolder: Sendable {
         if !admitted {
             small.cancel()
             large.cancel()
-            await budget.release(bytes: 8)
+            await heldPermit.release()
             return
         }
-        try await small.value
-        await budget.release(bytes: 2)
+        let smallPermit = try await small.value
+        await smallPermit.release()
     }
     let following = Task { try await budget.acquire(bytes: 2) }
     for _ in 0..<200 where await budget.queuedJobs != 2 { try await Task.sleep(for: .milliseconds(2)) }
     #expect(await budget.queuedJobs == 2, "The bypass limit must reserve capacity for the large task")
     #expect(await budget.activeJobs == 1)
-    await budget.release(bytes: 8)
-    try await large.value
-    try await following.value
+    await heldPermit.release()
+    let largePermit = try await large.value
+    let followingPermit = try await following.value
     #expect(await budget.activeJobs == 2)
     #expect(await budget.admittedBytes == 6)
-    await budget.release(bytes: 4)
-    await budget.release(bytes: 2)
+    await largePermit.release()
+    await followingPermit.release()
     #expect(await budget.queuedJobs == 0)
     #expect(await budget.admittedBytes == 0)
 }
@@ -1423,7 +1526,8 @@ final class TemporaryFolder: Sendable {
     for _ in 0..<300 where !model.files.contains(where: { $0.path == "src/new.ts" }) {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.files.contains { $0.path == "src/new.ts" })
+    let discoveredNewFile = model.files.contains { $0.path == "src/new.ts" }
+    #expect(discoveredNewFile, "A nested file event should update the visible workspace listing")
     model.setVisible(false)
     try FileManager.default.moveItem(at: file, to: child.appendingPathComponent("renamed.ts"))
     try await Task.sleep(for: .milliseconds(700))
@@ -1431,8 +1535,10 @@ final class TemporaryFolder: Sendable {
     for _ in 0..<300 where !model.files.contains(where: { $0.path == "src/renamed.ts" }) {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.files.contains { $0.path == "src/renamed.ts" })
-    #expect(!model.files.contains { $0.path == "src/new.ts" })
+    let discoveredRenamedFile = model.files.contains { $0.path == "src/renamed.ts" }
+    let removedOldName = !model.files.contains { $0.path == "src/new.ts" }
+    #expect(discoveredRenamedFile, "A hidden window should catch up to a nested rename")
+    #expect(removedOldName, "The pre-rename path should leave the workspace listing")
     model.close()
     #expect(hub.repositorySubscriptionCount == 0)
 }
@@ -1745,6 +1851,35 @@ final class TemporaryFolder: Sendable {
     #endif
     #expect(await admission.activeJobs == 0)
     #expect(await admission.admittedBytes == 0)
+}
+
+@Test func syntaxPoolSharesOneSnapshotProjectionAcrossConcurrentWindows() async {
+    let pool = SyntaxPool(admission: WorkAdmission(maximumJobs: 2))
+    let snapshot = TextSnapshot(
+        url: URL(fileURLWithPath: "/shared/Feature.tsx"), version: 1,
+        text: "export function App() { return <main>hello</main>; }\n")
+    await withTaskGroup(of: SyntaxHighlights.self) { group in
+        for _ in 0..<5 {
+            group.addTask { await pool.highlightsWithStatus(for: snapshot) }
+        }
+        var first: SyntaxHighlights?
+        for await result in group {
+            #expect(!result.isLimited)
+            if let first {
+                #expect(result.spans.map(\.range) == first.spans.map(\.range))
+                #expect(result.spans.map(\.kind) == first.spans.map(\.kind))
+            } else {
+                first = result
+            }
+        }
+    }
+    #expect(await pool.diagnosticHighlightBuildCount == 1)
+    #expect(await pool.diagnosticCachedHighlightEntries == 1)
+    #expect(await pool.diagnosticCachedHighlightBytes <= 8 * 1024 * 1024)
+    await pool.discardCachedTrees()
+    #expect(await pool.diagnosticHighlightBuildCount == 1)
+    #expect(await pool.diagnosticCachedHighlightEntries == 0)
+    #expect(await pool.diagnosticCachedHighlightBytes == 0)
 }
 
 @Test func verifiedReadsTrackParentOfCombiningMarkFilename() throws {

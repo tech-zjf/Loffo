@@ -2,9 +2,19 @@ import Foundation
 import LoffoDomain
 import LoffoProcessing
 
-struct EditorContentIndexKey: Hashable, Sendable {
-    let presentationID: UUID
-    let side: CodeDiffSide?
+private enum EditorContentIndexKey: Hashable, Sendable {
+    case reading(content: UUID, highlights: UUID)
+    case presentation(UUID, CodeDiffSide?)
+
+    init(_ presentation: CodePresentation, side: CodeDiffSide?) {
+        if side == nil, let content = presentation.readingContentID,
+            let highlights = presentation.readingHighlightsID
+        {
+            self = .reading(content: content, highlights: highlights)
+        } else {
+            self = .presentation(presentation.id, side)
+        }
+    }
 }
 
 struct EditorContentIndex: Sendable {
@@ -26,7 +36,7 @@ public actor EditorContentIndexCache {
     }
 
     nonisolated func index(
-        for presentation: CodePresentation, key: EditorContentIndexKey, estimatedBytes: Int,
+        for presentation: CodePresentation, side: CodeDiffSide? = nil, estimatedBytes: Int,
         currentReadingLineStarts: [Int]? = nil
     ) async throws -> EditorContentIndex {
         let knownStarts =
@@ -35,6 +45,7 @@ public actor EditorContentIndexCache {
             try Task.checkCancellation()
             return EditorContentIndex(lineStarts: knownStarts, syntax: SyntaxSpanIndex([]), estimatedBytes: 0)
         }
+        let key = EditorContentIndexKey(presentation, side: side)
         return try await cache.value(
             for: key, memory: .bytes(max(64 * 1_024, estimatedBytes)), urgency: .interactive
         ) {

@@ -1,12 +1,16 @@
 """Standard reading workload and shared validation for live and archived editor trials."""
 from collections import Counter
+from contextlib import contextmanager
+from functools import lru_cache
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
 import stat
 import subprocess
+import tempfile
 import time
 
 MANIFEST = json.loads(Path(__file__).resolve().with_name("standard-fixtures.json").read_text())
@@ -16,10 +20,61 @@ SETTLE_SECONDS = 30
 EXPECTED_CHANGES = {"reading.ts"} | {f"files/group000/file{i:05d}.txt" for i in range(99)}
 
 
+@contextmanager
+def owned_process(command, **kwargs):
+    with subprocess.Popen(command, **kwargs) as process:
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def await_report(path, process, timeout):
+    deadline = time.monotonic() + timeout
+    while not path.exists():
+        if process.poll() is not None or time.monotonic() >= deadline:
+            if path.exists():
+                break
+            raise ValueError(f"Native report missing: {path.name}")
+        time.sleep(0.25)
+    return json.loads(path.read_text())
+
+
+def native_verification_args(mode):
+    if mode == 'reading':
+        return ['--benchmark-verify-reading']
+    if mode not in ('unified', 'side-by-side'):
+        raise ValueError(f'Unknown comparison mode: {mode}')
+    return ['--benchmark-verify-diff', mode, '--diff', '-Loffo.diffDisplayMode.sideBySide',
+            'YES' if mode == 'side-by-side' else 'NO']
+
+
 def clean_environment():
     env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG") if key in os.environ}
     env["PATH"] = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     return env
+
+
+def verify_bundle_integrity(app, env=None):
+    """Verify the local app seal without treating certificate trust as a performance prerequisite."""
+    verifier = Path(__file__).resolve().with_name("verify-bundle-integrity.swift")
+    with tempfile.TemporaryDirectory(prefix="loffo-swift-module-cache-") as module_cache:
+        completed = subprocess.run(
+            ["swift", "-module-cache-path", module_cache, verifier, app],
+            env=env, text=True, capture_output=True, timeout=60, check=False)
+    if completed.returncode != 0:
+        reason = completed.stderr.strip() or "Security.framework rejected the app bundle"
+        raise ValueError(f"Local app integrity check failed: {reason}")
+    report = json.loads(completed.stdout)
+    if report.get("status") != "valid" or report.get("trustEvaluated") is not False:
+        raise ValueError("Local app integrity probe returned an invalid or ambiguous result")
+    return report
 
 
 def measurement_environment():
@@ -137,8 +192,41 @@ def verify_loffo_git_model(model, fixture):
         raise ValueError("Native Git listing, branch, monitoring or Changes did not reach the expected reading state")
 
 
-def document_evidence(report, pid, fixtures, *, native):
+@lru_cache(maxsize=len(MANIFEST))
+def unified_fixture_digest(brand):
+    """Three context lines on either side of each disjoint edit, with a blank native heading row."""
+    content = hashlib.sha256()
+    for change in range(5, 5 + 199 * 100, 199):
+        content.update(b"\n")
+        for index in range(change - 3, change + 4):
+            line = expected_line(brand, index)
+            if index == change:
+                content.update((line.replace(f"{brand} updated", f"{brand} fixture") + "\n").encode())
+            content.update((line + "\n").encode())
+    return content.hexdigest()
+
+
+def verify_diff(row, fixture, mode, *, unified_sha256=None):
+    proof = row["comparison"]
+    brand = fixture["brand"]
+    native_hashes = ([unified_sha256 or unified_fixture_digest(brand)] if mode == "unified"
+                     else [fixture["baseSHA256"], fixture["sha256"]])
+    first_after = expected_line(brand, 5) + "\n"
+    first_before = first_after.replace(f"{brand} updated", f"{brand} fixture")
+    if not (row["coarse"] is False and row["mode"] == mode and proof["hunks"] == 100
+            and proof["added"] == proof["removed"] == 100 and proof["nativeTextSHA256"] == native_hashes
+            and proof["visibleBeforeSHA256"] == hashlib.sha256(first_before.encode()).hexdigest()
+            and proof["visibleAfterSHA256"] == hashlib.sha256(first_after.encode()).hexdigest()):
+        raise ValueError("Rendered Diff, ordered sides, hunks or visible first change differ from the fixture")
+
+
+def document_evidence(report, pid, fixtures, *, native, mode="reading", unified_sha256=None):
     """Return WindowServer identities tied to actual fixture documents, one per requested window."""
+    if mode not in ("reading", "unified", "side-by-side"):
+        raise ValueError("Unknown document mode")
+    if mode != "reading" and not (native and report.get("nativePreflightVerified") is True
+                                  and report.get("arrangementConfirmed") is True):
+        raise ValueError("Diff requires verified native preflight and window placement")
     rows = report["models" if native else "documents"]
     if report["pid"] != pid or len(rows) != len(fixtures) or report["windowCount"] != len(rows):
         raise ValueError("Document count or process differs from the requested workload")
@@ -155,12 +243,28 @@ def document_evidence(report, pid, fixtures, *, native):
         number = row["windowNumber"]
         if type(number) is not int or number <= 0 or number in windows:
             raise ValueError("Missing or duplicate document window identity")
+        viewport = {}
+        if native and report.get("verifiesViewports") is True:
+            sizes = row.get("editorViewports")
+            if not (report.get("nativePreflightVerified") is True and report.get("arrangementConfirmed") is True
+                    and isinstance(sizes, list) and len(sizes) == (2 if mode == "side-by-side" else 1)
+                    and all(isinstance(size, list) and len(size) == 2
+                            and all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in size)
+                            for size in sizes)):
+                raise ValueError("Missing verified native viewport geometry")
+            viewport = {"editorViewports": sizes}
         if native:
-            if not (row["selected"] == "reading.ts" and row["mode"] == "reading" and row["updating"] is False
-                    and not row["error"] and row["bytes"] == fixture["bytes"] and row["listedFiles"] == fixture["tracked"]
-                    and row["syntaxSpans"] == 80000 and row["textKit2"] is True and row["nativeTextMatches"] == 1):
-                raise ValueError("Native document did not reach the expected reading state")
+            if not (row["selected"] == "reading.ts" and row["mode"] == mode and row["updating"] is False
+                    and not row["error"] and row["listedFiles"] == fixture["tracked"]):
+                raise ValueError("Native document, listing or mode differs from requested workload")
             verify_loffo_git_model(row, fixture)
+            if mode != "reading":
+                verify_diff(row, fixture, mode, unified_sha256=unified_sha256)
+                windows[number] = {**fixture, **viewport, "mode": mode, "visibleLineIndex": 5}
+                continue
+            if not (row["bytes"] == fixture["bytes"] and row["syntaxSpans"] == 80000
+                    and row["textKit2"] is True and row["nativeTextMatches"] == 1):
+                raise ValueError("Native document did not reach the expected reading state")
         else:
             if type(row.get("changedFiles")) is not int or row["changedFiles"] != fixture["changed"]:
                 raise ValueError("Expected changed-file count was not verified")
@@ -177,5 +281,5 @@ def document_evidence(report, pid, fixtures, *, native):
             matches = row["visibleCode"] == expected
         if not matches:
             raise ValueError("Observed line does not match the requested document")
-        windows[number] = {**fixture, "visibleLineIndex": index}
+        windows[number] = {**fixture, **viewport, "mode": mode, "visibleLineIndex": index}
     return windows

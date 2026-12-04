@@ -7,7 +7,7 @@ enum IsolatedGitProcess {
     static let defaultTimeoutNanoseconds: UInt64 = 3_000_000_000
     static func run(
         executable: URL, root: URL, arguments: [String], environment: [String: String], limit: Int,
-        timeoutNanoseconds: UInt64 = defaultTimeoutNanoseconds,
+        input: GitProcessInput? = nil, timeoutNanoseconds: UInt64 = defaultTimeoutNanoseconds,
         isCancelled: @Sendable () -> Bool
     ) throws -> CommandOutput {
         guard limit >= 0, limit < Int.max else { throw WorkspaceFailure.tooLarge }
@@ -44,7 +44,15 @@ enum IsolatedGitProcess {
         } else {
             try checked(posix_spawn_file_actions_addchdir_np(&actions, root.path))
         }
-        try checked(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        let channel = try input.map(GitInputChannel.init)
+        if let channel {
+            try checked(
+                posix_spawn_file_actions_adddup2(&actions, channel.reader.fileDescriptor, STDIN_FILENO))
+            try checked(posix_spawn_file_actions_addclose(&actions, channel.reader.fileDescriptor))
+            try checked(posix_spawn_file_actions_addclose(&actions, channel.writerFD))
+        } else {
+            try checked(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        }
         for (pipe, destination) in [(output, STDOUT_FILENO), (error, STDERR_FILENO)] {
             try checked(
                 posix_spawn_file_actions_adddup2(
@@ -77,24 +85,34 @@ enum IsolatedGitProcess {
         try checked(posix_spawn(&pid, executable.path, &actions, &attributes, &argv, &envp))
         try? output.fileHandleForWriting.close()
         try? error.fileHandleForWriting.close()
+        try? channel?.reader.close()
         var stdout = Data()
         var stderr = Data()
+        var readBuffer = [UInt8](repeating: 0, count: 16 * 1_024)
         var outputOpen = true
         var errorOpen = true
         let start = DispatchTime.now().uptimeNanoseconds
         let (sum, overflow) = start.addingReportingOverflow(timeoutNanoseconds)
         let deadline = overflow ? UInt64.max : sum
+        func stopWithinGracePeriod() {
+            kill(-pid, SIGTERM)
+            usleep(200_000)
+        }
         var exceeded = false
         var cancelled = false
+        var exchangeError: Error?
         var waitError: Int32?
         var info = siginfo_t()
         while true {
             do {
                 try drain(
-                    output.fileHandleForReading.fileDescriptor, into: &stdout, open: &outputOpen, limit: limit
+                    output.fileHandleForReading.fileDescriptor, into: &stdout, buffer: &readBuffer,
+                    open: &outputOpen,
+                    limit: channel?.awaitingHeader == true ? min(limit, GitProcessInput.headerLimit) : limit
                 )
                 try drain(
-                    error.fileHandleForReading.fileDescriptor, into: &stderr, open: &errorOpen,
+                    error.fileHandleForReading.fileDescriptor, into: &stderr, buffer: &readBuffer,
+                    open: &errorOpen,
                     limit: 64 * 1_024)
             } catch let error as NSError {
                 waitError = Int32(error.code)
@@ -105,8 +123,22 @@ enum IsolatedGitProcess {
                 || stderr.count > 64 * 1_024
             {
                 exceeded = true
-                kill(-pid, SIGTERM)
-                usleep(200_000)
+                stopWithinGracePeriod()
+                break
+            }
+            do {
+                try channel?.advance(stdout: stdout) {
+                    !isCancelled() && DispatchTime.now().uptimeNanoseconds <= deadline
+                }
+            } catch {
+                exchangeError = error
+                break
+            }
+            // A header callback may also consume the budget before its response can be sent.
+            cancelled = isCancelled()
+            if cancelled || DispatchTime.now().uptimeNanoseconds > deadline {
+                exceeded = true
+                stopWithinGracePeriod()
                 break
             }
             info = siginfo_t()
@@ -124,6 +156,9 @@ enum IsolatedGitProcess {
                     fd: errorOpen ? error.fileHandleForReading.fileDescriptor : -1, events: Int16(POLLIN),
                     revents: 0),
             ]
+            if let fd = channel?.pollFD {
+                descriptors.append(pollfd(fd: fd, events: Int16(POLLOUT), revents: 0))
+            }
             if poll(&descriptors, nfds_t(descriptors.count), 25) < 0 && errno != EINTR {
                 waitError = errno
                 break
@@ -139,17 +174,19 @@ enum IsolatedGitProcess {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         var pipeCleanupExpired = false
-        if waitError == nil, !exceeded {
+        if waitError == nil, !exceeded, exchangeError == nil {
             let cleanupStart = DispatchTime.now().uptimeNanoseconds
             let (cleanupSum, cleanupOverflow) = cleanupStart.addingReportingOverflow(1_000_000_000)
             let cleanupDeadline = cleanupOverflow ? UInt64.max : cleanupSum
             while outputOpen || errorOpen {
                 do {
                     try drain(
-                        output.fileHandleForReading.fileDescriptor, into: &stdout, open: &outputOpen,
+                        output.fileHandleForReading.fileDescriptor, into: &stdout, buffer: &readBuffer,
+                        open: &outputOpen,
                         limit: limit)
                     try drain(
-                        error.fileHandleForReading.fileDescriptor, into: &stderr, open: &errorOpen,
+                        error.fileHandleForReading.fileDescriptor, into: &stderr, buffer: &readBuffer,
+                        open: &errorOpen,
                         limit: 64 * 1_024)
                 } catch let error as NSError {
                     waitError = Int32(error.code)
@@ -176,6 +213,7 @@ enum IsolatedGitProcess {
             }
         }
         if cancelled || isCancelled() { throw CancellationError() }
+        if let exchangeError { throw exchangeError }
         if let waitError { throw NSError(domain: NSPOSIXErrorDomain, code: Int(waitError)) }
         if exceeded {
             throw WorkspaceFailure.unavailable("Git exceeded the prototype's time or output budget.")
@@ -184,18 +222,25 @@ enum IsolatedGitProcess {
             throw WorkspaceFailure.unavailable("Git left output pipes open after process-group cleanup.")
         }
         // Bytes written between the last drain and leader exit still belong to this command.
-        try drain(output.fileHandleForReading.fileDescriptor, into: &stdout, open: &outputOpen, limit: limit)
         try drain(
-            error.fileHandleForReading.fileDescriptor, into: &stderr, open: &errorOpen, limit: 64 * 1_024)
+            output.fileHandleForReading.fileDescriptor, into: &stdout, buffer: &readBuffer,
+            open: &outputOpen, limit: limit)
+        try drain(
+            error.fileHandleForReading.fileDescriptor, into: &stderr, buffer: &readBuffer,
+            open: &errorOpen, limit: 64 * 1_024)
         guard stdout.count <= limit, stderr.count <= 64 * 1_024 else { throw WorkspaceFailure.tooLarge }
         let exitStatus = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
+        if exitStatus == 0, channel?.completed == false {
+            throw WorkspaceFailure.unavailable("Git returned an incomplete protocol response.")
+        }
         return CommandOutput(
             status: exitStatus, data: stdout, error: String(decoding: stderr.prefix(4096), as: UTF8.self))
     }
 
-    private static func drain(_ fd: Int32, into data: inout Data, open: inout Bool, limit: Int) throws {
+    private static func drain(
+        _ fd: Int32, into data: inout Data, buffer: inout [UInt8], open: inout Bool, limit: Int
+    ) throws {
         guard open else { return }
-        var buffer = [UInt8](repeating: 0, count: 16 * 1_024)
         while data.count <= limit {
             let capacity = min(buffer.count, limit + 1 - data.count)
             let count = Darwin.read(fd, &buffer, capacity)

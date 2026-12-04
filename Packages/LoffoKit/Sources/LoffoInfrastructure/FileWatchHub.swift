@@ -102,6 +102,13 @@ import LoffoDomain
     public func observeWorkspaceChanges(
         _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void
     ) async -> any ObservationLease {
+        await observeWorkspaceChanges(url, onChange: onChange, onStatusChange: {})
+    }
+
+    public func observeWorkspaceChanges(
+        _ url: URL, onChange: @escaping @MainActor @Sendable (WorkspaceChange) -> Void,
+        onStatusChange: @escaping @MainActor @Sendable () -> Void
+    ) async -> any ObservationLease {
         let key = url.standardizedFileURL
         let id = UUID()
         if repositories[key] == nil { repositories[key] = RepositoryObservation(root: key) }
@@ -109,6 +116,7 @@ import LoffoDomain
             return Lease(active: { false }, waitUntilReady: {}, retry: {}, cancel: {})
         }
         observation.listeners[id] = onChange
+        observation.statusListeners[id] = onStatusChange
         await observation.startIfNeeded()
         return Lease(
             active: { [weak observation] in observation?.isActive == true },
@@ -116,6 +124,7 @@ import LoffoDomain
             retry: { [weak self] in await self?.retryRepository(key) },
             cancel: { [weak self] in
                 observation.listeners.removeValue(forKey: id)
+                observation.statusListeners.removeValue(forKey: id)
                 if self?.repositories[key]?.listeners.isEmpty == true {
                     self?.repositories.removeValue(forKey: key)?.stop()
                 }

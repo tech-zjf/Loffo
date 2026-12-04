@@ -71,6 +71,19 @@ def verify_profiles(profile, projects):
 def build_editor_launch(editor, executable, profile):
     """Construct a dedicated launch without reading or modifying the user's editor data."""
     env = clean_environment()
+    profile = Path(profile)
+    isolated_home = profile / "home"
+    isolated_paths = {
+        "HOME": isolated_home,
+        "TMPDIR": profile / "tmp",
+        "XDG_CONFIG_HOME": profile / "config",
+        "XDG_DATA_HOME": profile / "xdg-data",
+        "XDG_CACHE_HOME": profile / "xdg-cache",
+        "XDG_STATE_HOME": profile / "xdg-state",
+    }
+    for path in isolated_paths.values():
+        path.mkdir(parents=True, exist_ok=True)
+    env.update({key: str(path) for key, path in isolated_paths.items()})
     launch = [str(executable)]
     if editor == "vscode":
         data_directory = profile
@@ -86,8 +99,36 @@ def build_editor_launch(editor, executable, profile):
         data_directory = profile/"data"
         config_directory = profile/"config"
         launch += ["--user-data-dir", str(data_directory)]
-        env["XDG_CONFIG_HOME"] = str(config_directory)
     return launch, env, data_directory, config_directory
+
+
+def build_window_launches(editor, launch, projects):
+    if editor not in APPS or len(projects) not in (1, 5):
+        raise ValueError("Use one or five project windows for a supported editor")
+    if editor == "zed":
+        prefix = [*launch, "--new"]
+    else:
+        if "--new-window" not in launch:
+            raise ValueError("VS Code launch must request a new window")
+        prefix = launch
+    return [[*prefix, str(project), str(project / "reading.ts")] for project in projects]
+
+
+def request_additional_windows(launches, window_reports, output, env, run=subprocess.run):
+    for index, command in enumerate(launches[1:], start=1):
+        report = window_reports[index]
+        try:
+            with (output/f"window-{index + 1}-launch.log").open("w") as launch_log:
+                result = run(command, env=env, stdout=launch_log, stderr=launch_log,
+                             timeout=30, check=False)
+        except subprocess.TimeoutExpired as error:
+            report["status"] = "timed-out"
+            raise ValueError(f"Editor did not finish the window {index + 1} launch request in 30 seconds") \
+                from error
+        report["exitCode"] = result.returncode
+        report["status"] = "requested" if result.returncode == 0 else "failed"
+        if result.returncode != 0:
+            raise ValueError(f"Editor rejected window {index + 1} launch (exit {result.returncode})")
 
 
 def await_ui(output, process, fixtures, probe):
@@ -96,7 +137,7 @@ def await_ui(output, process, fixtures, probe):
     while True:
         if time.monotonic() >= next_session_check:
             if subprocess.check_output([probe, "--session"], text=True, timeout=5).strip() != "available":
-                raise ValueError("Skipped: console locked or screen asleep during UI verification")
+                raise ValueError("Skipped: console session unavailable or display asleep during UI verification")
             next_session_check = time.monotonic() + 5
         if process.poll() is not None:
             raise ValueError("Dedicated editor process exited before UI confirmation")
@@ -117,11 +158,17 @@ def main():
                         help="repeat four times and open each requested folder in its own dedicated editor window")
     parser.add_argument("--window-probe", required=True, type=Path)
     parser.add_argument("--display-id", type=int, help="require the verified editor to be on this display")
+    parser.add_argument("--allow-document-cohort", action="store_true",
+                        help="small-screen diagnostic: keep five project windows open, allowing them to overlap")
     parser.add_argument("--activate-once", action="store_true",
                         help="request foreground once when the first test window appears")
     args = parser.parse_args()
     if args.display_id is not None and not 0 < args.display_id < 2**32:
         parser.error("Expected a positive UInt32 display ID")
+    if len(args.additional_project) not in (0, 4):
+        parser.error("Pass --additional-project exactly four times for a five-window trial")
+    if args.allow_document_cohort and len(args.additional_project) != 4:
+        parser.error("--allow-document-cohort requires exactly five project windows")
     probe = args.window_probe.resolve(strict=True)
     if subprocess.check_output([probe, "--session"], text=True).strip() != "available":
         raise SystemExit("Skipped: the console is unavailable or the display is asleep")
@@ -137,21 +184,29 @@ def main():
     profile_dir = tempfile.TemporaryDirectory(prefix=f"loffo-{args.editor}-trial-")
     profile = Path(profile_dir.name)
     launch, env, data_directory, config_directory = build_editor_launch(args.editor, exe, profile)
-    report = dict(editor=args.editor, profile=str(profile), userDataDirectory=str(data_directory),
-                  temporaryDirectory=str(Path(tempfile.gettempdir()).resolve()),
+    launches = build_window_launches(args.editor, launch, projects)
+    report = dict(editor=args.editor, profile=str(profile),
+                  temporaryDirectory=str(profile.parent.resolve()), userDataDirectory=str(data_directory),
+                  isolatedHomeDirectory=env["HOME"], isolatedTemporaryDirectory=env["TMPDIR"],
+                  xdgDirectories={key: env[key] for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                                                            "XDG_CACHE_HOME", "XDG_STATE_HOME")},
                   configDirectory=str(config_directory) if config_directory else None,
                   fixtures=fixtures, environment=environment, status="incomplete",
                   version=info.get("CFBundleShortVersionString"), binarySHA256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                   requestedDisplayID=args.display_id, activation="not requested", fixtureRechecked=False,
+                  windowLaunches=[dict(project=str(project), document=str(project / "reading.ts"),
+                                       status="pending") for project in projects],
                   cacheCondition="fresh application process and isolated profile; OS file cache unchanged")
     is_vscode = args.editor == "vscode"
     if is_vscode:
         report["gitExtension"] = {}
     try:
         with (output/"app.log").open("w") as log:
-            process = subprocess.Popen(launch+[str(root), str(root/"reading.ts")], env=env, stdout=log, stderr=log)
+            process = subprocess.Popen(launches[0], env=env, stdout=log, stderr=log)
+            report["windowLaunches"][0]["status"] = "primary-process"
             report["pid"] = process.pid
             try:
+                request_additional_windows(launches, report["windowLaunches"], output, env)
                 (output/"instance.json").write_text(json.dumps(report, indent=2))
                 if args.activate_once:
                     report["activation"] = activate_window(probe, process)
@@ -162,6 +217,7 @@ def main():
                 display_check = ["--display-id", str(args.display_id)] if args.display_id else []
                 subprocess.run([sys.executable, Path(__file__).with_name("sample-editor-idle.py"),
                                 str(process.pid), probe, output/"idle.json", "--wait-foreground", "5", *display_check,
+                                *(('--allow-document-cohort',) if args.allow_document_cohort else ()),
                                 *[arg for wid in windows for arg in ("--document-window", str(wid))]],
                                env=env, timeout=150, check=False)
                 idle = json.loads((output/"idle.json").read_text())

@@ -36,6 +36,8 @@ import SwiftUI
         maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
     let baselineAdmission = WorkAdmission(maximumJobs: 8, maximumBytes: 64 * 1_024 * 1_024)
     let processingAdmission: WorkAdmission
+    let thumbnailResidentAdmission = WorkAdmission(
+        maximumJobs: 64, maximumBytes: ThumbnailDisplayStore.maximumResidentBytes)
     let navigationIndices: NavigationIndexStore
     let editorContentIndexCache: EditorContentIndexCache
     let thumbnailDisplay: ThumbnailDisplayStore
@@ -45,7 +47,8 @@ import SwiftUI
     var benchmarkWindowsOpened = false
     init() {
         let admission = WorkAdmission()
-        thumbnailDisplay = ThumbnailDisplayStore(admission: admission)
+        thumbnailDisplay = ThumbnailDisplayStore(
+            admission: admission, residentAdmission: thumbnailResidentAdmission)
         processingAdmission = admission
         navigationIndices = NavigationIndexStore(admission: admission)
         editorContentIndexCache = EditorContentIndexCache(admission: admission)
@@ -84,10 +87,26 @@ import SwiftUI
         _ = await (snapshots, tree)
     }
 
+    fileprivate func cycleResources() async -> [String: Int] {
+        [
+            "fileSubscriptions": watcher.subscriptionCount,
+            "repositorySubscriptions": watcher.repositorySubscriptionCount,
+            "processingJobs": await processingAdmission.activeJobs,
+            "processingQueue": await processingAdmission.queuedJobs,
+            "processingBytes": await processingAdmission.admittedBytes,
+            "readJobs": await readAdmission.activeJobs,
+            "baselineJobs": await baselineAdmission.activeJobs,
+            "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
+            "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
+        ]
+    }
+
     #if DEBUG
         fileprivate func cacheDiagnostics() async -> [String: Int] {
             let snapshotBytes = await workspace.diagnosticCachedBytes
             let treeCount = await syntax.diagnosticCachedTreeCount
+            let syntaxBytes = await syntax.diagnosticCachedHighlightBytes
+            let syntaxEntries = await syntax.diagnosticCachedHighlightEntries
             let admittedJobs = await processingAdmission.activeJobs
             let admittedBytes = await processingAdmission.admittedBytes
             let queuedJobs = await processingAdmission.queuedJobs
@@ -95,12 +114,15 @@ import SwiftUI
                 "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes,
                 "activeThumbnailBytes": thumbnailDisplay.decodedBytes,
                 "activeThumbnailEntries": thumbnailDisplay.entryCount,
+                "thumbnailResidentBytes": await thumbnailResidentAdmission.admittedBytes,
+                "thumbnailResidentLeases": await thumbnailResidentAdmission.activeJobs,
                 "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
                 "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
                 "activeEditorIndexBuilds": await editorContentIndexCache.activeBuildCount,
                 "processingActiveJobs": admittedJobs, "processingAdmittedBytes": admittedBytes,
                 "processingQueuedJobs": queuedJobs,
                 "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
+                "syntaxProjectionBytes": syntaxBytes, "syntaxProjectionEntries": syntaxEntries,
             ]
         }
     #endif
@@ -165,6 +187,12 @@ private struct WindowRoot: View {
             let args = ProcessInfo.processInfo.arguments
             if !services.benchmarkWindowsOpened, let count = BenchmarkProbe.requestedWindowCount {
                 services.benchmarkWindowsOpened = true
+                if BenchmarkProbe.requestsWindowCycles {
+                    let open = openWindow
+                    BenchmarkProbe.installWindowCycles(
+                        open: { open(id: "workspace") },
+                        resources: { await services.cycleResources() })
+                }
                 for _ in 1..<count { openWindow(id: "workspace") }
             }
 
@@ -189,6 +217,9 @@ private struct WindowRoot: View {
                     if args.contains("--diff") { model.setDiff(true) }
                     model.select(args[fileIndex + 1])
                     #if DEBUG
+                        if args.contains("--smoke-screenshot") && args.contains("--smoke-staging") {
+                            model.setStagingPresented(true)
+                        }
                         if args.contains("--smoke-screenshot") { print("SMOKE mode: \(model.showsDiff)") }
                     #endif
                 }
