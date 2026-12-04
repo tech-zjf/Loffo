@@ -72,7 +72,7 @@ struct GitLogPanel: View {
             if model.repositoryReferencesAreLimited {
                 Text(
                     String.localizedStringWithFormat(
-                        L10n.text("Only the first %ld references are shown."),
+                        L10n.text("Only commits reachable from the first %ld references are included."),
                         RepositoryHistoryPage.maximumReferenceCount)
                 )
                 .foregroundStyle(LoffoPalette.secondary)

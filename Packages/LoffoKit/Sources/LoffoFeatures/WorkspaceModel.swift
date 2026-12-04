@@ -44,7 +44,7 @@ public enum ChangesIndicator: Equatable {
     @Published private(set) var repositoryHistoryHeadReference: String?
     @Published private(set) var repositoryReferences: [RepositoryReference] = []
     @Published private(set) var repositoryReferencesAreLimited = false
-    var repositoryHistoryHead: String? { repositoryHistorySession.currentRevision }
+    var repositoryHistoryHead: String? { repositoryHistorySession.headCommit }
     private var repositoryHistoryObservation: AnyCancellable?
     private var isFileHistoryPresented = false
     private var historyRefreshRequested = false

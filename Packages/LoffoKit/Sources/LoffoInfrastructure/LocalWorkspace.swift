@@ -1020,30 +1020,35 @@ public actor LocalWorkspace: WorkspaceReading {
                 revision: head, commits: [], nextOffset: pageOffset, hasMore: false,
                 headReference: headReference)
         }
-        if let expectedRevision, expectedRevision != head {
-            throw WorkspaceFailure.unavailable("HEAD changed during the scan. Reload to retry.")
+        let referenceSnapshot = try await Self.repositoryReferences(git, in: root)
+        let pageRevision = Self.historyRevision(head: head, references: referenceSnapshot)
+        if let expectedRevision, expectedRevision != pageRevision {
+            throw WorkspaceFailure.unavailable(
+                "Repository history changed during the scan. Reload to retry.")
         }
-        let pageRevision = expectedRevision ?? head
         let remainingBudget = RepositoryHistoryPage.maximumCommitCount - pageOffset
         guard remainingBudget > 0 else {
             return RepositoryHistoryPage(
-                revision: pageRevision, commits: [], nextOffset: pageOffset, hasMore: false)
+                revision: pageRevision, commits: [], nextOffset: pageOffset, hasMore: false,
+                headCommit: head)
         }
         let boundedPageLimit = min(pageLimit, remainingBudget)
+        let revisions = Array(Set(referenceSnapshot.references.map(\.targetCommit))).sorted()
         let output = try await git.run(
             [
                 "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
-                "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00", pageRevision,
-            ], at: root, limit: 128 * 1024)
+                "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00",
+            ] + (revisions.isEmpty ? [head] : revisions), at: root, limit: 128 * 1024)
         guard output.status == 0 else {
             throw WorkspaceFailure.unavailable("File history is unavailable.")
         }
-        let referenceSnapshot =
-            pageOffset == 0
-            ? try await Self.repositoryReferences(git, in: root)
-            : nil
-        guard try await Self.headRevision(git, in: root) == pageRevision else {
-            throw WorkspaceFailure.unavailable("HEAD changed during the scan. Reload to retry.")
+        let updatedHead = try await Self.headRevision(git, in: root)
+        let updatedReferences = try await Self.repositoryReferences(git, in: root)
+        guard updatedHead == head,
+            Self.historyRevision(head: updatedHead, references: updatedReferences) == pageRevision
+        else {
+            throw WorkspaceFailure.unavailable(
+                "Repository history changed during the scan. Reload to retry.")
         }
         let fields = output.data.split(separator: 0, omittingEmptySubsequences: false).map {
             String(decoding: $0, as: UTF8.self)
@@ -1072,9 +1077,26 @@ public actor LocalWorkspace: WorkspaceReading {
         return RepositoryHistoryPage(
             revision: pageRevision, commits: commits, nextOffset: pageOffset + commits.count,
             hasMore: hasMore, isLimited: isLimited,
-            headReference: referenceSnapshot?.headReference,
-            references: referenceSnapshot?.references ?? [],
-            referencesAreLimited: referenceSnapshot?.isLimited ?? false)
+            headReference: referenceSnapshot.headReference,
+            references: referenceSnapshot.references,
+            referencesAreLimited: referenceSnapshot.isLimited,
+            headCommit: head)
+    }
+
+    private static func historyRevision(
+        head: String,
+        references: (headReference: String?, references: [RepositoryReference], isLimited: Bool)
+    ) -> String {
+        var hasher = Hasher()
+        hasher.combine(head)
+        hasher.combine(references.headReference)
+        hasher.combine(references.isLimited)
+        for reference in references.references {
+            hasher.combine(reference.name)
+            hasher.combine(reference.targetCommit)
+            hasher.combine(reference.kind.rawValue)
+        }
+        return "\(head):\(String(hasher.finalize(), radix: 16))"
     }
 
     private static func symbolicHeadReference(_ git: GitRunner, in root: URL) async throws -> String? {

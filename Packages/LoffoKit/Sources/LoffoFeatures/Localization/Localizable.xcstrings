@@ -821,12 +821,12 @@
         }
       }
     },
-    "Only the first %ld references are shown.": {
+    "Only commits reachable from the first %ld references are included.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only the first %ld references are shown."
+            "value": "Only commits reachable from the first %ld references are included."
           }
         }
       }

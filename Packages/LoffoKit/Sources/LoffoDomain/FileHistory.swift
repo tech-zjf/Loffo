@@ -29,16 +29,19 @@ public struct FileHistorySnapshot: Sendable {
     }
 }
 
-/// One bounded page of local repository history, read against a fixed HEAD revision.
+/// One bounded page of local repository history, read against a fixed local ref snapshot.
 public struct RepositoryHistoryPage: Sendable {
     public static let maximumCommitCount = 200
     public static let maximumReferenceCount = 200
 
+    /// In-process pagination token for the fixed HEAD and local ref snapshot.
     public let revision: String?
+    /// The checked-out commit, separate from the paging token that pins all displayed refs.
+    public let headCommit: String?
     public let commits: [FileCommit]
     /// The symbolic HEAD ref, or nil when HEAD is detached or the repository is unborn.
     public let headReference: String?
-    /// Local refs captured with the initial history page. Remote refs are local tracking refs only.
+    /// Local refs captured with this page. Remote refs are local tracking refs only.
     public let references: [RepositoryReference]
     public let referencesAreLimited: Bool
     public let nextOffset: Int
@@ -49,9 +52,11 @@ public struct RepositoryHistoryPage: Sendable {
     public init(
         revision: String?, commits: [FileCommit], nextOffset: Int, hasMore: Bool,
         isLimited: Bool = false, headReference: String? = nil,
-        references: [RepositoryReference] = [], referencesAreLimited: Bool = false
+        references: [RepositoryReference] = [], referencesAreLimited: Bool = false,
+        headCommit: String? = nil
     ) {
         self.revision = revision
+        self.headCommit = headCommit
         self.commits = commits
         self.headReference = headReference
         self.references = references

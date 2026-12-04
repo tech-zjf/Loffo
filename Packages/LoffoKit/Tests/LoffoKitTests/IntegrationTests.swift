@@ -5085,7 +5085,7 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(try await workspace.history(in: fixture.folder.url, path: "not-present.ts").isEmpty)
 }
 
-@Test func repositoryHistoryPagesStayPinnedToHeadAndAreBounded() async throws {
+@Test func repositoryHistoryPagesStayPinnedToReferencesAndAreBounded() async throws {
     let fixture = try GitFixture()
     let file = fixture.folder.url.appendingPathComponent("history.swift")
     let workspace = LocalWorkspace(gitExecutable: fixture.git)
@@ -5132,8 +5132,9 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
 
     let page = try await LocalWorkspace(gitExecutable: fixture.git).repositoryHistory(
         in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
-    #expect(page.revision == detachedRevision)
-    #expect(page.commits.map(\.subject) == ["detached baseline"])
+    #expect(page.headCommit == detachedRevision)
+    #expect(page.revision?.hasPrefix(detachedRevision + ":") == true)
+    #expect(page.commits.map(\.subject) == ["branch tip", "detached baseline"])
     #expect(!page.hasMore)
 }
 
@@ -5166,6 +5167,44 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
         })
     #expect(page.references.contains { $0.name == "refs/tags/v1.0" && $0.targetCommit == head })
     #expect(page.references.contains { $0.name == "refs/tags/v2.0" && $0.targetCommit == head })
+}
+
+@Test func repositoryHistoryIncludesCommitsReachableOnlyFromOtherBranches() async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("history.swift")
+    try "baseline\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "baseline"])
+    let baseBranch = String(
+        decoding: try fixture.runCapture(["branch", "--show-current"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    try fixture.run(["switch", "-c", "feature"])
+    try "feature\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "feature only"])
+    try fixture.run(["switch", baseBranch])
+    try "main\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "main only"])
+
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let page = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
+    #expect(Set(page.commits.map(\.subject)) == ["baseline", "feature only", "main only"])
+    #expect(
+        page.headCommit
+            == String(
+                decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self
+            ).trimmingCharacters(in: .whitespacesAndNewlines))
+
+    try fixture.run(["switch", "feature"])
+    try "feature advanced\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "feature advanced"])
+    await #expect(throws: WorkspaceFailure.self) {
+        try await workspace.repositoryHistory(
+            in: fixture.folder.url, revision: page.revision, offset: page.nextOffset, limit: 30)
+    }
 }
 
 @Test func repositoryHistoryBoundsLocalReferenceSnapshots() async throws {

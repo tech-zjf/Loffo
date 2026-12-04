@@ -11,6 +11,7 @@ import LoffoDomain
     @Published private(set) var isLimited = false
     @Published private(set) var graphLayout = CommitGraphLayout()
     @Published private(set) var headReference: String?
+    @Published private(set) var headCommit: String?
     @Published private(set) var references: [RepositoryReference] = []
     @Published private(set) var referencesAreLimited = false
     var currentRevision: String? { revision }
@@ -35,6 +36,7 @@ import LoffoDomain
         commits = []
         graphLayout = CommitGraphLayout()
         headReference = nil
+        headCommit = nil
         references = []
         referencesAreLimited = false
         error = nil
@@ -102,6 +104,7 @@ import LoffoDomain
                 self.revision = page.revision
                 if reset {
                     self.headReference = page.headReference
+                    self.headCommit = page.headCommit
                     self.references = page.references
                     self.referencesAreLimited = page.referencesAreLimited
                 }

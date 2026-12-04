@@ -89,7 +89,7 @@
 "Not reviewed" = "Not reviewed";
 "Not selected" = "Not selected";
 "OK" = "OK";
-"Only the first %ld references are shown." = "Only the first %ld references are shown.";
+"Only commits reachable from the first %ld references are included." = "Only commits reachable from the first %ld references are included.";
 "Only the latest %ld commits are shown." = "Only the latest %ld commits are shown.";
 "Open Folder…" = "Open Folder…";
 "Open a file from the project tree." = "Open a file from the project tree.";
