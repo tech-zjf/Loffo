@@ -1,6 +1,6 @@
 # Loffo performance measurements
 
-Measurements from 1–2 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
+Measurements recorded 1–4 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
 
 ## Installed application size
 
