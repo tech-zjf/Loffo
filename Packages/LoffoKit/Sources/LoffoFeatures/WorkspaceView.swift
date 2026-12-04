@@ -169,6 +169,11 @@ public struct WorkspaceView: View {
         }
     }
 
+    private func applySidebarResize(_ resolution: SidebarResizeResolution) {
+        setSidebarCollapsed(resolution.isCollapsed)
+        if !resolution.isCollapsed { sidebarWidth = resolution.width }
+    }
+
     private func railButton(_ icon: String, title: String, active: Bool, action: @escaping () -> Void)
         -> some View
     {
@@ -374,13 +379,22 @@ public struct WorkspaceView: View {
                 ).frame(width: displayedWidth)
                     .clipped().opacity(isSidebarCollapsed ? 0 : 1)
                     .transition(.move(edge: .leading).combined(with: .opacity))
-                paneDivider(title: "Resize sidebar") { delta in
+                paneDivider(title: "Resize sidebar", value: displayedWidth) { direction in
+                    let adjustment: SidebarResizeDirection
+                    switch direction {
+                    case .increment: adjustment = .increase
+                    case .decrement: adjustment = .decrease
+                    @unknown default: return
+                    }
+                    let resolution = SidebarResize.adjust(
+                        startWidth: displayedWidth, direction: adjustment, maximumWidth: maxWidth)
+                    applySidebarResize(resolution)
+                } onChange: { delta in
                     let resolution = SidebarResize.resolve(
                         startWidth: sidebarDragOrigin ?? displayedWidth,
                         translation: delta,
                         maximumWidth: maxWidth)
-                    setSidebarCollapsed(resolution.isCollapsed)
-                    if !resolution.isCollapsed { sidebarWidth = resolution.width }
+                    applySidebarResize(resolution)
                 } onBegin: {
                     sidebarDragOrigin = displayedWidth
                 } onEnd: {
@@ -593,7 +607,9 @@ public struct WorkspaceView: View {
     }
 
     private func paneDivider(
-        title: String, onChange: @escaping (CGFloat) -> Void,
+        title: String, value: CGFloat,
+        onAdjust: @escaping (AccessibilityAdjustmentDirection) -> Void,
+        onChange: @escaping (CGFloat) -> Void,
         onBegin: @escaping () -> Void, onEnd: @escaping () -> Void
     ) -> some View {
         Rectangle().fill(.clear).frame(width: 5).overlay {
@@ -607,7 +623,11 @@ public struct WorkspaceView: View {
                 .onEnded { _ in onEnd() }
         ).onHover { hovering in
             if hovering { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-        }.accessibilityLabel(L10n.text(title))
+        }
+        .accessibilityElement()
+        .accessibilityLabel(L10n.text(title))
+        .accessibilityValue(L10n.format("Sidebar width, %ld points", Int(value.rounded())))
+        .accessibilityAdjustableAction(onAdjust)
     }
 
     private var readerToolbarContent: some View {

@@ -1161,6 +1161,17 @@
         }
       }
     },
+    "Sidebar width, %ld points": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar width, %ld points"
+          }
+        }
+      }
+    },
     "Review": {
       "localizations": {
         "en": {

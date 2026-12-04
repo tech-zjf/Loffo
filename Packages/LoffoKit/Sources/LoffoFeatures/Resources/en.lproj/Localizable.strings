@@ -132,6 +132,7 @@
 "Showing the top 200 matches. Refine your search." = "Showing the top 200 matches. Refine your search.";
 "Side-by-side diff" = "Side-by-side diff";
 "Side-by-side view unavailable" = "Side-by-side view unavailable";
+"Sidebar width, %ld points" = "Sidebar width, %ld points";
 "Some paths are hidden by repository filters." = "Some paths are hidden by repository filters.";
 "Split diff is not available yet" = "Split diff is not available yet";
 "Staged" = "Staged";
