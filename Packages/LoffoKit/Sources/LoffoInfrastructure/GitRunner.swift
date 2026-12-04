@@ -174,7 +174,7 @@ public final class GitRunner: Sendable {
 
     func isAvailable(recheckIfMissing: Bool = false) async throws -> Bool {
         try Task.checkCancellation()
-        let executable = await selection.resolve(
+        let executable = try await selection.resolve(
             using: work, environment: processEnvironment, recheckIfMissing: recheckIfMissing)
         try Task.checkCancellation()
         return executable != nil
@@ -218,7 +218,7 @@ public final class GitRunner: Sendable {
     }
 
     private func resolvedExecutable(environment: [String: String]) async throws -> URL {
-        let candidate = await selection.resolve(using: work, environment: environment)
+        let candidate = try await selection.resolve(using: work, environment: environment)
         try Task.checkCancellation()
         guard let candidate else { throw WorkspaceFailure.gitUnavailable }
         return candidate
@@ -229,7 +229,7 @@ public final class GitRunner: Sendable {
 private actor ExecutableSelection {
     private enum State {
         case unresolved
-        case resolving(Task<URL?, Never>)
+        case resolving(Task<URL?, any Error>)
         case resolved(URL?)
     }
     private var state: State
@@ -246,16 +246,16 @@ private actor ExecutableSelection {
     }
 
     func resolve(using work: BoundedIO, environment: [String: String], recheckIfMissing: Bool = false)
-        async -> URL?
+        async throws -> URL?
     {
         if recheckIfMissing, case .resolved(nil) = state { state = .unresolved }
         switch state {
         case .resolved(let executable): return executable
-        case .resolving(let task): return await task.value
+        case .resolving(let task): return try await task.value
         case .unresolved:
-            let pending = Task<URL?, Never> {
+            let pending = Task<URL?, any Error> {
                 for candidate in candidates {
-                    let output = try? await work.run { () -> CommandOutput? in
+                    let output = try await work.run { () -> CommandOutput? in
                         guard FileManager.default.isExecutableFile(atPath: candidate.path) else { return nil }
                         return try IsolatedGitProcess.run(
                             executable: candidate, root: URL(fileURLWithPath: "/", isDirectory: true),
@@ -273,7 +273,12 @@ private actor ExecutableSelection {
                 return nil
             }
             state = .resolving(pending)
-            return await pending.value
+            do {
+                return try await pending.value
+            } catch {
+                state = .unresolved
+                throw error
+            }
         }
     }
 }

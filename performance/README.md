@@ -12,7 +12,7 @@ Measurements from 1–2 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7
 
 The measured Loffo executable has SHA-256 prefix `b69353126bf1`. Each value sums the logical lengths of regular file entries inside one installed bundle. Symlinks, user profiles, downloaded extensions, external runtimes and shared macOS frameworks are outside the count. APFS allocation and compressed download sizes are different measurements. For each editor, the size reduction is `100 × (editor bytes − Loffo bytes) / editor bytes`. [Exact byte counts, versions and executable hashes](app-bundles.json)
 
-On 4 December 2026, I rebuilt the current working tree as an arm64 Release candidate and measured its bundle beside the installed apps on the same M5. Loffo build 2 contains **22,344,181 bytes (21.31 MiB)**, which is **97.87% smaller than VS Code 1.148.0** and **87.87% smaller than Zed 1.30.2** by regular-file bytes. This candidate uses an ad-hoc signature and is not a downloadable/notarized release. Bundle size supports the lightweight-install claim only; it says nothing about runtime memory, CPU, latency or visual behavior. [Raw current bundle measurements and executable hashes](app-bundles-current-2026-12-04.json)
+On 4 December 2026, I rebuilt the current working tree as an arm64 Release candidate and measured its bundle beside the installed apps on the same M5. Loffo build 2 contains **22,345,173 bytes (21.31 MiB)**, which is **97.87% smaller than VS Code 1.148.0** and **87.87% smaller than Zed 1.30.2** by regular-file bytes. This candidate uses an ad-hoc signature and is not a downloadable/notarized release. Bundle size supports the lightweight-install claim only; it says nothing about runtime memory, CPU, latency or visual behavior. [Raw current bundle measurements and executable hashes](app-bundles-current-2026-12-04.json)
 
 ### Source and Release validation
 
@@ -25,6 +25,12 @@ The Changes list now always displays the basename, including duplicate and long 
 - **Original path:** On a first mount with a saved selection or scroll anchor, the editor built `TextPatch.between("", fullText)` to insert a document whose validated UTF-16 length was already available. This needlessly scanned the incoming document to derive an insertion range; mapping the saved position into the new snapshot was still required.
 - **Updated path:** Insert the initial text directly using the validated UTF-16 length. Map the saved selection and anchor under the shared interactive work admission, preserving cancellation and memory accounting.
 - **Evidence and limits:** `compactMarkdownRestoresFocusedSelectionAcrossHiddenSourceEdits` verifies restored selection, scroll anchor and focus. The full `scripts/check.sh` and Release build pass. No before/after timing or presented-frame sample was collected, so the latency reduction is not quantified and this is not a measured performance claim.
+
+#### Git executable capability detection under transient failure
+
+- **Original path:** `ExecutableSelection` used `try?` around a bounded `git --version` probe. This treated scheduler/capacity errors and process timeouts as if Git were absent, then cached that miss; users could see a Git-unavailable workspace until an explicit recheck.
+- **Updated path:** Propagate probe execution errors and return to the unresolved state so the next request can retry. A missing or incompatible candidate that returns normally is still cached as unavailable, preserving ordinary-folder browsing behavior.
+- **Evidence and limits:** `transientGitCapabilityProbeFailureRemainsRetryable` times out the first probe, replaces the candidate with a valid executable, and confirms the same runner succeeds on its next query. `scripts/check.sh` and the Release build pass. This fixes transient-failure classification; it does not change measured Git speed or establish an end-to-end performance gain.
 
 The three apps serve different workflows. Loffo opens the working tree for read-only review. VS Code and Zed also let you stage changes and make commits. Bundle size is useful when choosing a companion app. Runtime comparisons need a shared reading workload. [VS Code source control](https://code.visualstudio.com/docs/sourcecontrol/overview) · [Zed Git](https://zed.dev/docs/git)
 

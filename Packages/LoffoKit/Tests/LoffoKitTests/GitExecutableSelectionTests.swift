@@ -65,6 +65,28 @@ import Testing
     #expect(try String(contentsOf: log, encoding: .utf8) == "probe\nprobe\n")
 }
 
+@Test func transientGitCapabilityProbeFailureRemainsRetryable() async throws {
+    let folder = try TemporaryFolder()
+    let git = try gitExecutableFixture(named: "git", in: folder.url, script: "sleep 5")
+    let runner = GitRunner(candidates: [git])
+
+    do {
+        _ = try await runner.isAvailable()
+        Issue.record("A probe that exceeded its process budget must report an error")
+    } catch let failure as WorkspaceFailure {
+        guard case .unavailable(let reason) = failure else {
+            Issue.record("Expected an explicit bounded-probe failure")
+            return
+        }
+        #expect(reason.contains("time or output budget"))
+    }
+
+    try "#!/bin/sh\nprintf 'git version recovered\\n'".write(
+        to: git, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: git.path)
+    #expect(try await runner.isAvailable())
+}
+
 @Test func missingCompatibleGitPreservesBrowsingAndIdentifiesPartialRepositoryListings() async throws {
     let folder = try TemporaryFolder()
     let git = try gitExecutableFixture(named: "unsupported-git", in: folder.url, script: "exit 129")
