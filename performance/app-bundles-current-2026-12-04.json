@@ -6,9 +6,9 @@
     "mainExecutableArchitectures": [
       "arm64"
     ],
-    "mainExecutableSHA256": "31ee832ea96d12e86acc08aacbacb05f0a4f3019fcb3e61f8fd8595cb2d5a3fa",
+    "mainExecutableSHA256": "55e426c31ba2486508bd16335da6b85b1af9073ee4ba9a3ddc5088e14921b875",
     "regularFiles": 31,
-    "bytes": 22246687
+    "bytes": 22344181
   },
   {
     "app": "Visual Studio Code",
