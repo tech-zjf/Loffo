@@ -21,6 +21,8 @@ import LoffoProcessing
     private var intent = UUID()
     private var dirty = false
     private var visible = true
+    private var staleSnapshotRetries = 0
+    private static let staleSnapshotRetryLimit = 2
     @Published private(set) var rows = StagingRows()
     @Published private(set) var selection: StagingRow.ID?
     @Published private(set) var presentation: CodePresentation?
@@ -55,6 +57,7 @@ import LoffoProcessing
         snapshot = nil
         opened = nil
         dirty = false
+        staleSnapshotRetries = 0
         splitError = nil
         cursor = 0
         navigation = nil
@@ -115,6 +118,10 @@ import LoffoProcessing
                 }
             } catch {
                 guard version == generation else { return }
+                if Self.isStaleSnapshot(error) {
+                    retryStaleSnapshot()
+                    return
+                }
                 rows = StagingRows()
                 selection = nil
                 self.error = error.localizedDescription
@@ -153,14 +160,36 @@ import LoffoProcessing
                 }
                 guard request == intent else { return }
                 presentation = projected
+                staleSnapshotRetries = 0
                 prepareSplit()
             } catch {
                 guard request == intent else { return }
+                if Self.isStaleSnapshot(error) {
+                    retryStaleSnapshot()
+                    return
+                }
                 self.error = error.localizedDescription
             }
             loading = false
             comparison = nil
         }
+    }
+
+    private func retryStaleSnapshot() {
+        guard staleSnapshotRetries < Self.staleSnapshotRetryLimit else {
+            error = WorkspaceFailure.stagingChanged.localizedDescription
+            loading = false
+            return
+        }
+        staleSnapshotRetries += 1
+        invalidate()
+        refresh()
+    }
+
+    private static func isStaleSnapshot(_ error: Error) -> Bool {
+        guard let failure = error as? WorkspaceFailure else { return false }
+        if case .stagingChanged = failure { return true }
+        return false
     }
 
     func setSplit(_ enabled: Bool) {

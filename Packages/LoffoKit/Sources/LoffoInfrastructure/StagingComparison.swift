@@ -36,7 +36,7 @@ extension LocalWorkspace: WorkspaceStagingReading {
     }
 
     fileprivate static var stagingChanged: WorkspaceFailure {
-        .unavailable("The staging comparison changed. Refresh Changes and select the file again.")
+        .stagingChanged
     }
 
     private func text(from source: StagingPair.Source, in opened: OpenedWorkspaceRoot, git: GitRunner)

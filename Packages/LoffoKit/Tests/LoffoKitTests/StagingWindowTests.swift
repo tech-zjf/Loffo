@@ -95,28 +95,41 @@ import Testing
         await model.open(root)
         model.setDiff(true)
     }
-    func until(_ condition: () -> Bool) async throws {
+    func until(_ description: String, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(condition())
+        let diagnostics = [
+            description,
+            "reviewer refreshing=\(reviewer.isRefreshingFiles)",
+            "editor refreshing=\(editor.isRefreshingFiles)",
+            "reviewer error=\(reviewer.error ?? "none")",
+            "editor error=\(editor.error ?? "none")",
+            "reviewer staging=\(reviewer.staging.error ?? "none")",
+            "editor staging=\(editor.staging.error ?? "none")",
+        ].joined(separator: "; ")
+        try #require(condition(), Comment(rawValue: diagnostics))
     }
-    try await until { !editor.isRefreshingFiles && !reviewer.isRefreshingFiles }
+    try await until("initial file scans") { !editor.isRefreshingFiles && !reviewer.isRefreshingFiles }
     reviewer.setStagingPresented(true)
     editor.setStagingPresented(true)
     let first = reviewer.staging
     let second = editor.staging
-    try await until { first.presentation != nil && second.presentation != nil }
+    try await until("initial staged presentations") {
+        first.presentation != nil && second.presentation != nil
+    }
     let unstaged = try #require(second.rows.sections[.unstaged]?.first?.id)
     second.select(unstaged)
-    try await until { second.presentation?.text.contains("worktree") == true }
+    try await until("unstaged presentation") { second.presentation?.text.contains("worktree") == true }
     #expect(first.selection?.group == .staged && first.presentation?.text.contains("worktree") == false)
     try Data("simultaneous observer\n".utf8).write(to: file)
-    try await until {
+    try await until("both windows observe external edit") {
         first.presentation?.text.contains("committed") == true
             && second.presentation?.text.contains("simultaneous observer") == true
     }
     reviewer.close()
     try Data("surviving window\n".utf8).write(to: file)
-    try await until { second.presentation?.text.contains("surviving window") == true }
+    try await until("surviving window observes next edit") {
+        second.presentation?.text.contains("surviving window") == true
+    }
     #expect(first.presentation == nil && !first.active && second.selection == unstaged)
 }

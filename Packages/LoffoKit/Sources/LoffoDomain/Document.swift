@@ -334,6 +334,7 @@ public struct OpenedWorkspaceRoot: Sendable, Hashable {
 public enum WorkspaceFailure: Error, Sendable, LocalizedError {
     case tooLarge, binary, invalidEncoding, workspaceRootChanged, workspaceRootChangedWhileOpening
     case workspaceRootTemporarilyUnavailable
+    case stagingChanged
     case unavailable(String)
     case unsupportedComparison(String)
     case unsupportedAttribute(String)
@@ -353,6 +354,8 @@ public enum WorkspaceFailure: Error, Sendable, LocalizedError {
             DomainStrings.text("The opened folder changed while it was being opened.")
         case .workspaceRootTemporarilyUnavailable:
             DomainStrings.text("The opened folder is no longer available.")
+        case .stagingChanged:
+            DomainStrings.text("The staging comparison changed. Refresh Changes and select the file again.")
         case .unavailable(let reason), .unsupportedComparison(let reason): DomainStrings.text(reason)
         case .unsupportedAttribute(let attribute):
             String(
