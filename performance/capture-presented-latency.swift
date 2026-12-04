@@ -1,0 +1,346 @@
+// Capture input-to-presented-content latency for one already verified editor window.
+// This probe records only selected key timestamps and OCR match results; it never writes frames or recognized text.
+import AppKit
+import ApplicationServices
+import CoreMedia
+import CryptoKit
+import Darwin
+import ScreenCaptureKit
+import Vision
+
+final class FrameOutput: NSObject, SCStreamOutput {
+    let state: CaptureState
+    let resetTarget: String
+    let endTarget: String
+    let ownerPID: pid_t
+    let windowFrame: CGRect
+    let machClock: PresentedLatencyClock
+
+    init(
+        state: CaptureState, resetTarget: String, endTarget: String, ownerPID: pid_t,
+        windowFrame: CGRect, machClock: PresentedLatencyClock
+    ) {
+        self.state = state
+        self.resetTarget = resetTarget
+        self.endTarget = endTarget
+        self.ownerPID = ownerPID
+        self.windowFrame = windowFrame
+        self.machClock = machClock
+    }
+
+    func stream(
+        _ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType
+    ) {
+        guard type == .screen,
+            let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+            let attachment = attachments.first,
+            let rawStatus = attachment[.status] as? Int,
+            let status = SCFrameStatus(rawValue: rawStatus),
+            status == .complete,
+            let displayTimeTicks = attachment[.displayTime] as? UInt64,
+            let displayTime = machClock.nanoseconds(forMachTicks: displayTimeTicks),
+            let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else {
+            state.recordIgnoredFrame()
+            return
+        }
+
+        let started = DispatchTime.now().uptimeNanoseconds
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .fast
+        request.usesLanguageCorrection = false
+        var failed = false
+        var atStart = false
+        var atEnd = false
+        do {
+            try VNImageRequestHandler(cvPixelBuffer: pixelBuffer).perform([request])
+            let recognized = (request.results ?? []).compactMap { result -> String? in
+                guard let candidate = result.topCandidates(1).first else { return nil }
+                return candidate.string
+            }
+            atStart = recognized.contains { $0.localizedCaseInsensitiveContains(resetTarget) }
+            atEnd = recognized.contains { $0.localizedCaseInsensitiveContains(endTarget) }
+        } catch {
+            failed = true
+        }
+        if let action = state.recordFrame(
+            time: displayTime, atStart: atStart, atEnd: atEnd,
+            recognitionNanoseconds: DispatchTime.now().uptimeNanoseconds - started,
+            failed: failed)
+        {
+            let targetPID = ownerPID
+            let targetFrame = windowFrame
+            DispatchQueue.main.async {
+                guard focusedWindowMatches(pid: targetPID, frame: targetFrame) else { return }
+                postCommandKey(action == .scrollToDocumentEnd ? 125 : 126)
+            }
+        }
+    }
+}
+
+func focusedWindowMatches(pid: pid_t, frame expectedFrame: CGRect) -> Bool {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+    let application = AXUIElementCreateApplication(pid)
+    var focusedValue: CFTypeRef?
+    guard
+        AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &focusedValue)
+            == .success,
+        let focusedValue,
+        CFGetTypeID(focusedValue) == AXUIElementGetTypeID()
+    else { return false }
+    let focusedWindow = unsafeDowncast(focusedValue, to: AXUIElement.self)
+    func value(_ attribute: String) -> AXValue? {
+        var result: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(focusedWindow, attribute as CFString, &result) == .success,
+            let result,
+            CFGetTypeID(result) == AXValueGetTypeID()
+        else { return nil }
+        return unsafeDowncast(result, to: AXValue.self)
+    }
+    guard let position = value(kAXPositionAttribute), let size = value(kAXSizeAttribute) else { return false }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position, .cgPoint, &origin), AXValueGetValue(size, .cgSize, &dimensions) else {
+        return false
+    }
+    let actualFrame = CGRect(origin: origin, size: dimensions)
+    return abs(actualFrame.minX - expectedFrame.minX) < 1
+        && abs(actualFrame.minY - expectedFrame.minY) < 1
+        && abs(actualFrame.width - expectedFrame.width) < 1
+        && abs(actualFrame.height - expectedFrame.height) < 1
+}
+
+func postCommandKey(_ keyCode: UInt16) {
+    guard let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false)
+    else { return }
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+}
+
+struct Arguments {
+    let windowID: CGWindowID
+    let resetTarget: String
+    let target: String
+    let seconds: Double
+    let output: URL
+
+    init(_ values: [String]) throws {
+        guard values.count == 9, values[0] == "--window-id", values[2] == "--reset-text",
+            values[4] == "--target-text", values[6] == "--seconds",
+            let window = UInt32(values[1]), window > 0,
+            !values[3].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            !values[5].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let seconds = Double(values[7]), seconds >= 1, seconds <= 3600
+        else {
+            throw NSError(
+                domain: "PresentedLatency", code: 2,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Usage: capture-presented-latency --window-id ID --reset-text TOP_LINE --target-text BOTTOM_LINE --seconds N <output.json>"
+                ])
+        }
+        windowID = window
+        resetTarget = values[3]
+        target = values[5]
+        self.seconds = seconds
+        output = URL(fileURLWithPath: values[8])
+    }
+}
+
+final class EventContext {
+    private let lock = NSLock()
+    private var state: CaptureState?
+    private var keyCode: Int64 = -1
+
+    func install(state: CaptureState, keyCode: Int64) {
+        lock.lock()
+        self.state = state
+        self.keyCode = keyCode
+        lock.unlock()
+    }
+
+    func record(event: CGEvent) {
+        lock.lock()
+        let destination =
+            event.getIntegerValueField(.keyboardEventKeycode) == keyCode
+                && event.flags.contains(.maskCommand) ? state : nil
+        lock.unlock()
+        destination?.recordKey(at: event.timestamp)
+    }
+}
+
+private func keyTapCallback(
+    _ proxy: CGEventTapProxy, _ type: CGEventType, _ event: CGEvent, _ userInfo: UnsafeMutableRawPointer?
+) -> Unmanaged<CGEvent>? {
+    if type == .keyDown, let userInfo {
+        Unmanaged<EventContext>.fromOpaque(userInfo).takeUnretainedValue().record(event: event)
+    }
+    return Unmanaged.passUnretained(event)
+}
+
+func runEventTapLoop(for seconds: Double, ownerPID: pid_t) throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID else {
+            throw NSError(
+                domain: "PresentedLatency", code: 7,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Target application lost keyboard focus during capture; discard this run"
+                ])
+        }
+        _ = CFRunLoopRunInMode(.defaultMode, 0.05, true)
+    }
+}
+
+@main
+struct PresentedLatencyCapture {
+    static func main() async {
+        do {
+            try await run()
+        } catch {
+            fputs("capture-presented-latency: \(error.localizedDescription)\n", stderr)
+            exit(2)
+        }
+    }
+
+    static func run() async throws {
+        let arguments = try Arguments(Array(CommandLine.arguments.dropFirst()))
+        guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
+            throw NSError(
+                domain: "PresentedLatency", code: 6,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Grant Screen Recording and Accessibility permissions, then restart this tool"
+                ])
+        }
+        guard
+            let window = try await SCShareableContent.excludingDesktopWindows(
+                false, onScreenWindowsOnly: true
+            )
+            .windows.first(where: { $0.windowID == arguments.windowID }),
+            let ownerPID = window.owningApplication?.processID,
+            focusedWindowMatches(pid: ownerPID, frame: window.frame)
+        else {
+            throw NSError(
+                domain: "PresentedLatency", code: 4,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Target window must exist, be on screen and belong to the frontmost application"
+                ])
+        }
+
+        let interval = UInt64(1_000_000_000 / 60)
+        guard let machClock = PresentedLatencyClock() else {
+            throw NSError(
+                domain: "PresentedLatency", code: 8,
+                userInfo: [NSLocalizedDescriptionKey: "Cannot read the system Mach timebase"])
+        }
+        let state = CaptureState(frameIntervalNanoseconds: interval)
+        let eventContext = EventContext()
+        eventContext.install(state: state, keyCode: 125)
+        let mask = CGEventMask(1) << CGEventType.keyDown.rawValue
+        guard
+            let tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                eventsOfInterest: mask, callback: keyTapCallback,
+                userInfo: Unmanaged.passUnretained(eventContext).toOpaque()),
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        else {
+            throw NSError(
+                domain: "PresentedLatency", code: 5,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Cannot create the selected-key event tap; check macOS Input Monitoring permission"
+                ])
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+
+        let configuration = SCStreamConfiguration()
+        configuration.width = max(1, Int(window.frame.width.rounded()))
+        configuration.height = max(1, Int(window.frame.height.rounded()))
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        configuration.queueDepth = 3
+        configuration.capturesAudio = false
+        configuration.showsCursor = false
+        let stream = SCStream(
+            filter: SCContentFilter(desktopIndependentWindow: window),
+            configuration: configuration, delegate: nil)
+        let output = FrameOutput(
+            state: state, resetTarget: arguments.resetTarget, endTarget: arguments.target,
+            ownerPID: ownerPID, windowFrame: window.frame, machClock: machClock)
+        try stream.addStreamOutput(
+            output, type: .screen,
+            sampleHandlerQueue: DispatchQueue(label: "loffo.presented-latency.frames"))
+        try await stream.startCapture()
+        fputs(
+            "Capturing window \(arguments.windowID); automated Command+Up/Down cycles will start when the top line is visible. No keystroke text or image data is saved.\n",
+            stderr)
+        try runEventTapLoop(for: arguments.seconds, ownerPID: ownerPID)
+        try await stream.stopCapture()
+        CGEvent.tapEnable(tap: tap, enable: false)
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+
+        let finished = state.finish()
+        let valid = finished.observations.filter(\.valid).compactMap(\.latencyMilliseconds)
+        let report: [String: Any] = [
+            "schemaVersion": 1,
+            "method":
+                "Mach-tick-converted ScreenCaptureKit displayTime plus nanosecond CGEvent timestamp and per-complete-frame Vision OCR",
+            "clockConversion": [
+                "machTimebaseNumerator": machClock.numerator,
+                "machTimebaseDenominator": machClock.denominator,
+                "displayTimeInputUnit": "mach-absolute-time-ticks",
+                "eventTimestampUnit": "nanoseconds-since-startup",
+                "normalizedUnit": "nanoseconds-since-startup",
+            ],
+            "windowID": arguments.windowID,
+            "ownerPID": ownerPID,
+            "inputSequence": ["Command+Up to reset", "Command+Down to measure"],
+            "resetTextSHA256": SHA256.hash(data: Data(arguments.resetTarget.utf8))
+                .map { String(format: "%02x", $0) }.joined(),
+            "targetTextSHA256": SHA256.hash(data: Data(arguments.target.utf8))
+                .map { String(format: "%02x", $0) }.joined(),
+            "durationSeconds": arguments.seconds,
+            "captureFPS": 60,
+            "frameSummary": finished.summary,
+            "validObservationCount": valid.count,
+            "invalidObservationCount": finished.observations.count - valid.count,
+            "latencyMilliseconds": [
+                "p50": Double(percentile(valid.map { UInt64($0 * 1_000_000) }, 0.50)) / 1_000_000,
+                "p95": Double(percentile(valid.map { UInt64($0 * 1_000_000) }, 0.95)) / 1_000_000,
+                "p99": Double(percentile(valid.map { UInt64($0 * 1_000_000) }, 0.99)) / 1_000_000,
+            ],
+            "observations": finished.observations.map { observation in
+                [
+                    "inputTimeNanoseconds": observation.inputTimeNanoseconds,
+                    "presentedTimeNanoseconds": observation.presentedTimeNanoseconds as Any? ?? NSNull(),
+                    "latencyMilliseconds": observation.latencyMilliseconds as Any? ?? NSNull(),
+                    "valid": observation.valid,
+                    "reason": observation.reason as Any? ?? NSNull(),
+                ] as [String: Any]
+            },
+            "acceptanceNote": valid.count >= 1_000 && finished.observations.count == valid.count
+                ? "eligible-for-reviewed-run"
+                : "requires-at-least-1000-valid-observations-without-invalid-triggers",
+        ]
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        let descriptor = open(arguments.output.path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR)
+        guard descriptor >= 0 else {
+            throw NSError(
+                domain: NSPOSIXErrorDomain, code: Int(errno),
+                userInfo: [NSFilePathErrorKey: arguments.output.path])
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try handle.write(contentsOf: data)
+        try handle.close()
+        print(
+            "valid=\(valid.count) invalid=\(finished.observations.count - valid.count) output=\(arguments.output.path)"
+        )
+    }
+}

@@ -33,12 +33,12 @@ import Testing
     #expect(defaults.data(forKey: "Loffo.editorThemeJSON") == encoded)
 
     try encoded.write(to: url)
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     let lateImport = Task { try await settings.importFile(url) }
     for _ in 0..<200 where await admission.queuedJobs == 0 { try await Task.sleep(for: .milliseconds(5)) }
     let queued = await admission.queuedJobs
     settings.reset()
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     #expect(queued == 1)
     await #expect(throws: CancellationError.self) { try await lateImport.value }
     #expect(settings.theme == .standard)

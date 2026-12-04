@@ -60,6 +60,8 @@ struct PopoverPlacement {
 private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let arrowEdge: Edge
+    let accessibilityTitle: String?
+    let cornerRadius: CGFloat
     let content: () -> Panel
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -76,6 +78,8 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     func updateNSView(_ view: PopoverAnchorView, context: Context) {
         context.coordinator.binding = $isPresented
         context.coordinator.arrowEdge = arrowEdge
+        context.coordinator.accessibilityTitle = accessibilityTitle
+        context.coordinator.cornerRadius = cornerRadius
         context.coordinator.content = content
         context.coordinator.showIfNeeded(anchor: view)
     }
@@ -88,6 +92,8 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     @MainActor final class Coordinator {
         var binding: Binding<Bool>?
         var arrowEdge: Edge = .top
+        var accessibilityTitle: String?
+        var cornerRadius: CGFloat = LoffoMetrics.cardRadius
         var content: (() -> Panel)?
         private var panel: PopoverWindow?
         private var host: NSHostingView<LoffoPopoverSurface<Panel>>?
@@ -115,7 +121,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                 let maximumSize = Self.maximumPopoverSize(in: visibleFrame)
                 let host = NSHostingView(
                     rootView: LoffoPopoverSurface(
-                        edge: .top, maximumSize: maximumSize, content: content))
+                        edge: .top, maximumSize: maximumSize, cornerRadius: cornerRadius, content: content))
                 let panel = PopoverWindow(
                     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
                     defer: false)
@@ -170,6 +176,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                     return event
                 }
             }
+            panel?.setAccessibilityTitle(accessibilityTitle)
             reposition()
             panel?.orderFront(nil)
         }
@@ -205,7 +212,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
             let visibleSize = bounds.size
             let maximumSize = Self.maximumPopoverSize(in: bounds)
             host.rootView = LoffoPopoverSurface(
-                edge: edge, maximumSize: maximumSize, content: content)
+                edge: edge, maximumSize: maximumSize, cornerRadius: cornerRadius, content: content)
             var size = host.fittingSize
             size.width = min(size.width, min(visibleSize.width, maximumSize.width + 5))
             size.height = min(size.height, min(visibleSize.height, maximumSize.height + 5))
@@ -213,7 +220,8 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                 anchor: anchorRect, size: size, visibleFrame: bounds, preferredEdge: edge)
             if placement.edge != edge {
                 host.rootView = LoffoPopoverSurface(
-                    edge: placement.edge, maximumSize: maximumSize, content: content)
+                    edge: placement.edge, maximumSize: maximumSize, cornerRadius: cornerRadius,
+                    content: content)
             }
             panel.setFrame(placement.frame, display: true)
         }
@@ -262,8 +270,14 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
 extension View {
     /// Anchors an application-styled panel to the source view and keeps it within the visible part of the parent window.
     public func loffoPopover<Content: View>(
-        isPresented: Binding<Bool>, arrowEdge: Edge = .top, @ViewBuilder content: @escaping () -> Content
+        isPresented: Binding<Bool>, arrowEdge: Edge = .top, accessibilityTitle: String? = nil,
+        cornerRadius: CGFloat = LoffoMetrics.cardRadius,
+        @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        background(PopoverAnchor(isPresented: isPresented, arrowEdge: arrowEdge, content: content))
+        background(
+            PopoverAnchor(
+                isPresented: isPresented, arrowEdge: arrowEdge, accessibilityTitle: accessibilityTitle,
+                cornerRadius: cornerRadius,
+                content: content))
     }
 }

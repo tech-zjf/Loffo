@@ -1,0 +1,230 @@
+import Combine
+import Foundation
+import LoffoDomain
+import LoffoProcessing
+
+/// Window-owned selection and snapshots. The workspace's listing queue coalesces filesystem invalidations.
+@MainActor final class StagingSession: ObservableObject {
+    let reader: (any WorkspaceStagingReading)?
+    private let diff: any DiffComputing
+    private let admission: WorkAdmission
+    private(set) var opened: OpenedWorkspaceRoot?
+    private var snapshot: StagingSnapshot?
+    private var listing: Task<Void, Never>?
+    private var comparison: Task<Void, Never>?
+    private var generation = UUID()
+    private var splitWorker: Task<Void, Never>?
+    private var wantsSplit = false
+    @Published private(set) var splitError: String?
+    @Published private(set) var cursor = 0
+    @Published private(set) var navigation: CodeNavigation?
+    private var intent = UUID()
+    private var dirty = false
+    private var visible = true
+    private var staleSnapshotRetries = 0
+    private static let staleSnapshotRetryLimit = 2
+    @Published private(set) var rows = StagingRows()
+    @Published private(set) var selection: StagingRow.ID?
+    @Published private(set) var presentation: CodePresentation?
+    @Published private(set) var error: String?
+    @Published private(set) var loading = false
+    @Published private(set) var active = false
+
+    init(reader: (any WorkspaceStagingReading)?, diff: any DiffComputing, admission: WorkAdmission) {
+        self.reader = reader
+        self.diff = diff
+        self.admission = admission
+    }
+
+    func open(_ root: OpenedWorkspaceRoot) {
+        guard reader != nil else { return }
+        close()
+        opened = root
+        active = true
+        invalidate()
+        refresh(explicit: true)
+    }
+
+    func close() {
+        generation = UUID()
+        intent = UUID()
+        listing?.cancel()
+        listing = nil
+        splitWorker?.cancel()
+        splitWorker = nil
+        comparison?.cancel()
+        comparison = nil
+        snapshot = nil
+        opened = nil
+        dirty = false
+        staleSnapshotRetries = 0
+        splitError = nil
+        cursor = 0
+        navigation = nil
+        if active {
+            active = false
+            rows = StagingRows()
+            selection = nil
+            presentation = nil
+            loading = false
+            error = nil
+        }
+    }
+
+    func setVisible(_ value: Bool) {
+        visible = value
+        if value { refresh() } else if active { invalidate() }
+    }
+
+    func invalidate() {
+        guard active else { return }
+        generation = UUID()
+        dirty = true
+        splitError = nil
+        intent = UUID()
+        splitWorker?.cancel()
+        comparison?.cancel()
+        snapshot = nil
+        presentation = nil
+        error = nil
+        loading = true
+    }
+
+    func refresh(explicit: Bool = false) {
+        guard visible || explicit, dirty, listing == nil, let reader, let opened else { return }
+        dirty = false
+        let version = generation
+        listing = Task {
+            defer {
+                if !Task.isCancelled {
+                    listing = nil
+                    refresh()
+                }
+            }
+            do {
+                let current = try await reader.stagingSnapshot(in: opened)
+                guard version == generation else { return }
+                let projected = try await admission.run(
+                    memory: .estimate(max(65_536, current.listing.records.count * 2048))
+                ) { try StagingRows(current) }
+                guard version == generation else { return }
+                snapshot = current
+                rows = projected
+                if let next = projected.selection(afterReplacing: selection) {
+                    select(next)
+                } else {
+                    selection = nil
+                    loading = false
+                }
+            } catch {
+                guard version == generation else { return }
+                if Self.isStaleSnapshot(error) {
+                    retryStaleSnapshot()
+                    return
+                }
+                rows = StagingRows()
+                selection = nil
+                self.error = error.localizedDescription
+                loading = false
+            }
+        }
+    }
+
+    func select(_ id: StagingRow.ID) {
+        guard active, let row = rows.byID[id], let reader else { return }
+        splitWorker?.cancel()
+        comparison?.cancel()
+        intent = UUID()
+        let request = intent
+        cursor = 0
+        navigation = nil
+        splitError = nil
+        selection = id
+        presentation = nil
+        error = nil
+        loading = true
+        // A click or Return during a refresh sets the intent for the incoming snapshot.
+        guard let snapshot else { return }
+        comparison = Task {
+            do {
+                let input = try await reader.stagingComparison(
+                    id.group == .staged ? .staged : .unstaged, record: row.record, in: snapshot)
+                guard request == intent else { return }
+                let result = try await diff.compare(before: input.before, after: input.after)
+                guard request == intent else { return }
+                let bytes = (input.before.utf8.count + input.after.utf8.count) * 4 + result.lines.count * 192
+                let projected = try await admission.run(bytes: 8 * 1_024 * 1_024 + bytes) {
+                    try TextLimits.validatePresentationRows(result.lines.lazy.map(\.text))
+                    let unified = try UnifiedProjection.cancellable(result: result)
+                    return CodePresentation(result: result, unified: unified)
+                }
+                guard request == intent else { return }
+                presentation = projected
+                staleSnapshotRetries = 0
+                prepareSplit()
+            } catch {
+                guard request == intent else { return }
+                if Self.isStaleSnapshot(error) {
+                    retryStaleSnapshot()
+                    return
+                }
+                self.error = error.localizedDescription
+            }
+            loading = false
+            comparison = nil
+        }
+    }
+
+    private func retryStaleSnapshot() {
+        guard staleSnapshotRetries < Self.staleSnapshotRetryLimit else {
+            error = WorkspaceFailure.stagingChanged.localizedDescription
+            loading = false
+            return
+        }
+        staleSnapshotRetries += 1
+        invalidate()
+        refresh()
+    }
+
+    private static func isStaleSnapshot(_ error: Error) -> Bool {
+        guard let failure = error as? WorkspaceFailure else { return false }
+        if case .stagingChanged = failure { return true }
+        return false
+    }
+
+    func setSplit(_ enabled: Bool) {
+        guard wantsSplit != enabled else { return }
+        wantsSplit = enabled
+        splitWorker?.cancel()
+        splitError = nil
+        if enabled {
+            prepareSplit()
+        } else if let current = presentation {
+            presentation = current.withSideBySide(nil)
+        }
+    }
+
+    private func prepareSplit() {
+        guard wantsSplit, let current = presentation, let result = current.diff else { return }
+        splitWorker = Task {
+            do {
+                let projection = try await admission.run(
+                    bytes: current.estimatedCacheBytes + result.lines.count * 256
+                ) {
+                    try SideBySideProjection.cancellable(result: result)
+                }
+                guard !Task.isCancelled, presentation?.id == current.id else { return }
+                presentation = current.withSideBySide(projection)
+            } catch {
+                guard !Task.isCancelled, presentation?.id == current.id else { return }
+                splitError = error.localizedDescription
+            }
+        }
+    }
+
+    func navigate(_ delta: Int) {
+        guard let starts = presentation?.hunkStarts, !starts.isEmpty else { return }
+        cursor = (cursor + delta % starts.count + starts.count) % starts.count
+        navigation = CodeNavigation(line: starts[cursor])
+    }
+}

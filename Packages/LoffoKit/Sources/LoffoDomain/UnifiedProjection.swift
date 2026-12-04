@@ -70,6 +70,9 @@ public struct UnifiedProjection: Sendable {
         var cursor = 0
         var text = ""
         var textBytes = 0
+        var oldEnd = 0
+        var newEnd = 0
+        var hunkOrigin = (old: 0, new: 0)
         for index in lines.indices {
             if index.isMultiple(of: 1_024) { try check() }
             let line = lines[index]
@@ -78,17 +81,25 @@ public struct UnifiedProjection: Sendable {
             defer { rawOffset += length }
             if hunkIndex < hunks.count, index == hunks[hunkIndex].upperBound { hunkIndex += 1 }
             let hunk = hunkIndex < hunks.count ? hunks[hunkIndex] : nil
+            let before = (old: oldEnd, new: newEnd)
+            if line.kind != .added { oldEnd += 1 }
+            if line.kind != .removed { newEnd += 1 }
             guard expanded || hunks.isEmpty || hunk?.contains(index) == true else { continue }
             if index == hunk?.lowerBound {
                 hunkStarts.append(rows.count)
                 if !expanded {
-                    let heading = "@@ −\(line.oldNumber ?? 0) +\(line.newNumber ?? 0) @@"
-                    rows.append(PresentedLine(line: nil, heading: heading))
+                    hunkOrigin = before
+                    rows.append(PresentedLine(line: nil))
                     text += "\n"
                     textBytes += 1
                     displayOffset += 1
                     lineStarts.append(displayOffset)
                 }
+            }
+            if !expanded, index + 1 == hunk?.upperBound, let headingRow = hunkStarts.last {
+                let old = Self.rangeLabel(after: hunkOrigin.old, through: oldEnd)
+                let new = Self.rangeLabel(after: hunkOrigin.new, through: newEnd)
+                rows[headingRow] = PresentedLine(line: nil, heading: "@@ −\(old) +\(new) @@")
             }
             rows.append(PresentedLine(line: line))
             text += display.text
@@ -122,6 +133,14 @@ public struct UnifiedProjection: Sendable {
         estimatedCacheBytes =
             diffLineBytes + textBytes * 4 + rows.count * 128 + spans.count * 48
             + lineStarts.count * MemoryLayout<Int>.stride
+    }
+
+    /// A zero-length side starts at the preceding line; nonempty ranges start one line later.
+    private static func rangeLabel(after previous: Int, through last: Int) -> String {
+        let count = last - previous
+        if count == 0 { return "\(previous),0" }
+        if count == 1 { return "\(last)" }
+        return "\(previous + 1),\(count)"
     }
 
     public static func copy(range: NSRange, rows: [PresentedLine]) -> String {

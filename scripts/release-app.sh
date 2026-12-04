@@ -58,7 +58,11 @@ build=$(git rev-list --count HEAD)
 LOFFO_RELEASE_VERSION=$version LOFFO_RELEASE_BUILD=$build LOFFO_BUILD_OUTPUT="$work/app" \
     scripts/build-app.sh distribution
 app="$work/app/Loffo.app"
-architecture=$(lipo -archs "$app/Contents/MacOS/Loffo" | tr ' ' '-')
+architecture=$(lipo -archs "$app/Contents/MacOS/Loffo")
+if [ "$architecture" != arm64 ]; then
+    echo 'This distribution targets Apple silicon. Build on an arm64 Mac.' >&2
+    exit 1
+fi
 
 notary_options=(--keychain-profile "$LOFFO_NOTARY_PROFILE")
 if [ -n "${LOFFO_CODESIGN_KEYCHAIN:-}" ]; then
@@ -82,16 +86,14 @@ xcrun stapler staple "$app"
 archive="Loffo-${tag#v}-$architecture.zip"
 mkdir "$work/artifacts"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$work/artifacts/$archive"
-ditto -x -k "$work/artifacts/$archive" "$work/expanded"
-expanded_app="$work/expanded/Loffo.app"
-xcrun stapler validate "$expanded_app"
-codesign --verify --deep --strict "$expanded_app"
-/usr/bin/syspolicy_check distribution "$expanded_app"
+executable_sum=$(shasum -a 256 "$app/Contents/MacOS/Loffo")
 (
     cd "$work/artifacts"
     shasum -a 256 "$archive" > SHA256SUMS
-    printf 'Tag: %s\nCommit: %s\nBundle build: %s\nArchitecture: %s\nNotarization: %s\n' \
-        "$tag" "$revision" "$build" "$architecture" "$submission" > BUILD-INFO.txt
+    printf 'Tag: %s\nCommit: %s\nBundle build: %s\nArchitecture: %s\nNotarization: %s\nExecutable SHA-256: %s\n' \
+        "$tag" "$revision" "$build" "$architecture" "$submission" "${executable_sum%% *}" > BUILD-INFO.txt
 )
+read -r archive_hash _ < "$work/artifacts/SHA256SUMS"
+python3 scripts/verify-release-archive.py "$work/artifacts" "$tag" "$revision" --expected-archive-sha256 "$archive_hash"
 mv "$work/artifacts" "$destination"
 printf '%s\n' "$destination"

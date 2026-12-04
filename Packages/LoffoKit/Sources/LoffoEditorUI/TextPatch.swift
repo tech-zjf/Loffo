@@ -70,12 +70,14 @@ struct TextPatch: Sendable {
 
 /// Keep the logical top line stable when external tools insert/delete lines above it.
 struct ScrollAnchor: Sendable {
+    let line: Int
     let utf16Offset: Int
     let intraLine: Double
     static func capture(lineStarts: [Int], y: Double) -> ScrollAnchor {
         let line = min(lineStarts.count - 1, max(0, Int((y - 4) / Double(LoffoMetrics.line))))
         return ScrollAnchor(
-            utf16Offset: lineStarts[line], intraLine: y - Double(line) * Double(LoffoMetrics.line))
+            line: line, utf16Offset: lineStarts[line], intraLine: y - Double(line) * Double(LoffoMetrics.line)
+        )
     }
 
     func restoredY(lineStarts: [Int], patch: TextPatch) -> Double {

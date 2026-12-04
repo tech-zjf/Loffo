@@ -5,43 +5,6 @@ import LoffoProcessing
 import OSLog
 import SwiftUI
 
-public enum CodeDiffSide: Sendable, Hashable {
-    case before
-    case after
-}
-
-/// Window-owned vertical viewport link; each editor keeps its independent horizontal offset.
-@MainActor public final class LinkedEditorViewport {
-    private weak var before: NSScrollView?
-    private weak var after: NSScrollView?
-    private var isSynchronizing = false
-
-    public init() {}
-
-    func attach(_ scroll: NSScrollView, side: CodeDiffSide) {
-        switch side {
-        case .before: before = scroll
-        case .after: after = scroll
-        }
-        synchronize(from: scroll, side: side)
-    }
-
-    func synchronize(from source: NSScrollView, side: CodeDiffSide) {
-        guard !isSynchronizing else { return }
-        let target: NSScrollView?
-        switch side {
-        case .before: target = after
-        case .after: target = before
-        }
-        guard let target, target !== source else { return }
-        isSynchronizing = true
-        defer { isSynchronizing = false }
-        var origin = target.contentView.bounds.origin
-        origin.y = source.contentView.bounds.minY
-        EditorSurface.scrollDocument(in: target, to: origin)
-    }
-}
-
 public struct CodeEditor: NSViewRepresentable {
     public let presentation: CodePresentation
     public let navigation: CodeNavigation?
@@ -170,7 +133,9 @@ public struct CodeEditor: NSViewRepresentable {
             self.surface = surface
             self.diffSide = diffSide
             self.viewportLink = viewportLink
-            if let diffSide, let viewportLink { viewportLink.attach(scroll, side: diffSide) }
+            if let diffSide, let viewportLink {
+                viewportLink.attach(scroll, side: diffSide, restoresPosition: readingSession != nil)
+            }
             textView = text
             scrollView = scroll
             self.ruler = ruler
@@ -264,13 +229,12 @@ public struct CodeEditor: NSViewRepresentable {
             let previousStarts = lineStarts
             let scrollY = Double(scrollView?.contentView.bounds.minY ?? 0)
             let cost = max(64 * 1_024, next.estimatedCacheBytes)
-            let contentKey = EditorContentIndexKey(presentationID: next.id, side: diffSide)
-            preparationTask = Task { [weak self, processingAdmission, contentIndexCache] in
+            preparationTask = Task { [weak self, processingAdmission, contentIndexCache, diffSide] in
                 do {
                     let index = try await contentIndexCache.index(
-                        for: next, key: contentKey, estimatedBytes: cost,
+                        for: next, side: diffSide, estimatedBytes: cost,
                         currentReadingLineStarts: sameReadingContent ? previousStarts : nil)
-                    let update: (TextPatch?, (CGPoint, NSRange)?)
+                    let update: (TextPatch?, EditorReadingSession.Restoration?)
                     if sameReadingContent, savedPosition == nil {
                         update = (nil, nil)
                     } else if isInitialPresentation, savedPosition == nil,
@@ -306,27 +270,22 @@ public struct CodeEditor: NSViewRepresentable {
                         self.apply(
                             next, patch: patch,
                             restoredY: anchor.restoredY(lineStarts: index.lineStarts, patch: patch),
-                            capturedY: scrollY, starts: index.lineStarts, index: index.syntax)
+                            capturedY: scrollY, starts: index.lineStarts, index: index.syntax,
+                            restoration: restoredPosition)
                     } else {
                         self.current = next
                         self.syntaxIndex = index.syntax
                         self.decoratedRange = nil
                         self.decorate()
                     }
-                    if let restoredPosition, let savedPosition, let text = self.textView,
-                        let scroll = self.scrollView
-                    {
+                    if let savedPosition {
                         self.readingSession?.position = nil
                         self.lastNavigation = savedPosition.navigationID
-                        text.setSelectedRange(restoredPosition.1)
-                        if savedPosition.hadFocus, let window = text.window,
-                            !(window.firstResponder is NSTextView)
-                        {
-                            window.makeFirstResponder(text)
-                        }
-                        EditorSurface.scrollDocument(in: scroll, to: restoredPosition.0)
-                        self.relocateViewport()
-                        self.decorate()
+                    }
+                    if isInitialPresentation, let diffSide {
+                        self.viewportLink?.didPresent(
+                            side: diffSide, hasSourceLine: savedPosition?.hasSourceLine ?? false,
+                            hadFocus: savedPosition?.hadFocus ?? false)
                     }
                     self.applyNavigationIfReady()
                     self.finishPreparation(requestID)
@@ -349,7 +308,7 @@ public struct CodeEditor: NSViewRepresentable {
         }
         private func apply(
             _ next: CodePresentation, patch: TextPatch, restoredY: Double, capturedY: Double, starts: [Int],
-            index: SyntaxSpanIndex
+            index: SyntaxSpanIndex, restoration: EditorReadingSession.Restoration?
         ) {
             let interval = signposter.beginInterval("presentationApplied")
             defer { signposter.endInterval("presentationApplied", interval) }
@@ -357,7 +316,9 @@ public struct CodeEditor: NSViewRepresentable {
             let selection = text.selectedRange()
             var scroll = scrollView?.contentView.bounds.origin ?? .zero
             // If the user scrolled while a patch was computed, do not undo that input.
-            if abs(Double(scroll.y) - capturedY) < 0.5 { scroll.y = CGFloat(restoredY) }
+            if abs(Double(scroll.y) - capturedY) < 0.5 {
+                scroll.y = restoration?.origin.y ?? CGFloat(restoredY)
+            }
             // Establish the document extent before changing the text storage. Otherwise TextKit
             // may lay out every paragraph while the document still has its old viewport-sized frame.
             ruler?.lineCount = starts.count
@@ -380,7 +341,7 @@ public struct CodeEditor: NSViewRepresentable {
             let modeChanged = (current?.diff == nil) != (next.diff == nil)
             surface?.gutterWidth = diffSide == nil ? (next.diff == nil ? 48 : 118) : 70
             surface?.diffSide = diffSide
-            if modeChanged { scroll.x = 0 }
+            if let restoration { scroll.x = restoration.origin.x } else if modeChanged { scroll.x = 0 }
             storage.endEditing()
             current = next
             syntaxIndex = index
@@ -390,12 +351,23 @@ public struct CodeEditor: NSViewRepresentable {
             text.needsDisplay = true
             ruler?.diffLines = next.diff?.lines
             ruler?.displayRows = next.rows
-            let newStart = patch.map(selection.location)
-            let newEnd = patch.map(selection.location + selection.length)
+            let newStart = restoration?.selection.location ?? patch.map(selection.location)
+            let newEnd = restoration.map { NSMaxRange($0.selection) } ?? patch.map(NSMaxRange(selection))
             text.setSelectedRange(
                 NSRange(
                     location: min(newStart, storage.length),
                     length: max(0, min(newEnd, storage.length) - min(newStart, storage.length))))
+            if restoration?.hadFocus == true, let window = text.window,
+                !(window.firstResponder is NSTextView)
+            {
+                window.makeFirstResponder(text)
+            }
+            if restoration != nil {
+                // Resolve the new gutter and clip dimensions before TextKit estimates the restored fragment.
+                surface?.needsLayout = true
+                surface?.layoutSubtreeIfNeeded()
+                text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            }
             if let scrollView { EditorSurface.scrollDocument(in: scrollView, to: scroll) }
             ruler?.needsDisplay = true
             surface?.needsDisplay = true
@@ -478,9 +450,13 @@ public struct CodeEditor: NSViewRepresentable {
         func disconnect() {
             if let readingSession, let current, let textView, let scrollView {
                 let origin = scrollView.contentView.bounds.origin
+                let anchor = ScrollAnchor.capture(lineStarts: lineStarts, y: origin.y)
+                let rows = current.rows
+                let hasSource =
+                    rows.flatMap { $0.indices.contains(anchor.line) ? $0[anchor.line].line : nil } != nil
                 readingSession.position = EditorReadingSession.Position(
                     text: current.text, contentID: current.readingContentID ?? current.id,
-                    anchor: .capture(lineStarts: lineStarts, y: origin.y), horizontalOffset: origin.x,
+                    anchor: anchor, hasSourceLine: hasSource, horizontalOffset: origin.x,
                     selection: textView.selectedRange(),
                     hadFocus: textView.window?.firstResponder === textView || textView.focusedWhenDetached,
                     navigationID: lastNavigation)

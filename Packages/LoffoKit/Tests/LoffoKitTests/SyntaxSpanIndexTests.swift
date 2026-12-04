@@ -12,10 +12,9 @@ import Testing
     let text = (0..<5_000).map { "let value\($0) = \($0)\n" }.joined()
     let syntax = [SyntaxSpan(range: NSRange(location: 0, length: 3), kind: .keyword)]
     let presentation = CodePresentation(text: text, syntax: syntax, id: id)
-    let key = EditorContentIndexKey(presentationID: id, side: nil)
 
-    async let first = cache.index(for: presentation, key: key, estimatedBytes: 1_024 * 1_024)
-    async let second = cache.index(for: presentation, key: key, estimatedBytes: 1_024 * 1_024)
+    async let first = cache.index(for: presentation, estimatedBytes: 1_024 * 1_024)
+    async let second = cache.index(for: presentation, estimatedBytes: 1_024 * 1_024)
     let (firstIndex, secondIndex) = try await (first, second)
 
     #expect(firstIndex.lineStarts == secondIndex.lineStarts)
@@ -26,6 +25,32 @@ import Testing
     #expect(await admission.activeJobs == 0)
 }
 
+@Test func reopenedReadingWindowsReuseOnlyIdenticalTextAndHighlightInputs() async throws {
+    let cache = EditorContentIndexCache(admission: WorkAdmission())
+    let url = URL(fileURLWithPath: "/project/reader.swift")
+    let text = TextSnapshot(url: url, version: 1, text: "let\nx")
+    let range = NSRange(location: 0, length: 3)
+    let highlights = SyntaxHighlights(spans: [.init(range: range, kind: .keyword)], isLimited: false)
+    let first = CodePresentation(reading: text, highlights: highlights)
+    let reopened = CodePresentation(reading: text, highlights: highlights)
+    #expect(first.id != reopened.id)
+    _ = try await cache.index(for: first, estimatedBytes: 1024)
+    let shared = try await cache.index(for: reopened, estimatedBytes: 1024)
+    #expect(shared.lineStarts == [0, 4])
+    #expect(await cache.diagnosticBuildCount == 1)
+
+    let limited = SyntaxHighlights(spans: [.init(range: range, kind: .comment)], isLimited: true)
+    let changedSyntax = CodePresentation(reading: text, highlights: limited)
+    let different = try await cache.index(for: changedSyntax, estimatedBytes: 1024)
+    #expect(changedSyntax.syntaxLimited)
+    #expect(different.syntax.intersecting(range, storageLength: 5).map(\.kind) == [.comment])
+    let edited = TextSnapshot(url: url, version: 2, text: "long first\nx")
+    let differentText = CodePresentation(reading: edited, highlights: highlights)
+    let other = try await cache.index(for: differentText, estimatedBytes: 1024)
+    #expect(other.lineStarts == [0, 11])
+    #expect(await cache.diagnosticBuildCount == 3)
+}
+
 @Test func editorContentIndexCacheSeparatesDiffSidesAndBoundsEntries() async throws {
     let cache = EditorContentIndexCache(
         admission: WorkAdmission(), maximumBytes: 1_024 * 1_024, maximumEntries: 1)
@@ -33,10 +58,10 @@ import Testing
     let presentation = CodePresentation(text: "before\nafter\n", id: id)
 
     _ = try await cache.index(
-        for: presentation, key: EditorContentIndexKey(presentationID: id, side: .before),
+        for: presentation, side: .before,
         estimatedBytes: 64 * 1_024)
     _ = try await cache.index(
-        for: presentation, key: EditorContentIndexKey(presentationID: id, side: .after),
+        for: presentation, side: .after,
         estimatedBytes: 64 * 1_024)
 
     #expect(await cache.diagnosticBuildCount == 2)
@@ -48,10 +73,9 @@ import Testing
     let cache = EditorContentIndexCache(admission: admission)
     let id = UUID()
     let presentation = CodePresentation(text: (0..<2_000).map { "line \($0)\n" }.joined(), id: id)
-    let key = EditorContentIndexKey(presentationID: id, side: nil)
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     let pending = Task {
-        try await cache.index(for: presentation, key: key, estimatedBytes: 64 * 1_024)
+        try await cache.index(for: presentation, estimatedBytes: 64 * 1_024)
     }
     for _ in 0..<200 where await admission.queuedJobs == 0 {
         try await Task.sleep(for: .milliseconds(2))
@@ -59,12 +83,12 @@ import Testing
     #expect(await admission.queuedJobs == 1)
 
     await cache.discardAll()
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     _ = try await pending.value
     #expect(await cache.cachedEstimatedBytes == 0)
     #expect(await cache.cachedEntryCount == 0)
 
-    _ = try await cache.index(for: presentation, key: key, estimatedBytes: 64 * 1_024)
+    _ = try await cache.index(for: presentation, estimatedBytes: 64 * 1_024)
     #expect(await cache.diagnosticBuildCount == 2)
     #expect(await cache.cachedEstimatedBytes > 0)
 }
@@ -119,7 +143,9 @@ import Testing
     let snapshot = TextSnapshot(url: URL(fileURLWithPath: "/fixture.txt"), version: 1, content: content)
     let plain = CodePresentation(reading: snapshot)
     let refined = CodePresentation(
-        reading: snapshot, syntax: [.init(range: NSRange(location: 0, length: 2), kind: .string)])
+        reading: snapshot,
+        highlights: SyntaxHighlights(
+            spans: [.init(range: NSRange(location: 0, length: 2), kind: .string)], isLimited: false))
     let cache = EditorContentIndexCache(admission: WorkAdmission())
     let decoded = try #require(content.lineStarts)
     #expect(decoded.count == 20_001)
@@ -128,7 +154,6 @@ import Testing
     for presentation in [plain, refined] {
         let index = try await cache.index(
             for: presentation,
-            key: .init(presentationID: presentation.id, side: nil),
             estimatedBytes: presentation.estimatedCacheBytes)
         let sameStorage = decoded.withUnsafeBufferPointer { original in
             index.lineStarts.withUnsafeBufferPointer { $0.baseAddress == original.baseAddress }
@@ -149,7 +174,7 @@ import Testing
             url: URL(fileURLWithPath: "/fixture.txt"), version: 1, content: content))
 
     let index = try await cache.index(
-        for: presentation, key: .init(presentationID: presentation.id, side: nil), estimatedBytes: 1_024)
+        for: presentation, estimatedBytes: 1_024)
 
     #expect(index.lineStarts == [0, 4])
     #expect(presentation.readingUTF16Length == 5)

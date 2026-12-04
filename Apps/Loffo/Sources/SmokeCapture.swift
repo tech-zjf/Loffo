@@ -60,6 +60,7 @@
                             }
                         }
                         if command == "diff" { model?.setDiff(true) }
+                        if command == "reload-changes" { model?.refreshFiles(immediate: true) }
                         if command == "next-change" { model?.navigateHunk(1) }
                         if command == "toggle-context" { model?.toggleContext() }
                         if command == "scroll-right" || command == "scroll-left",
@@ -158,13 +159,24 @@
             Task {
                 for _ in 0..<200 {
                     try? await Task.sleep(for: .milliseconds(100))
-                    guard let model, !model.isUpdating, let presentation = model.presentation,
+                    guard let model else { continue }
+                    let target: String?
+                    if let scope = arguments.firstIndex(of: "--smoke-staging"),
+                        arguments.indices.contains(scope + 1),
+                        let path = arguments.firstIndex(of: "--file"), arguments.indices.contains(path + 1)
+                    {
+                        target =
+                            model.stagingCapture(scope: arguments[scope + 1], path: arguments[path + 1])?.text
+                    } else {
+                        target = model.isUpdating ? nil : model.presentation?.text
+                    }
+                    guard let target,
                         let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
                         let view = window.contentView
                     else { continue }
                     view.layoutSubtreeIfNeeded()
                     let textViews = descendants(view).compactMap { $0 as? NSTextView }
-                    guard textViews.contains(where: { $0.string.utf8.elementsEqual(presentation.text.utf8) }),
+                    guard textViews.contains(where: { $0.string.utf8.elementsEqual(target.utf8) }),
                         model.showsDiff == arguments.contains("--diff")
                     else { continue }
                     // Allow viewport layout to settle before sampling geometry.
@@ -173,7 +185,9 @@
                     if !arguments.contains("--preview-session") { NSApp.terminate(nil) }
                     return
                 }
-                print("SMOKE FAILED: model/native text did not converge; error=\(model?.error ?? "none")")
+                print(
+                    "SMOKE FAILED: model/native text did not converge; error=\(model?.captureError ?? "none")"
+                )
                 if !arguments.contains("--preview-session") { NSApp.terminate(nil) }
             }
         }

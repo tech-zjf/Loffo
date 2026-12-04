@@ -38,37 +38,47 @@ struct CommitGraphIcon: View {
 struct GitGraphTabs: View {
     @ObservedObject var model: WorkspaceModel
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
+            let documentSelected = !model.isGitLogPresented
             Button {
                 model.showDocumentTab()
             } label: {
                 Label(
-                    model.selected.map { ($0 as NSString).lastPathComponent } ?? L10n.text("Changes"),
+                    model.displayedDocumentPath.map { ($0 as NSString).lastPathComponent }
+                        ?? L10n.text("Changes"),
                     systemImage: "doc"
                 )
-                .lineLimit(1).padding(.horizontal, 12).frame(height: 32)
+                .lineLimit(1).padding(.horizontal, 10).frame(height: 32)
+                .foregroundStyle(documentSelected ? LoffoPalette.text : LoffoPalette.secondary)
+                .background(
+                    documentSelected ? LoffoPalette.selection : .clear,
+                    in: RoundedRectangle(cornerRadius: 6))
             }
-            .accessibilityAddTraits(model.isGitLogPresented ? [] : [.isSelected])
-            HStack(spacing: 5) {
+            .accessibilityAddTraits(documentSelected ? [.isSelected] : [])
+            HStack(spacing: 4) {
                 Button {
                     model.setGitLogPresented(true)
                 } label: {
                     HStack(spacing: 5) {
                         CommitGraphIcon(multicolor: true).frame(width: 15, height: 15)
                         Text(L10n.text("Git Graph"))
-                    }.frame(height: 32)
+                    }
+                    .padding(.leading, 10).padding(.trailing, 4)
+                    .frame(height: 32)
+                    .foregroundStyle(model.isGitLogPresented ? LoffoPalette.text : LoffoPalette.secondary)
+                    .background(
+                        model.isGitLogPresented ? LoffoPalette.selection : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
                 }
                 .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
                 Button {
                     model.setGitLogPresented(false)
                 } label: {
-                    Image(systemName: "xmark").frame(width: 22, height: 26)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(LoffoPalette.secondary)
+                        .frame(width: 22, height: 26)
                 }.accessibilityLabel(L10n.text("Close Git Graph")).help(L10n.text("Close Git Graph"))
-            }
-            .padding(.leading, 10).padding(.trailing, 3)
-            .foregroundStyle(model.isGitLogPresented ? LoffoPalette.accent : LoffoPalette.secondary)
-            .overlay(alignment: .bottom) {
-                if model.isGitLogPresented { Rectangle().fill(LoffoPalette.accent).frame(height: 2) }
             }
             Spacer(minLength: 0)
         }.font(.system(size: 11)).buttonStyle(.plain)

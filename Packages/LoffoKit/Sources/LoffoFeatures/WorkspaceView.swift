@@ -7,8 +7,14 @@ import UniformTypeIdentifiers
 
 public struct WorkspaceView: View {
     public static let minimumWindowSize = CGSize(width: 720, height: 540)
+    private static let minimumSplitContentWidth: CGFloat = 680
+    private static let sidebarDividerWidth: CGFloat = 5
+    private static let comparisonInsets: CGFloat = 8
+    public static var minimumDefaultSplitWindowWidth: CGFloat {
+        LoffoMetrics.rail + LoffoMetrics.sidebar + sidebarDividerWidth + comparisonInsets
+            + minimumSplitContentWidth
+    }
     @State private var fitsSplitDiff = true
-    @State private var changeDirectories: [String: String] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var model: WorkspaceModel
     private let markdown: (any MarkdownPreviewing)?
@@ -25,10 +31,6 @@ public struct WorkspaceView: View {
     @State private var outlineState: OutlineState = .preparing
     @State private var filter = ""
     @State private var showsFilter = false
-    @State private var expanded: Set<Substring> = []
-    @State private var visibleFileRows: [FileTreeRow] = []
-    @State private var sidebarMatches: SidebarMatches?
-    @State private var fileTreeScrollView: NSScrollView?
     @State private var isSidebarCollapsed = false
     @State private var sidebarWidth = LoffoMetrics.sidebar
     @State private var sidebarDragOrigin: CGFloat?
@@ -58,14 +60,20 @@ public struct WorkspaceView: View {
 
     public var body: some View {
         HStack(spacing: 0) {
-            navigationRail
+            navigationRail.disabled(model.folderOpenError != nil)
             VStack(spacing: 0) {
                 repositoryHeader
-                if model.displayedRoot == nil { welcome } else { workspace }
+                if let error = model.folderOpenError {
+                    folderRecovery(error: error)
+                } else if model.displayedRoot == nil {
+                    welcome
+                } else {
+                    workspace
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.displayedRoot != nil { statusBar }
+            if model.root != nil { statusBar }
         }
         .overlay {
             if showsFilter {
@@ -88,45 +96,20 @@ public struct WorkspaceView: View {
         .frame(minWidth: Self.minimumWindowSize.width, minHeight: Self.minimumWindowSize.height)
         .ignoresSafeArea()
         .background(
-            WindowVisibility {
-                isWindowVisible = $0
-                model.setVisible($0)
-            }
+            WorkspaceWindowLifecycle(
+                visibilityChanged: {
+                    isWindowVisible = $0
+                    model.setVisible($0)
+                }, closing: model.close)
         )
         .onChange(of: showsHistory) { model.setFileHistoryPresented(showsHistory) }
-        .onChange(of: model.root) {
-            showsHistory = false
-            expanded = FileTreeNode.ancestors(of: model.selected)
-            rebuildVisibleFileRows()
-        }
-        .onChange(of: model.fileTreeRevision) { rebuildVisibleFileRows() }
-        .onChange(of: model.showsDiff) { rebuildVisibleFileRows() }
-        .onChange(of: isSidebarCollapsed) { rebuildVisibleFileRows() }
+        .onChange(of: model.root) { showsHistory = false }
         .onChange(of: usesSideBySideDiff, initial: true) {
             model.setSideBySideEnabled(usesSideBySideDiff && fitsSplitDiff)
         }
-        .task(id: model.showsDiff ? model.quickOpenRevision : nil) {
-            changeDirectories = [:]
-            guard model.showsDiff else { return }
-            let files = model.changedFiles
-            do {
-                let titles = try await model.processingAdmission.run(bytes: max(65_536, files.count * 320)) {
-                    try ChangedFileTitles.distinguishingParents(files)
-                }
-                try Task.checkCancellation()
-                changeDirectories = titles
-            } catch {
-                // Each row can still display its full parent path.
-            }
-        }
-        .onChange(of: model.selected, initial: true) {
+        .onChange(of: model.displayedDocumentPath, initial: true) {
             if model.selected == nil { showsHistory = false }
             copyPathFeedback.reset()
-            let ancestors = FileTreeNode.ancestors(of: model.selected)
-            if !ancestors.isSubset(of: expanded) {
-                expanded.formUnion(ancestors)
-                rebuildVisibleFileRows()
-            }
         }
         .task(id: showsOutline ? model.presentation?.id : nil) {
             await prepareOutline()
@@ -234,7 +217,7 @@ public struct WorkspaceView: View {
         case .hidden: L10n.text("Changes")
         case .checking: L10n.text("Checking for changes")
         case .unavailable: L10n.text("Changes unavailable")
-        case .clean: L10n.text("No changes")
+        case .clean: model.cleanChangesTitle
         case .partial(let count):
             L10n.format("%ld reviewable changes; some paths are unavailable", count)
         case .count(let count):
@@ -242,22 +225,44 @@ public struct WorkspaceView: View {
         }
     }
 
+    private var gitLogButton: some View {
+        Button {
+            model.setGitLogPresented(true)
+        } label: {
+            CommitGraphIcon()
+                .frame(width: 16, height: 16)
+                .padding(.horizontal, 6)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(model.isGitLogPresented ? LoffoPalette.accent : LoffoPalette.secondary)
+        .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
+        .accessibilityLabel(L10n.text("Git Graph"))
+        .help(L10n.text("Git Graph"))
+    }
+
     private var repositoryHeader: some View {
         HStack(spacing: 8) {
             Text(projectDisplayName).font(LoffoTypography.workspaceTitle).foregroundStyle(LoffoPalette.text)
                 .lineLimit(1).truncationMode(.middle).accessibilityLabel(projectDisplayName)
             Spacer(minLength: 0)
-            if model.showsDiff {
-                if isSidebarCollapsed { gitLogButton }
-                if !model.isGitLogPresented { documentToolbarContent(compact: true) }
-            } else {
-                readerToolbarContent
+            if model.folderOpenError == nil {
+                if model.showsDiff {
+                    if isSidebarCollapsed { gitLogButton }
+                    if !model.isGitLogPresented { documentToolbarContent(compact: true) }
+                } else {
+                    readerToolbarContent
+                }
             }
         }.padding(.leading, 28).padding(.trailing, 24).frame(height: LoffoMetrics.header)
     }
 
     private var statusBar: some View {
-        HStack(spacing: 12) {
+        let currentError = model.staging.active ? model.staging.error : model.error
+        let updating =
+            model.isRefreshingFiles || (model.staging.active ? model.staging.loading : model.isUpdating)
+        return HStack(spacing: 12) {
             HStack(spacing: 5) {
                 Image(systemName: "arrow.triangle.branch")
                 Text(L10n.text(model.branchLabel)).lineLimit(1).truncationMode(.middle)
@@ -265,20 +270,27 @@ public struct WorkspaceView: View {
             }
             .accessibilityElement(children: .combine)
 
-            if model.showsDiff {
-                Label(L10n.text(model.baselineLabel), systemImage: "arrow.left.arrow.right")
+            if model.staging.active, let group = model.staging.selection?.group {
+                Text(
+                    L10n.text(
+                        group == .staged
+                            ? "HEAD → Index" : group == .conflicts ? "Conflicts" : "Index → Working Tree")
+                )
+                .lineLimit(1)
+            } else if model.showsDiff, !model.staging.active, let baseline = model.displayedBaselineLabel {
+                Label(L10n.text(baseline), systemImage: "arrow.left.arrow.right")
                     .lineLimit(1)
             }
 
             HStack(spacing: 5) {
                 Circle()
-                    .fill(model.error == nil && model.monitoringAvailable ? LoffoPalette.added : .orange)
+                    .fill(currentError == nil && model.monitoringAvailable ? LoffoPalette.added : .orange)
                     .frame(width: 5, height: 5)
                 Text(
                     L10n.text(
                         !model.monitoringAvailable
                             ? "File monitoring unavailable"
-                            : (model.isUpdating || model.isRefreshingFiles ? "Updating" : "Watching files")
+                            : (updating ? "Updating" : "Watching files")
                     )
                 )
                 .lineLimit(1)
@@ -289,7 +301,7 @@ public struct WorkspaceView: View {
             if model.isGitLogPresented {
                 Text(L10n.text("Git Graph"))
             } else {
-                if let path = model.selected {
+                if let path = model.displayedDocumentPath {
                     HStack(spacing: 5) {
                         Text(path).lineLimit(1).truncationMode(.middle).help(path)
                         Button {
@@ -318,13 +330,15 @@ public struct WorkspaceView: View {
                     .onHover { isFileNameHovered = $0 }
                 }
 
-                if let fileExtension = model.selected.map({
+                if let fileExtension = model.displayedDocumentPath.map({
                     URL(fileURLWithPath: $0).pathExtension.uppercased()
                 }), !fileExtension.isEmpty {
                     Text(fileExtension).font(LoffoTypography.section).lineLimit(1)
                         .help(L10n.format("File type: %@", fileExtension))
                 }
-                if model.selected != nil {
+                if model.displayedDocumentPath != nil
+                    && (!model.staging.active || model.staging.presentation != nil)
+                {
                     Text(L10n.text("UTF-8")).monospacedDigit()
                     if !model.showsDiff {
                         Image(systemName: "lock").help(L10n.text("Read only"))
@@ -340,23 +354,6 @@ public struct WorkspaceView: View {
         .overlay(alignment: .top) { Rectangle().fill(LoffoPalette.border).frame(height: 0.5) }
     }
 
-    private var gitLogButton: some View {
-        Button {
-            model.setGitLogPresented(true)
-        } label: {
-            CommitGraphIcon()
-                .frame(width: 16, height: 16)
-                .padding(.horizontal, 6)
-                .frame(minHeight: 24)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(model.isGitLogPresented ? LoffoPalette.accent : LoffoPalette.secondary)
-        .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
-        .accessibilityLabel(L10n.text("Git Graph"))
-        .help(L10n.text("Git Graph"))
-    }
-
     private var workspace: some View {
         GeometryReader { geometry in
             workspaceColumns(availableWidth: geometry.size.width)
@@ -366,10 +363,15 @@ public struct WorkspaceView: View {
     private func workspaceColumns(availableWidth: CGFloat) -> some View {
         let maxWidth = SidebarResize.maximumWidth(for: availableWidth)
         let displayedWidth = isSidebarCollapsed ? 0 : min(sidebarWidth, maxWidth)
-        let fitsSplit = availableWidth - displayedWidth - (isSidebarCollapsed ? 0 : 5) - 8 >= 680
+        let fitsSplit =
+            availableWidth - displayedWidth - (isSidebarCollapsed ? 0 : Self.sidebarDividerWidth)
+            - Self.comparisonInsets >= Self.minimumSplitContentWidth
         return HStack(alignment: .top, spacing: 0) {
             if !isSidebarCollapsed || sidebarDragOrigin != nil {
-                sidebar.frame(width: displayedWidth)
+                WorkspaceSidebar(
+                    model: model, filter: $filter, isCollapsed: isSidebarCollapsed,
+                    openFile: openQuickFile
+                ).frame(width: displayedWidth)
                     .clipped().opacity(isSidebarCollapsed ? 0 : 1)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 paneDivider(title: "Resize sidebar") { delta in
@@ -383,20 +385,22 @@ public struct WorkspaceView: View {
                     sidebarDragOrigin = displayedWidth
                 } onEnd: {
                     sidebarDragOrigin = nil
-                }.frame(width: isSidebarCollapsed && sidebarDragOrigin == nil ? 0 : 5)
+                }.frame(width: isSidebarCollapsed && sidebarDragOrigin == nil ? 0 : Self.sidebarDividerWidth)
             }
             VStack(spacing: 0) {
                 if model.historyTab != .closed { GitGraphTabs(model: model) }
                 ZStack {
-                    documentSurface
-                        .loffoScrollCornerClearance(
-                            editorCornerRadius,
-                            edges: model.historyTab == .closed
-                                ? [.top, .bottom, .trailing] : [.bottom, .trailing]
-                        )
-                        .opacity(model.isGitLogPresented ? 0 : 1)
-                        .accessibilityHidden(model.isGitLogPresented)
-                        .allowsHitTesting(!model.isGitLogPresented)
+                    Group {
+                        if model.staging.active { stagingSurface } else { documentSurface }
+                    }
+                    .loffoScrollCornerClearance(
+                        editorCornerRadius,
+                        edges: model.historyTab == .closed
+                            ? [.top, .bottom, .trailing] : [.bottom, .trailing]
+                    )
+                    .opacity(model.isGitLogPresented ? 0 : 1)
+                    .accessibilityHidden(model.isGitLogPresented)
+                    .allowsHitTesting(!model.isGitLogPresented)
                     if model.isGitLogPresented {
                         GitLogPanel(model: model)
                             .loffoScrollCornerClearance(
@@ -418,6 +422,15 @@ public struct WorkspaceView: View {
                 fitsSplitDiff = fitsSplit
                 model.setSideBySideEnabled(usesSideBySideDiff && fitsSplit)
             }
+    }
+
+    private var stagingSurface: some View {
+        StagingComparisonSurface(
+            model: model, split: usesSideBySideDiff && fitsSplitDiff, theme: editorThemes.theme
+        )
+        .id(usesSideBySideDiff && fitsSplitDiff)
+        .id(model.staging.selection)
+        .id(model.staging.opened)
     }
 
     private var documentSurface: some View {
@@ -513,6 +526,9 @@ public struct WorkspaceView: View {
                     L10n.text("Changes unavailable"), systemImage: "exclamationmark.triangle",
                     description: Text(changesError)
                 ).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.showsDiff && model.selected == nil {
+                changesSelectionPrompt
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.selected != nil && model.error == nil {
                 // A cold read is pending, not a failed preview. Keep the content surface stable.
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -529,6 +545,30 @@ public struct WorkspaceView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+    }
+
+    @ViewBuilder private var changesSelectionPrompt: some View {
+        switch model.changesIndicator {
+        case .clean:
+            ContentUnavailableView(
+                model.cleanChangesTitle, systemImage: "checkmark",
+                description: Text(L10n.text("Save a change in your editor to see it here."))
+            )
+        case .checking:
+            ProgressView(L10n.text("Checking for changes"))
+        case .unavailable, .hidden:
+            ContentUnavailableView(
+                L10n.text("Changes unavailable"), systemImage: "exclamationmark.triangle")
+        case .partial(0):
+            ContentUnavailableView(
+                L10n.text("No reviewable changes"), systemImage: "doc.text.magnifyingglass",
+                description: model.changesWarning.map { Text($0) })
+        case .count, .partial:
+            ContentUnavailableView(
+                L10n.text("Select a file"), systemImage: "doc.text",
+                description: Text(L10n.text("Choose a file in Changes to review its diff."))
+            )
         }
     }
 
@@ -568,229 +608,6 @@ public struct WorkspaceView: View {
         ).onHover { hovering in
             if hovering { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
         }.accessibilityLabel(L10n.text(title))
-    }
-
-    private struct SidebarQuery: Equatable {
-        let text: String
-        let revision: UUID
-    }
-
-    private struct SidebarMatches {
-        let query: SidebarQuery
-        var treeRows: [FileTreeRow] = []
-        var changes: [ProjectFile] = []
-        var error: String?
-    }
-
-    private var sidebarQuery: SidebarQuery? {
-        filter.isEmpty || isSidebarCollapsed
-            ? nil : SidebarQuery(text: filter, revision: model.quickOpenRevision)
-    }
-
-    private var currentSidebarMatches: SidebarMatches? {
-        guard sidebarMatches?.query == sidebarQuery else { return nil }
-        return sidebarMatches
-    }
-
-    private var changedFilesForSidebar: [ProjectFile] {
-        guard !filter.isEmpty else { return model.changedFiles }
-        guard let matches = currentSidebarMatches else { return [] }
-        return matches.changes
-    }
-
-    private func filterSidebar(_ query: SidebarQuery?) async {
-        guard !Task.isCancelled else { return }
-        sidebarMatches = nil
-        guard let query else { return }
-        do {
-            let matches: SidebarMatches
-            if model.showsDiff {
-                matches = try await model.processingAdmission.run(bytes: 0) { [files = model.changedFiles] in
-                    try SidebarMatches(query: query, changes: FileTreeNode.matching(files, query: query.text))
-                }
-            } else {
-                matches = try await model.processingAdmission.run(bytes: 0) { [tree = model.fileTree] in
-                    try SidebarMatches(
-                        query: query, treeRows: FileTreeNode.filteredRows(tree, query: query.text))
-                }
-            }
-            guard !Task.isCancelled, sidebarQuery == query else { return }
-            sidebarMatches = matches
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled, sidebarQuery == query else { return }
-            sidebarMatches = SidebarMatches(query: query, error: error.localizedDescription)
-        }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if model.showsDiff {
-                HStack {
-                    Text(L10n.text("Changes")).font(LoffoTypography.section)
-                        .foregroundStyle(LoffoPalette.secondary)
-                    Spacer()
-                    gitLogButton
-                }
-                .padding(.leading, LoffoMetrics.changesListInset + 8)
-                .padding(.trailing, LoffoMetrics.changesListInset)
-                .frame(height: LoffoMetrics.reviewColumnHeader)
-                .overlay(alignment: .bottom) { LoffoPalette.border.frame(height: 0.5) }
-            }
-            ScrollViewReader { proxy in
-                LoffoScrollView(
-                    onScrollView: { fileTreeScrollView = $0 }
-                ) {
-                    LazyVStack(spacing: 0) {
-                        if model.showsDiff {
-                            ForEach(changedFilesForSidebar) { file in
-                                ChangedFileSidebarRow(
-                                    path: file.path, parent: changeDirectories[file.path],
-                                    changeKind: file.changeKind, isSelected: model.selected == file.path,
-                                    isReviewed: model.isReviewed(file.path)
-                                ) {
-                                    openQuickFile(file.path)
-                                }
-                            }
-                            if let error = model.changesError ?? model.changesWarning {
-                                Text(error).font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
-                                    .padding(8)
-                            }
-                        } else {
-                            ForEach(filter.isEmpty ? visibleFileRows : currentSidebarMatches?.treeRows ?? [])
-                            { row in
-                                treeRow(row)
-                            }
-                        }
-                    }
-                    // The same path has different row content in Files and Changes.
-                    .id(model.showsDiff)
-                    .padding(.horizontal, model.showsDiff ? LoffoMetrics.changesListInset : 0)
-                    .padding(.top, model.showsDiff ? 4 : 8)
-                }
-                .task(id: SidebarSelection(path: model.selected, diff: model.showsDiff)) {
-                    // Expansion must produce the lazy row before asking ScrollViewReader to reveal it.
-                    await Task.yield()
-                    guard !Task.isCancelled, let selected = model.selected else { return }
-                    if model.showsDiff {
-                        proxy.scrollTo(selected)
-                    } else {
-                        proxy.scrollTo(selected[...])
-                    }
-                }
-            }
-            if let matches = currentSidebarMatches, matches.treeRows.isEmpty && matches.changes.isEmpty {
-                Text(matches.error ?? L10n.text("No matching files")).font(.system(size: 11))
-                    .foregroundStyle(LoffoPalette.secondary).padding(.vertical, 8)
-            }
-            if let warning = model.fileListingWarning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
-                    .lineLimit(2).padding(.vertical, 6)
-                    .padding(.horizontal, model.showsDiff ? LoffoMetrics.changesListInset : 0)
-            }
-        }
-        .padding(.leading, model.showsDiff ? 0 : 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LoffoPalette.sidebarSurface)
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(LoffoPalette.border).frame(width: 0.5)
-        }
-        .task(id: sidebarQuery) { await filterSidebar(sidebarQuery) }
-        .onAppear { rebuildVisibleFileRows() }
-        .onDisappear {
-            sidebarMatches = nil
-            fileTreeScrollView = nil
-        }
-    }
-
-    private func treeRow(_ row: FileTreeRow) -> some View {
-        let node = row.node
-        let path = node.path
-        let isDirectory = node.isDirectory
-        // Preserve a readable filename column even for deeply nested repositories.
-        let indentation = CGFloat(min(row.depth, 5)) * 20
-        return
-            Button {
-                if isDirectory {
-                    let id = row.id
-                    if !expanded.insert(id).inserted { expanded.remove(id) }
-                    toggleVisibleFileRows(for: id)
-                } else {
-                    openQuickFile(path)
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    if isDirectory {
-                        Image(
-                            systemName: !row.isExpanded
-                                ? "chevron.right" : "chevron.down"
-                        )
-                        .font(.system(size: 8)).frame(width: 8)
-                    } else {
-                        Color.clear.frame(width: 8, height: 1)
-                    }
-                    Image(systemName: isDirectory ? "folder" : "doc")
-                        .font(.system(size: 11, weight: .light)).frame(width: 14).foregroundStyle(
-                            LoffoPalette.secondary)
-                    Text(node.name).padding(.leading, isDirectory ? 4 : 0)
-                        .font(LoffoTypography.body).fontWeight(isDirectory ? .medium : .regular)
-                        .lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                }.padding(.leading, indentation + 3).padding(.trailing, 8)
-                    .frame(height: LoffoMetrics.row)
-                    .background {
-                        HStack(spacing: 0) {
-                            Color.clear.frame(width: indentation + 4)
-                            RoundedRectangle(cornerRadius: 9).fill(
-                                model.selected == path ? LoffoPalette.selection : .clear)
-                        }
-                    }
-                    .overlay(alignment: .leading) {
-                        HStack(spacing: 0) {
-                            ForEach(0..<min(row.depth, 5), id: \.self) { _ in
-                                LoffoPalette.border.frame(width: 0.5)
-                                    .frame(width: 20, alignment: .leading)
-                            }
-                        }.padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).modifier(DelayedPathTooltip(text: path))
-            .accessibilityLabel(path)
-            .accessibilityValue(
-                L10n.text(
-                    isDirectory
-                        ? (row.isExpanded ? "Expanded" : "Collapsed")
-                        : (model.selected == path ? "Selected" : "Not selected")
-                ))
-    }
-
-    private func rebuildVisibleFileRows() {
-        guard !isSidebarCollapsed, !model.showsDiff else {
-            visibleFileRows = []
-            return
-        }
-        visibleFileRows = FileTreeNode.visibleRows(model.fileTree, expanded: expanded)
-    }
-
-    private func toggleVisibleFileRows(for path: Substring) {
-        // A search forces matching folders open. Keep the user's expansion for when it clears.
-        guard let rowIndex = visibleFileRows.firstIndex(where: { $0.id == path }) else {
-            return
-        }
-        let oldCount = visibleFileRows.count
-        let scrollY = fileTreeScrollView?.contentView.bounds.minY ?? 0
-        FileTreeNode.updateExpansion(at: rowIndex, expanded: expanded, rows: &visibleFileRows)
-        guard filter.isEmpty, let scroll = fileTreeScrollView else { return }
-        let preservedOffset = FileTreeNode.preservedScrollOffset(
-            currentOffset: scrollY, changedRowIndex: rowIndex, oldRowCount: oldCount,
-            newRowCount: visibleFileRows.count, rowHeight: LoffoMetrics.row)
-        guard preservedOffset != scrollY else { return }
-        var origin = scroll.contentView.bounds.origin
-        origin.y = preservedOffset
-        scroll.contentView.scroll(to: origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     private var readerToolbarContent: some View {
@@ -858,8 +675,10 @@ public struct WorkspaceView: View {
     }
 
     private func documentToolbarContent(compact: Bool) -> some View {
-        HStack(spacing: compact ? 8 : 12) {
-            if model.showsDiff && model.changesError == nil {
+        let count = model.staging.active ? model.staging.presentation?.hunkStarts.count ?? 0 : model.hunkCount
+        let cursor = model.staging.active ? model.staging.cursor : model.hunkCursor
+        return HStack(spacing: compact ? 8 : 12) {
+            if model.showsDiff && (model.staging.active || model.changesError == nil) {
                 HStack(spacing: 10) {
                     Button {
                         model.navigateHunk(1)
@@ -868,7 +687,7 @@ public struct WorkspaceView: View {
                     }
                     .accessibilityLabel(L10n.text("Next change")).help(L10n.text("Next change"))
                     .keyboardShortcut(.downArrow, modifiers: [.option])
-                    Text("\(model.hunkCount == 0 ? 0 : model.hunkCursor + 1) / \(model.hunkCount)")
+                    Text("\(count == 0 ? 0 : cursor + 1) / \(count)")
                         .monospacedDigit()
                     Button {
                         model.navigateHunk(-1)
@@ -877,27 +696,41 @@ public struct WorkspaceView: View {
                     }
                     .accessibilityLabel(L10n.text("Previous change")).help(L10n.text("Previous change"))
                     .keyboardShortcut(.upArrow, modifiers: [.option])
-                }.fixedSize(horizontal: true, vertical: false).disabled(model.hunkCount == 0).font(
+                }.fixedSize(horizontal: true, vertical: false).disabled(count == 0).font(
                     LoffoTypography.metadata
                 ).buttonStyle(.plain).padding(
                     .horizontal, 10
                 ).padding(.vertical, 6)
                     .background(.black.opacity(0.015), in: RoundedRectangle(cornerRadius: 8))
                 if fitsSplitDiff { diffModeToggle(compact: compact) }
-                if model.reviewed || model.canReview {
-                    Button {
-                        model.markReviewed()
-                    } label: {
-                        Image(systemName: model.reviewed ? "checkmark.circle.fill" : "circle")
-                    }
-                    .buttonStyle(.plain).disabled(model.reviewed)
-                    .accessibilityLabel(L10n.text(model.reviewed ? "Reviewed" : "Mark as reviewed"))
-                    .help(L10n.text(model.reviewed ? "Reviewed" : "Mark as reviewed"))
+                if !model.staging.active && (model.reviewed || model.canReview) {
+                    reviewButton
                 }
             }
             fileActionsMenu
         }
         .padding(.leading, compact ? 8 : 12)
+    }
+
+    private var reviewButton: some View {
+        let title = L10n.text(model.reviewed ? "Reviewed" : "Mark as reviewed")
+        let icon = model.reviewed ? "checkmark.circle.fill" : "circle"
+        return Button {
+            model.markReviewed()
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: icon).fixedSize()
+                Image(systemName: icon)
+            }
+            .font(LoffoTypography.control)
+            .frame(minWidth: 24, minHeight: 26)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("r", modifiers: [.command, .option])
+        .disabled(model.reviewed)
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private var outlinePopover: some View {
@@ -949,13 +782,17 @@ public struct WorkspaceView: View {
 
     private var fileActionsMenu: some View {
         Menu {
-            Button(L10n.text("Reload File and Baseline")) { model.reload() }
+            if model.staging.active {
+                Button(L10n.text("Reload Changes")) { model.refreshFiles(immediate: true) }
+            } else {
+                Button(L10n.text("Reload File and Baseline")) { model.reload() }
+            }
             Button(L10n.text("Import Editor Theme…"), action: chooseSyntaxTheme)
             Button(L10n.text("Use Default Syntax Theme")) {
                 editorThemes.reset()
             }
             Button(L10n.text("Filter Files")) { focusFilter() }
-            if model.showsDiff {
+            if model.showsDiff && !model.staging.active {
                 Button(L10n.text(model.expandsContext ? "Collapse Context" : "Show Full File")) {
                     model.toggleContext()
                 }
@@ -1020,6 +857,18 @@ public struct WorkspaceView: View {
         }
     }
 
+    private func folderRecovery(error: String) -> some View {
+        VStack(spacing: 18) {
+            Text(L10n.text("Folder unavailable")).font(LoffoTypography.welcomeTitle)
+            Text(error).font(LoffoTypography.body).foregroundStyle(LoffoPalette.secondary)
+                .multilineTextAlignment(.center).textSelection(.enabled)
+            HStack(spacing: 12) {
+                Button(L10n.text("Try Again")) { model.reload() }
+                Button(L10n.text("Open Folder…"), action: chooseFolder).buttonStyle(.borderedProminent)
+            }.font(LoffoTypography.control)
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var welcome: some View {
         VStack(spacing: 18) {
             Text(L10n.text("A clear view of your code.")).font(LoffoTypography.welcomeTitle)
@@ -1067,6 +916,14 @@ public struct WorkspaceView: View {
     }
 
     private func openQuickFile(_ path: String) {
+        if model.staging.active {
+            if let id = model.staging.rows.searchResult(path, group: model.staging.selection?.group) {
+                model.showDocumentTab()
+                model.staging.select(id)
+            }
+            dismissFilter()
+            return
+        }
         let returningToSelection = model.isGitLogPresented && model.selected == path
         model.showDocumentTab()
         if !returningToSelection { model.select(path) }
@@ -1114,13 +971,14 @@ private struct BrandMark: View {
     }
 }
 
-private struct SidebarSelection: Equatable {
-    let path: String?
-    let diff: Bool
-}
-
 struct DelayedPathTooltip: ViewModifier {
     let text: String
+    @Binding var isPinned: Bool
+
+    init(text: String, isPinned: Binding<Bool> = .constant(false)) {
+        self.text = text
+        _isPinned = isPinned
+    }
     @State private var isHovering = false
     @State private var isHoveringTooltip = false
     @State private var isVisible = false
@@ -1144,7 +1002,10 @@ struct DelayedPathTooltip: ViewModifier {
                     isVisible = true
                 }
             }
-            .loffoPopover(isPresented: $isVisible, arrowEdge: .trailing) {
+            .loffoPopover(
+                isPresented: presentation, arrowEdge: .trailing, accessibilityTitle: text,
+                cornerRadius: 7
+            ) {
                 PathTooltipCard(text: text)
                     .onHover { hovering in
                         isHoveringTooltip = hovering
@@ -1168,6 +1029,15 @@ struct DelayedPathTooltip: ViewModifier {
             }
     }
 
+    private var presentation: Binding<Bool> {
+        Binding(
+            get: { isVisible || isPinned },
+            set: { visible in
+                isVisible = visible
+                if !visible { isPinned = false }
+            })
+    }
+
     private func scheduleDismiss() {
         dismissTask?.cancel()
         dismissTask = Task { @MainActor in
@@ -1180,27 +1050,23 @@ struct DelayedPathTooltip: ViewModifier {
 struct PathTooltipCard: View {
     let text: String
 
-    private var contentSize: CGSize {
-        let font = NSFont.systemFont(ofSize: 11)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let width = min(300, max(80, ceil((text as NSString).size(withAttributes: attributes).width)))
-        let bounds = (text as NSString).boundingRect(
-            with: CGSize(width: width, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
-        return CGSize(width: width, height: min(160, max(16, ceil(bounds.height))))
+    private var textWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: 11.5)
+        let natural = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        return min(296, max(80, natural))
     }
 
     var body: some View {
-        let size = contentSize
         LoffoScrollView {
             Text(text)
-                .font(.system(size: 11))
+                .font(.system(size: 11.5))
                 .foregroundStyle(LoffoPalette.text)
-                .frame(width: size.width, alignment: .leading)
+                .frame(width: textWidth, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
         }
-        .frame(width: size.width, height: size.height)
-        .padding(.vertical, 7)
+        .frame(maxWidth: 320, maxHeight: 174)
         .fixedSize()
     }
 }

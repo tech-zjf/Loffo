@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
 allowed = {
@@ -43,10 +44,12 @@ def violations(sources, policy):
         info = json.loads(subprocess.check_output(['swiftc', '-print-target-info']))
         host = Path(info['paths']['runtimeResourcePath']) / 'host'
         scanner = root / 'scripts/list-swift-imports.swift'
-        declarations = json.loads(subprocess.check_output([
-            'swift', '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
-            str(scanner), *files,
-        ]))
+        with TemporaryDirectory(prefix='loffo-swift-module-cache-') as module_cache:
+            declarations = json.loads(subprocess.check_output([
+                'swift', '-module-cache-path', module_cache,
+                '-I', str(host), '-L', str(host), '-Xlinker', '-rpath', '-Xlinker', str(host),
+                str(scanner), *files,
+            ]))
         for item in declarations:
             if item['module'] not in files[item['file']]:
                 path = Path(item['file']).relative_to(sources)

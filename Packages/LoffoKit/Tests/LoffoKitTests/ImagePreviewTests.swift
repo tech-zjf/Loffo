@@ -84,7 +84,7 @@ import Testing
     let admission = WorkAdmission(
         maximumJobs: 1, maximumBytes: ImagePreviewLimits.maximumFileBytes)
     let reservedBytes = ImagePreviewLimits.maximumFileBytes
-    try await admission.acquire(bytes: reservedBytes)
+    let admissionPermit = try await admission.acquire(bytes: reservedBytes)
     let workspace = LocalWorkspace(gitExecutable: nil, previewAdmission: admission)
     let rootIdentity = try await workspace.rootIdentity(at: folder.url)
     let first = Task {
@@ -101,7 +101,7 @@ import Testing
     }
     #expect(await admission.activeJobs == 1)
     #expect(await admission.queuedJobs == 2)
-    await admission.release(bytes: reservedBytes)
+    await admissionPermit.release()
 
     #expect(try await first.value.pixelWidth == 8)
     #expect(try await second.value.pixelWidth == 8)
@@ -607,7 +607,9 @@ import Testing
 }
 
 @MainActor @Test func displaySharesOneRasterUntilTheLastSubscriberLeaves() async throws {
-    let store = ThumbnailDisplayStore(admission: WorkAdmission())
+    let residentAdmission = WorkAdmission(maximumJobs: 16, maximumBytes: 16 * 1_024 * 1_024)
+    let store = ThumbnailDisplayStore(
+        admission: WorkAdmission(), residentAdmission: residentAdmission)
     let preview = try ImagePreviewDecoder.decode(pngFixture(width: 1_600, height: 800))
     let first = store.acquire(preview.thumbnail)
     let second = store.acquire(preview.thumbnail)
@@ -621,22 +623,80 @@ import Testing
     #expect((image.width, image.height) == (1_600, 800))
     #expect(store.entryCount == 1)
     #expect(store.decodedBytes == image.bytesPerRow * image.height)
+    #expect(await residentAdmission.activeJobs == 1)
     print("Thumbnail fixture: encoded=\(preview.thumbnailData.count) decoded=\(store.decodedBytes)")
     store.release(second)
     #expect(store.decodedBytes == 0)
     #expect(store.entryCount == 0)
+    for _ in 0..<100 where await residentAdmission.activeJobs != 0 {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(await residentAdmission.activeJobs == 0)
+}
+
+@MainActor @Test func thumbnailDisplayQueuesBitmapsAtTheSharedResidentBudget() async throws {
+    let residentAdmission = WorkAdmission(maximumJobs: 4, maximumBytes: 16 * 1_024 * 1_024)
+    let firstWindowStore = ThumbnailDisplayStore(
+        admission: WorkAdmission(), residentAdmission: residentAdmission)
+    let secondWindowStore = ThumbnailDisplayStore(
+        admission: WorkAdmission(), residentAdmission: residentAdmission)
+    let firstPreview = try ImagePreviewDecoder.decode(pngFixture(width: 1_600, height: 800))
+    let secondPreview = try ImagePreviewDecoder.decode(pngFixture(width: 1_600, height: 800))
+    let thirdPreview = try ImagePreviewDecoder.decode(pngFixture(width: 1_600, height: 800))
+    let first = firstWindowStore.acquire(firstPreview.thumbnail)
+    await first.work?.value
+    #expect(await residentAdmission.activeJobs == 1)
+
+    let second = secondWindowStore.acquire(secondPreview.thumbnail)
+    for _ in 0..<100 where await residentAdmission.queuedJobs == 0 {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(await residentAdmission.queuedJobs == 1)
+    #expect(await residentAdmission.admittedBytes <= 16 * 1_024 * 1_024)
+    if case .ready = second.state { Issue.record("A second bitmap bypassed the resident budget.") }
+
+    secondWindowStore.release(second)
+    for _ in 0..<100 where await residentAdmission.queuedJobs != 0 {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(await residentAdmission.queuedJobs == 0)
+
+    let third = secondWindowStore.acquire(thirdPreview.thumbnail)
+    for _ in 0..<100 where await residentAdmission.queuedJobs == 0 {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(await residentAdmission.queuedJobs == 1)
+
+    firstWindowStore.release(first)
+    for _ in 0..<100 {
+        if case .ready = third.state { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    await third.work?.value
+    guard case .ready = third.state else {
+        Issue.record("The queued bitmap did not resume after resident bytes were released.")
+        return
+    }
+    #expect(await residentAdmission.admittedBytes <= 16 * 1_024 * 1_024)
+
+    secondWindowStore.release(third)
+    for _ in 0..<100 where await residentAdmission.activeJobs != 0 {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(await residentAdmission.activeJobs == 0)
+    #expect(await residentAdmission.admittedBytes == 0)
 }
 
 @MainActor @Test func thumbnailDisplayCancellationCannotReplaceANewerEntry() async throws {
     let admission = WorkAdmission(maximumJobs: 1)
     let store = ThumbnailDisplayStore(admission: admission)
     let thumbnail = PreviewThumbnail(data: try pngFixture(width: 8, height: 16))
-    try await admission.acquire(bytes: 0)
+    let admissionPermit = try await admission.acquire(bytes: 0)
     let old = store.acquire(thumbnail)
     let oldWork = old.work
     store.release(old)
     let latest = store.acquire(thumbnail)
-    await admission.release(bytes: 0)
+    await admissionPermit.release()
     await oldWork?.value
     await latest.work?.value
     #expect(old !== latest)

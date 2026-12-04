@@ -168,7 +168,7 @@ import Testing
     #expect(observed.openedPath == "Sources/File00030.swift")
 
     observed.openedPath = nil
-    try await observed.admission.acquire(bytes: 0)
+    let admissionPermit = try await observed.admission.acquire(bytes: 0)
     observed.query = "New"
     observed.files = [ProjectFile(path: "Sources/New.swift")]
     for _ in 0..<200 where await observed.admission.queuedJobs == 0 {
@@ -177,7 +177,7 @@ import Testing
     #expect(await observed.admission.queuedJobs == 1)
     sendQuickOpenReturn(in: window, host: host)
     #expect(observed.openedPath == nil, "Return must not open a result from the old query or files")
-    await observed.admission.release(bytes: 0)
+    await admissionPermit.release()
     for _ in 0..<100 where observed.openedPath == nil {
         try await Task.sleep(for: .milliseconds(10))
         sendQuickOpenReturn(in: window, host: host)
@@ -261,9 +261,84 @@ import Testing
     for path in ["Packages/LoffoKit/Package.resolved", String(repeating: "long-segment/", count: 100)] {
         let host = NSHostingView(rootView: PathTooltipCard(text: path))
         let size = host.fittingSize
-        #expect(size.width >= 100 && size.width <= 320)
-        #expect(size.height >= 30 && size.height <= 174)
+        #expect(
+            size.width >= 100 && size.width <= 320, "Tooltip width: \(size.width), path length: \(path.count)"
+        )
+        #expect(
+            size.height >= 30 && size.height <= 174,
+            "Tooltip height: \(size.height), path length: \(path.count)")
     }
+}
+
+@Test @MainActor func closingNativeWorkspaceReleasesOnlyItsSubscriptions() async throws {
+    _ = NSApplication.shared
+    let fixture = try GitFixture()
+    let root = fixture.folder.url.resolvingSymlinksInPath()
+    let file = root.appendingPathComponent("retained.swift")
+    try "let n = 1".write(to: file, atomically: true, encoding: .utf8)
+    let watcher = FileWatchHub()
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    func openWorkspace() async throws -> (WorkspaceModel, NSWindow) {
+        let model = WorkspaceModel(
+            workspace: workspace, syntax: TreeSyntax(), diff: LineDiff(), observer: watcher)
+        let window = NSWindow(
+            contentRect: NSRect(x: 5, y: 5, width: 800, height: 600), styleMask: [.titled, .closable],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: WorkspaceView(model: model))
+        window.orderFront(nil)
+        await model.open(root)
+        model.select("retained.swift")
+        for _ in 0..<400 where model.presentation?.text != "let n = 1" || !model.monitoringAvailable {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(model.presentation?.text == "let n = 1" && model.monitoringAvailable)
+        return (model, window)
+    }
+
+    let (retained, first) = try await openWorkspace()
+    defer { first.close() }
+    let baseline = watcher.subscriptionCount
+    let repositories = watcher.repositorySubscriptionCount
+    try #require(baseline > 0 && repositories == 1)
+    let (retired, second) = try await openWorkspace()
+    try #require(watcher.repositorySubscriptionCount == 2)
+    second.orderOut(nil)
+    #expect(retired.root == retained.root)
+    #expect(watcher.repositorySubscriptionCount == 2)
+    second.orderFront(nil)
+    second.performClose(nil)
+    #expect(retired.root == nil)
+    #expect(watcher.repositorySubscriptionCount == repositories)
+    #expect(watcher.subscriptionCount == baseline)
+    try "let n = 2".write(to: file, atomically: true, encoding: .utf8)
+    for _ in 0..<500 where retained.presentation?.text != "let n = 2" {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(retained.presentation?.text == "let n = 2")
+    #expect(retired.presentation == nil)
+}
+
+@Test @MainActor func movedWorkspaceObserverEndsOnlyItsCurrentWindow() {
+    _ = NSApplication.shared
+    var closes = 0
+    let observer = WorkspaceWindowView(visibilityChanged: { _ in }, closing: { closes += 1 })
+    func makeWindow() -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 30, y: 30, width: 300, height: 300), styleMask: [.titled, .closable],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+    let old = makeWindow()
+    let current = makeWindow()
+    old.contentView = observer
+    old.contentView = nil
+    current.contentView = observer
+    old.close()
+    #expect(closes == 0)
+    current.close()
+    #expect(closes == 1)
 }
 
 @Test @MainActor func workspaceKeepsNativeWindowControlsVisible() throws {
@@ -272,7 +347,7 @@ import Testing
         contentRect: NSRect(x: 50, y: 50, width: 960, height: 540),
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    let view = VisibilityView { _ in }
+    let view = WorkspaceWindowView(visibilityChanged: { _ in }, closing: {})
     window.contentView = view
     defer { window.close() }
     for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
@@ -670,17 +745,121 @@ private struct LayoutWorkspace: TestWorkspaceReading {
     }
 }
 
-@Test func changedFileTitlesUseTheShortestDistinguishingDirectories() throws {
-    let paths = [
-        "left/src/Config.swift", "right/src/Config.swift", "tests/Config.swift", "Config.swift",
-        "src/Other.swift",
-    ]
-    let titles = try ChangedFileTitles.distinguishingParents(paths.map { ProjectFile(path: $0) })
+@Test func changesRowsShowTheFilenameWithoutItsParentPath() {
+    #expect(ChangedFileRowLabel.filename(for: "Sources/Feature/Reader.swift") == "Reader.swift")
+    #expect(ChangedFileRowLabel.filename(for: "README.md") == "README.md")
+}
+
+@Test func changesRowsAlwaysShowBasenamesForDuplicateAndLongPaths() {
+    #expect(ChangedFileRowLabel.filename(for: "Sources/Parser.swift") == "Parser.swift")
+    #expect(ChangedFileRowLabel.filename(for: "Tests/Parser.swift") == "Parser.swift")
     #expect(
-        titles == [
-            "left/src/Config.swift": "left/src", "right/src/Config.swift": "right/src",
-            "tests/Config.swift": "tests", "Config.swift": ".",
-        ])
+        ChangedFileRowLabel.filename(for: "Sources/RepositoryChangesSession.swift")
+            == "RepositoryChangesSession.swift")
+}
+
+@Test @MainActor func changesKeyboardInspectsFullPathBeforeOpeningAndFollowsFocus() async throws {
+    _ = NSApplication.shared
+    let fixture = try GitFixture()
+    let root = fixture.folder.url.resolvingSymlinksInPath()
+    let paths = (0..<32).map { index in
+        let prefix = String(format: "Repository%02d", index)
+        return index == 1 || index == 24 ? prefix + "Session/Settings/Config.swift" : prefix + "Session.swift"
+    }
+    for (index, path) in paths.enumerated() {
+        let url = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "let version = \(index)\n".write(to: url, atomically: false, encoding: .utf8)
+    }
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    await model.open(root)
+    model.setDiff(true)
+    let host = NSHostingView(rootView: WorkspaceView(model: model))
+    let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 720, height: 540),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    defer {
+        model.close()
+        window.close()
+    }
+    for _ in 0..<300 where model.changedFiles.count != paths.count {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(model.changedFiles.map(\.path) == paths)
+    try await Task.sleep(for: .milliseconds(180))
+    host.layoutSubtreeIfNeeded()
+    let position = NSPoint(
+        x: LoffoMetrics.rail + 55,
+        y: host.bounds.height - LoffoMetrics.header
+            - LoffoMetrics.reviewColumnHeader - 4 - LoffoMetrics.changesRow / 2)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let mouse = try #require(
+            NSEvent.mouseEvent(
+                with: type, location: position, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1))
+        window.sendEvent(mouse)
+    }
+    try #require(model.selected == paths.first)
+    try await Task.sleep(for: .milliseconds(100))
+    func key(_ characters: String, _ code: UInt16) throws {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+                keyCode: code))
+        window.sendEvent(event)
+    }
+    let sidebar = try #require(
+        viewDescendants(host).compactMap { $0 as? NSScrollView }.first {
+            $0.bounds.width > 100 && $0.bounds.width < 240 && $0.bounds.height > 200
+        })
+    func isRowVisible(_ index: Int) -> Bool {
+        let top = 4 + CGFloat(index) * LoffoMetrics.changesRow
+        let viewport = sidebar.contentView.bounds
+        return viewport.minY <= top + 1 && viewport.maxY >= top + LoffoMetrics.changesRow - 1
+    }
+    for _ in 0..<24 {
+        try key("\u{F701}", 125)
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    try #require(model.selected == paths.first)
+    #expect(isRowVisible(24))
+    try key("i", 34)
+    try await Task.sleep(for: .milliseconds(100))
+    let tooltip = try #require(window.childWindows?.first { $0.isVisible })
+    #expect(tooltip.accessibilityTitle() == paths[24])
+    try key("\u{1b}", 53)
+    try await Task.sleep(for: .milliseconds(60))
+    #expect(window.childWindows?.contains { $0.isVisible } != true)
+    try key("\r", 36)
+    try #require(model.selected == paths[24])
+    for _ in 0..<23 {
+        try key("\u{F700}", 126)
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    try key("\r", 36)
+    try #require(model.selected == paths[1])
+    #expect(isRowVisible(1))
+    for _ in 0..<400
+    where model.presentation?.diff?.lines.contains(where: {
+        $0.kind == .added && $0.text == "let version = 1\n"
+    }) != true {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(
+        model.presentation?.diff?.lines.contains { $0.kind == .added && $0.text == "let version = 1\n" }
+            == true)
 }
 
 @Test @MainActor func compactMarkdownRestoresFocusedSelectionAcrossHiddenSourceEdits() async throws {

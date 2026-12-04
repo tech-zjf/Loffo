@@ -1,0 +1,112 @@
+import Combine
+import Foundation
+import LoffoDomain
+
+/// Owns repository-log paging, graph projection and cancellation for one workspace window.
+@MainActor final class RepositoryHistorySession: ObservableObject {
+    @Published private(set) var commits: [FileCommit] = []
+    @Published private(set) var error: String?
+    @Published private(set) var isLoading = false
+    @Published private(set) var hasMore = false
+    @Published private(set) var graphLayout = CommitGraphLayout()
+    var currentRevision: String? { revision }
+
+    private let workspace: any WorkspaceHistoryReading
+    private let projectionWork: ProjectionWork
+    let didUpdate = PassthroughSubject<Void, Never>()
+    private var worker: Task<Void, Never>?
+    private var request = UUID()
+    private var revision: String?
+    private var offset = 0
+
+    init(workspace: any WorkspaceHistoryReading, projectionWork: ProjectionWork) {
+        self.workspace = workspace
+        self.projectionWork = projectionWork
+    }
+
+    func reset() {
+        worker?.cancel()
+        worker = nil
+        request = UUID()
+        commits = []
+        graphLayout = CommitGraphLayout()
+        error = nil
+        isLoading = false
+        hasMore = false
+        revision = nil
+        offset = 0
+        didUpdate.send()
+    }
+
+    func load(
+        in root: URL, epoch: UUID, reset: Bool,
+        isCurrent: @escaping @MainActor (UUID) -> Bool,
+        isPresented: @escaping @MainActor () -> Bool,
+        validateRoot: @escaping @MainActor (URL, UUID) async throws -> Void,
+        handleFailure: @escaping @MainActor (Error, URL, UUID) -> Bool
+    ) {
+        guard isPresented(), isCurrent(epoch) else { return }
+        if !reset && (isLoading || !hasMore) { return }
+        if reset { self.reset() }
+
+        let request = UUID()
+        self.request = request
+        let expectedRevision = reset ? nil : revision
+        let requestedOffset = reset ? 0 : offset
+        isLoading = true
+        didUpdate.send()
+        worker = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if isCurrent(epoch), self.request == request {
+                    self.isLoading = false
+                    self.worker = nil
+                    self.didUpdate.send()
+                }
+            }
+            do {
+                let page = try await self.workspace.repositoryHistory(
+                    in: root, revision: expectedRevision, offset: requestedOffset, limit: 30)
+                guard isCurrent(epoch), self.request == request, isPresented(),
+                    expectedRevision == nil || expectedRevision == page.revision
+                else { return }
+                try await validateRoot(root, epoch)
+                guard !Task.isCancelled, isCurrent(epoch), self.request == request, isPresented(),
+                    expectedRevision == nil || expectedRevision == page.revision
+                else { return }
+
+                let prior = self.graphLayout
+                let graph = try await self.projectionWork.run(bytes: 512 * 1024) {
+                    var layout = prior
+                    try layout.append(page.commits)
+                    return layout
+                }
+                guard !Task.isCancelled, isCurrent(epoch), self.request == request, isPresented(),
+                    expectedRevision == nil || expectedRevision == page.revision
+                else { return }
+
+                self.graphLayout = graph
+                if reset {
+                    self.commits = page.commits
+                } else {
+                    self.commits.append(contentsOf: page.commits)
+                }
+                self.revision = page.revision
+                self.offset = page.nextOffset
+                self.hasMore = page.hasMore
+                self.error = nil
+                self.didUpdate.send()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard isCurrent(epoch), self.request == request else { return }
+                if !handleFailure(error, root, epoch) {
+                    self.error = error.localizedDescription
+                    if reset { self.commits = [] }
+                    self.hasMore = false
+                    self.didUpdate.send()
+                }
+            }
+        }
+    }
+}

@@ -18,6 +18,10 @@ struct Overlap: Encodable {
     let area: CGRect
     let ownedByTarget: Bool
     let windowNumber: Int
+    let ownerPID: Int32
+    let ownerName: String?
+    let alpha: Double
+    let sharingState: Int?
 }
 
 struct Window: Encodable {
@@ -30,6 +34,11 @@ struct Window: Encodable {
 struct Observation: Encodable {
     let pid: Int32
     let consoleAvailable: Bool
+    let sessionDictionaryAvailable: Bool
+    let consoleSessionOnConsole: Bool?
+    let screenLocked: Bool?
+    let mainDisplayAwake: Bool
+    let applicationHidden: Bool?
     let frontmost: Bool
     let foregroundSource: String
     let sampledAt: Date
@@ -94,11 +103,25 @@ if arguments.first == "--process-usage" {
     exit(0)
 }
 let session = CGSessionCopyCurrentDictionary() as NSDictionary?
-let consoleAvailable =
-    (session?[kCGSessionOnConsoleKey] as? Bool) == true
-    && (session?["CGSSessionScreenIsLocked"] as? Bool) != true
+let consoleSessionOnConsole = session?[kCGSessionOnConsoleKey] as? Bool
+let screenLocked = session?["CGSSessionScreenIsLocked"] as? Bool
+let mainDisplayAwake = CGDisplayIsAsleep(CGMainDisplayID()) == 0
+let consoleAvailable = consoleSessionOnConsole == true && screenLocked != true
 if arguments == ["--session"] {
-    print(consoleAvailable && CGDisplayIsAsleep(CGMainDisplayID()) == 0 ? "available" : "unavailable")
+    print(consoleAvailable && mainDisplayAwake ? "available" : "unavailable")
+    exit(0)
+}
+if arguments == ["--session-details"] {
+    let details: [String: Any] = [
+        "sessionDictionaryAvailable": session != nil,
+        "consoleSessionOnConsole": (consoleSessionOnConsole as Any?) ?? NSNull(),
+        "screenLocked": (screenLocked as Any?) ?? NSNull(),
+        "mainDisplayAwake": mainDisplayAwake,
+        "consoleAvailable": consoleAvailable,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: details, options: [.sortedKeys])
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(Data([0x0a]))
     exit(0)
 }
 if arguments == ["--displays"] {
@@ -115,15 +138,47 @@ if arguments == ["--displays"] {
     }
     exit(0)
 }
-let activate = arguments.count == 2 && arguments.last == "--activate-once"
-guard arguments.count == 1 || activate, let first = arguments.first, let pid = Int32(first), pid > 0 else {
+if arguments == ["--display-geometry"] {
+    guard consoleAvailable else { exit(2) }
+    let displays = NSScreen.screens.compactMap { screen -> [String: Any]? in
+        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else {
+            return nil
+        }
+        return [
+            "id": id,
+            "awake": CGDisplayIsAsleep(id) == 0,
+            "refreshHz": screen.maximumFramesPerSecond,
+            "frame": [screen.frame.minX, screen.frame.minY, screen.frame.width, screen.frame.height],
+            "visibleFrame": [
+                screen.visibleFrame.minX, screen.visibleFrame.minY,
+                screen.visibleFrame.width, screen.visibleFrame.height,
+            ],
+        ]
+    }
+    let data = try JSONSerialization.data(withJSONObject: displays, options: [.sortedKeys])
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(Data([0x0a]))
+    exit(0)
+}
+let windowAction = arguments.count == 2 ? arguments[1] : nil
+guard
+    arguments.count == 1
+        || ["--activate-once", "--hide-once", "--restore-once"].contains(windowAction ?? ""),
+    let first = arguments.first, let pid = Int32(first), pid > 0
+else {
     throw CocoaError(.validationMissingMandatoryProperty)
 }
-if activate {
+if let windowAction {
     guard consoleAvailable, CGDisplayIsAsleep(CGMainDisplayID()) == 0,
         let target = NSRunningApplication(processIdentifier: pid)
     else { exit(2) }
-    print(target.activate(options: []) ? "requested" : "declined")
+    let requested: Bool
+    switch windowAction {
+    case "--hide-once": requested = target.hide()
+    case "--restore-once": requested = target.unhide() && target.activate(options: [])
+    default: requested = target.activate(options: [])
+    }
+    print(requested ? "requested" : "declined")
     exit(0)
 }
 guard
@@ -190,7 +245,11 @@ func documentTitlebars(pid: pid_t, items: [[String: Any]]) -> [Titlebar] {
 }
 
 let titlebars = documentTitlebars(pid: pid, items: list)
-var above: [(bounds: CGRect, layer: Int, ownedByTarget: Bool, number: Int)] = []
+var above:
+    [(
+        bounds: CGRect, layer: Int, ownedByTarget: Bool, number: Int, ownerPID: Int32,
+        ownerName: String?, alpha: Double, sharingState: Int?
+    )] = []
 var windows: [Window] = []
 for item in list {
     guard let geometry = item[kCGWindowBounds as String] as? NSDictionary,
@@ -220,11 +279,19 @@ for item in list {
                         ? nil
                         : Overlap(
                             layer: $0.layer, area: area, ownedByTarget: $0.ownedByTarget,
-                            windowNumber: $0.number)
+                            windowNumber: $0.number, ownerPID: $0.ownerPID,
+                            ownerName: $0.ownerName, alpha: $0.alpha, sharingState: $0.sharingState)
                 },
                 displays: displays))
     }
-    above.append((bounds, layer, ownedByTarget, (item[kCGWindowNumber as String] as? Int) ?? -1))
+    above.append(
+        (
+            bounds, layer, ownedByTarget, (item[kCGWindowNumber as String] as? Int) ?? -1,
+            (item[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? -1,
+            item[kCGWindowOwnerName as String] as? String,
+            (item[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1,
+            (item[kCGWindowSharingState as String] as? NSNumber)?.intValue
+        ))
 }
 
 let foreground = NSWorkspace.shared.frontmostApplication
@@ -242,7 +309,11 @@ if frontmost {
     foregroundSource = "unavailable"
 }
 let observation = Observation(
-    pid: pid, consoleAvailable: consoleAvailable, frontmost: frontmost, foregroundSource: foregroundSource,
+    pid: pid, consoleAvailable: consoleAvailable,
+    sessionDictionaryAvailable: session != nil, consoleSessionOnConsole: consoleSessionOnConsole,
+    screenLocked: screenLocked, mainDisplayAwake: mainDisplayAwake,
+    applicationHidden: NSRunningApplication(processIdentifier: pid)?.isHidden,
+    frontmost: frontmost, foregroundSource: foregroundSource,
     sampledAt: Date(), windows: windows, documentTitlebars: titlebars)
 FileHandle.standardOutput.write(try encoder.encode(observation))
 FileHandle.standardOutput.write(Data([0x0a]))

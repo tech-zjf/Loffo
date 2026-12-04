@@ -1,7 +1,7 @@
+import Darwin
 import Foundation
 import LoffoDocument
 import LoffoDomain
-import os
 
 public struct CommandOutput: Sendable {
     public let status: Int32
@@ -16,6 +16,10 @@ public final class GitRunner: Sendable {
     private let environmentOverride: [String: String]?
     private let timeoutNanoseconds: UInt64
     private let work = BoundedIO(concurrency: 2)
+    private static let baseArguments = [
+        "--no-lazy-fetch", "--no-pager", "--no-optional-locks", "-c",
+        "core.fsmonitor=false", "-c", "color.ui=false",
+    ]
 
     // Application composition uses candidates. A pinned runner keeps process-level tests able to
     // exercise an individual command without inserting a separate probe ahead of it.
@@ -43,6 +47,31 @@ public final class GitRunner: Sendable {
         try await execute(["--literal-pathspecs"] + arguments, at: root, limit: limit)
     }
 
+    /// Supplies a bounded request to read-only Git plumbing such as `cat-file --batch-command`.
+    func run(_ arguments: [String], at root: URL, limit: Int, input: GitProcessInput) async throws
+        -> CommandOutput
+    {
+        try await execute(["--literal-pathspecs"] + arguments, at: root, limit: limit, input: input)
+    }
+
+    func indexStamp(at url: URL) async throws -> StagingSnapshot.IndexStamp? {
+        return try await work.run {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else {
+                if errno == ENOENT { return nil }
+                throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+            }
+            guard info.st_mode & S_IFMT == S_IFREG else {
+                throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+            }
+            return StagingSnapshot.IndexStamp(
+                identity: WorkspaceRootIdentity(device: UInt64(info.st_dev), inode: info.st_ino),
+                bytes: info.st_size,
+                modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
+                changedSeconds: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
+        }
+    }
+
     enum ChangeScope {
         case readable, filtered
 
@@ -61,10 +90,70 @@ public final class GitRunner: Sendable {
         try await execute(arguments + ["--"] + scope.pathspecs, at: root, limit: 4 * 1024 * 1024)
     }
 
-    func compareWorktree(at root: URL, revision: String) async throws -> CommandOutput {
+    private func changeContext(at root: URL, capturedCommit: String?) async throws -> GitChangeContext {
         async let paths = run(GitChangeContext.paths, at: root, limit: 64 * 1_024)
         async let settings = run(GitChangeContext.config, at: root, limit: 16 * 1_024)
-        let context = try await GitChangeContext(paths: paths, settings: settings, revision: revision)
+        return try await GitChangeContext(paths: paths, settings: settings, capturedCommit: capturedCommit)
+    }
+
+    /// Records use repository-relative path bytes, including for an opened subdirectory.
+    /// Every command in this capture uses the same private HEAD/index pair.
+    func stagingListing(at root: URL, capturedCommit: String?) async throws -> StagingListing {
+        let context = try await changeContext(at: root, capturedCommit: capturedCommit)
+        return try await withGit(at: root, comparison: context) { run, isCancelled in
+            let limit = 4 * 1_024 * 1_024
+            let status = try run(
+                [
+                    "status", "--porcelain=v2", "-z", "--untracked-files=all", "--renames",
+                    "--ignore-submodules=dirty", "--",
+                ] + ChangeScope.readable.pathspecs, limit)
+            let excluded = try run(
+                [
+                    "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+                ] + ChangeScope.filtered.pathspecs, limit)
+            guard status.status == 0, excluded.status == 0 else {
+                throw WorkspaceFailure.unavailable("Changed files could not be listed.")
+            }
+            var hasFilteredPaths = !excluded.data.isEmpty
+            if let capturedCommit, !hasFilteredPaths {
+                // A staged deletion can leave a filtered path solely in the captured commit.
+                let deleted = try run(
+                    [
+                        "diff-index", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames",
+                        capturedCommit, "--",
+                    ] + ChangeScope.filtered.pathspecs, limit)
+                guard deleted.status == 0 || deleted.status == 1 else {
+                    throw WorkspaceFailure.unavailable("Changed files could not be listed.")
+                }
+                hasFilteredPaths = deleted.status == 1
+            }
+            let records = try GitStagingRecords.decode(
+                status.data, objectIDLength: context.objectIDLength, isCancelled: isCancelled)
+            return StagingListing(records: records, hasFilteredPaths: hasFilteredPaths)
+        }
+    }
+
+    /// Validate just the selected row and both ends of a rename. Literal pathspecs keep punctuation
+    /// in a file name from widening the query; the caller applies the selected side's attribute policy.
+    func matchesStagingRecord(
+        _ record: StagingRecord, paths: [String], at root: URL, capturedCommit: String?
+    ) async throws -> Bool {
+        let context = try await changeContext(at: root, capturedCommit: capturedCommit)
+        let arguments =
+            [
+                "--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all",
+                "--renames", "--ignore-submodules=dirty", "--",
+            ] + paths
+        let result = try await execute(arguments, at: root, limit: 4 * 1_024 * 1_024, comparison: context)
+        guard result.status == 0 else {
+            throw WorkspaceFailure.unavailable("Changed files could not be listed.")
+        }
+        return try GitStagingRecords.decode(result.data, objectIDLength: context.objectIDLength).contains(
+            record)
+    }
+
+    func compareWorktree(at root: URL, revision: String) async throws -> CommandOutput {
+        let context = try await changeContext(at: root, capturedCommit: revision)
         let arguments =
             [
                 "diff", "--raw", "--no-renames", "--no-ext-diff", "--no-textconv", "--relative",
@@ -83,67 +172,88 @@ public final class GitRunner: Sendable {
         return environment
     }
 
-    func isAvailable() async throws -> Bool {
+    func isAvailable(recheckIfMissing: Bool = false) async throws -> Bool {
         try Task.checkCancellation()
-        let executable = await selection.resolve(using: work, environment: processEnvironment)
+        let executable = await selection.resolve(
+            using: work, environment: processEnvironment, recheckIfMissing: recheckIfMissing)
         try Task.checkCancellation()
         return executable != nil
     }
 
     private func execute(
-        _ arguments: [String], at root: URL, limit: Int, comparison: GitChangeContext? = nil
+        _ arguments: [String], at root: URL, limit: Int, comparison: GitChangeContext? = nil,
+        input: GitProcessInput? = nil
     ) async throws -> CommandOutput {
-        let processEnvironment = processEnvironment
-        try Task.checkCancellation()
-        let candidate = await selection.resolve(using: work, environment: processEnvironment)
-        try Task.checkCancellation()
-        guard let executable = candidate else {
-            throw WorkspaceFailure.unavailable("Git is unavailable for this folder.")
-        }
-        let timeoutNanoseconds = timeoutNanoseconds
-        let cancellation = OSAllocatedUnfairLock(initialState: false)
-        return try await withTaskCancellationHandler {
-            try await work.run {
-                if cancellation.withLock({ $0 }) { throw CancellationError() }
-                let processArguments =
-                    [
-                        "--no-lazy-fetch", "--no-pager", "--no-optional-locks", "-c",
-                        "core.fsmonitor=false", "-c", "color.ui=false",
-                    ] + (comparison?.arguments ?? []) + arguments
-                let launch = { (overrides: [String: String]) in
-                    try IsolatedGitProcess.run(
-                        executable: executable, root: root, arguments: processArguments,
-                        environment: processEnvironment.merging(overrides) { _, value in value },
-                        limit: limit, timeoutNanoseconds: timeoutNanoseconds,
-                        isCancelled: { cancellation.withLock { $0 } })
-                }
-                if let comparison { return try comparison.withEnvironment(launch) }
-                return try launch([:])
-            }
-        } onCancel: {
-            cancellation.withLock { $0 = true }
+        try await withGit(at: root, comparison: comparison, input: input) { run, _ in
+            try run(arguments, limit)
         }
     }
+
+    private func withGit<T: Sendable>(
+        at root: URL, comparison: GitChangeContext?, input: GitProcessInput? = nil,
+        operation:
+            @escaping @Sendable (([String], Int) throws -> CommandOutput, @Sendable () -> Bool) throws -> T
+    ) async throws -> T {
+        let processEnvironment = processEnvironment
+        try Task.checkCancellation()
+        let executable = try await resolvedExecutable(environment: processEnvironment)
+        let timeoutNanoseconds = timeoutNanoseconds
+        return try await work.runCancellable { isCancelled in
+            let prefix = Self.baseArguments + (comparison?.arguments ?? [])
+            func launch(_ overrides: [String: String]) throws -> T {
+                let environment = processEnvironment.merging(overrides) { _, value in value }
+                return try operation(
+                    { arguments, limit in
+                        if isCancelled() { throw CancellationError() }
+                        return try IsolatedGitProcess.run(
+                            executable: executable, root: root, arguments: prefix + arguments,
+                            environment: environment, limit: limit, input: input,
+                            timeoutNanoseconds: timeoutNanoseconds,
+                            isCancelled: isCancelled)
+                    }, isCancelled)
+            }
+            if let comparison { return try comparison.withEnvironment(launch) }
+            return try launch([:])
+        }
+    }
+
+    private func resolvedExecutable(environment: [String: String]) async throws -> URL {
+        let candidate = await selection.resolve(using: work, environment: environment)
+        try Task.checkCancellation()
+        guard let candidate else { throw WorkspaceFailure.gitUnavailable }
+        return candidate
+    }
+
 }
 
 private actor ExecutableSelection {
     private enum State {
-        case candidates([URL])
+        case unresolved
         case resolving(Task<URL?, Never>)
         case resolved(URL?)
     }
     private var state: State
+    private let candidates: [URL]
 
-    init(executable: URL) { state = .resolved(executable) }
-    init(candidates: [URL]) { state = .candidates(candidates) }
+    init(executable: URL) {
+        candidates = [executable]
+        state = .resolved(executable)
+    }
 
-    func resolve(using work: BoundedIO, environment: [String: String]) async -> URL? {
-        let pending: Task<URL?, Never>
+    init(candidates: [URL]) {
+        self.candidates = candidates
+        state = .unresolved
+    }
+
+    func resolve(using work: BoundedIO, environment: [String: String], recheckIfMissing: Bool = false)
+        async -> URL?
+    {
+        if recheckIfMissing, case .resolved(nil) = state { state = .unresolved }
         switch state {
         case .resolved(let executable): return executable
-        case .resolving(let task): pending = task
-        case .candidates(let candidates):
-            pending = Task {
+        case .resolving(let task): return await task.value
+        case .unresolved:
+            let pending = Task<URL?, Never> {
                 for candidate in candidates {
                     let output = try? await work.run { () -> CommandOutput? in
                         guard FileManager.default.isExecutableFile(atPath: candidate.path) else { return nil }
@@ -155,15 +265,15 @@ private actor ExecutableSelection {
                     if let output, output.status == 0,
                         String(decoding: output.data, as: UTF8.self).hasPrefix("git version ")
                     {
+                        state = .resolved(candidate)
                         return candidate
                     }
                 }
+                state = .resolved(nil)
                 return nil
             }
             state = .resolving(pending)
+            return await pending.value
         }
-        let executable = await pending.value
-        state = .resolved(executable)
-        return executable
     }
 }

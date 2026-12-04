@@ -2,8 +2,10 @@
   <img src="designs/brand/loffo-symbol-transparent.png" width="88" alt="Loffo's orange mascot">
   <h1>Loffo</h1>
   <p><strong>A read-only window on your working tree.</strong></p>
-  <p>Targets macOS 14+ · <a href="#performance-in-numbers">Performance measurements</a> · <a href="#try-it">Build from source</a> · <a href="LICENSE">MIT</a></p>
+  <p>macOS 14+ target · <a href="#performance-in-numbers">Performance measurements</a> · <a href="#try-it">Build from source</a> · <a href="LICENSE">MIT</a></p>
 </div>
+
+Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. There is no signed and notarized public release yet, so the current path is to build from source.
 
 Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edits arrive from disk. When a change catches your eye, open its diff against Git HEAD and step through it before you stage anything in your editor. Loffo reads local folders and Git repositories without an account.
 
@@ -12,7 +14,8 @@ Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edi
 ## What works today
 
 - **Navigate a project.** Browse the file tree, search paths with fuzzy Quick Open, and use ↑, ↓ and Return to open a result. Outline jumps to parsed declarations in Swift, Rust, Python, Go, Java, JavaScript, TypeScript, JSX, TSX and PHP. It labels unsupported languages and partial results. History shows recent commits for the selected file.
-- **Review uncommitted work.** Switch between unified and side-by-side diffs. Use **⌥↓ / ⌥↑** to visit changed blocks. Mark individual files reviewed against the version you saw. A later content change makes that marker pending review again. Changes compares the working tree with a captured HEAD. Added and untracked files use an empty baseline, including before the first commit. Deleted text files show their removed lines.
+- **Review uncommitted work.** Switch between unified and side-by-side diffs. Use **⌥↓ / ⌥↑** to visit changed blocks. Mark individual files reviewed against the version you saw. A later content change makes that marker pending review again. The default **Review** view compares the working tree with a captured HEAD. Added and untracked files use an empty baseline, including before the first commit. Deleted text files show their removed lines.
+- **Inspect the staging area.** Choose **Staging** in the Changes sidebar. Select a file under **Staged** to see what would enter the next commit, or under **Unstaged** to see edits made since staging. A partially staged file can appear in both groups. Untracked files and unresolved conflicts have their own groups.
 - **Read related material.** Toggle native Markdown preview with **⇧⌘V**, inspect still images and the first frame of animated images, preview up to 12 PDF pages, or play supported local MP4, M4V and MOV files.
 - **Follow a project over time.** Git Graph shows commit history. Each project window owns its selection and reading position. Import supported syntax colors from a VS Code or Zed theme in **Import Editor Theme…**.
 
@@ -42,31 +45,42 @@ scripts/build-app.sh debug
 open build/Loffo-Debug.app
 ```
 
-Create a disposable Git project to try file watching and Diff.
+### Your first review
+
+If you received a preview ZIP, double-click it in Finder. Drag **Loffo** to **Applications** and open it there. If your browser already expanded the ZIP, start with the downloaded app.
+
+1. In Loffo, press **⌘O** and choose a local Git project with an existing commit. Open **Changes** in the sidebar. A clean project will show an empty list.
+2. In your usual editor, change one line in a tracked text file and save. Return to Loffo and select that file under **Changes**. The diff shows the saved change against the committed version.
+3. Choose **Mark as reviewed** in the diff toolbar, or press **⌥⌘R**. Save a second edit to that file in your editor. Return to the same Loffo window. The diff shows the new edit and the reviewed mark clears.
+
+If Loffo needs permission to read the folder, choose **Open Folder…** to select a readable project, or restore access to the original folder and choose **Try Again**.
+
+With a Changes row focused, use **↑ / ↓** to move between files, **I** to inspect the full path, and **Return** to open its diff. If Git is unavailable, you can still browse files. After installing the Xcode Command Line Tools or Homebrew Git at its standard location, press **⌘O** in the same Loffo window and choose the project folder again. Loffo checks for Git as it reopens the folder.
+
+To try this with a disposable project, run the following in Terminal.
 
 ```sh
-demo=$(mktemp -d "${TMPDIR:-/tmp}/loffo-demo.XXXXXX")
+demo=$(mktemp -d "${TMPDIR:-/tmp}/loffo-demo.XXXXXX") &&
 (
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-  printf 'export const status = "Draft";\n' > "$demo/reading.ts"
+  printf 'export const status = "Draft";\n' > "$demo/reading.ts" &&
   git -C "$demo" init -q -b main &&
   git -C "$demo" add reading.ts &&
   git -C "$demo" -c user.name="Loffo Demo" -c user.email="demo@example.invalid" commit -qm Baseline
-)
-printf '%s\n' "$demo"
+) && printf '%s\n' "$demo"
 ```
 
-Press **⌘O** in Loffo and choose the printed folder. Open `reading.ts` using **⌘P**. Edit and save that file in your normal editor, or run `printf 'export const status = "Ready";\n' > "$demo/reading.ts"` in the same shell. Loffo refreshes the text. Select `reading.ts` under **Changes** to see the diff against the baseline commit.
+In Loffo’s **Open Folder** dialog, press **⇧⌘G**, paste the printed folder path, press **Return**, then choose **Open**. For the first edit, save `reading.ts` in your editor, or run `printf 'export const status = "Ready";\n' > "$demo/reading.ts"` in the same shell. After marking the file as reviewed, change `Ready` to `Done` and save to see the mark clear.
 
 ## Performance in numbers
 
-On the same Apple M5 Mac, the three installed arm64 apps occupied the following **logical file sizes** on 2 December 2026. Loffo is a locally built Release. VS Code and Zed are the installed editor distributions.
+On the same Apple M5 Mac, the three arm64 app bundles contained the following **regular-file bytes** on 4 December 2026. Loffo is local Release candidate build 2 with an ad-hoc signature; it is not a signed or notarized download. VS Code and Zed are the installed editor distributions. Bundle size does not measure runtime resource use.
 
 | Installed app | Bundle size | How much smaller Loffo is |
 | --- | ---: | ---: |
-| **Loffo 0.1.0** | **19.72 MiB** | — |
-| VS Code 1.148.0 | 1,000.43 MiB | 98.0% |
-| Zed 1.30.2 | 175.74 MiB | 88.8% |
+| **Loffo 0.1.0** | **21.14 MiB** | — |
+| VS Code 1.148.0 | 1,000.43 MiB | 97.89% |
+| Zed 1.30.2 | 175.74 MiB | 87.97% |
 
 We timed two operations on a **20,000-line TypeScript file** with 100 edited lines. Each row compares the Loffo implementation immediately before and after its optimization.
 
@@ -75,7 +89,7 @@ We timed two operations on a **20,000-line TypeScript file** with 100 edited lin
 | Validate UTF-8 and build the line index | 20.083 ms | **4.912 ms** | 75.5% |
 | Compute the full line diff | 26.268 ms | **5.768 ms** | 78.0% |
 
-In two fresh launches of the same Loffo build, opening the benchmark repository and its 20,000-line file used **87.30 MiB** of whole-process-tree memory at the first unobstructed foreground sample. Both runs lost focus five seconds later. The three-editor tests have **0 complete matched sets** for 60-second foreground memory and idle CPU. Input-to-screen latency and five-window behavior also remain open measurements. The report includes raw samples, exact versions, the fixture generator and commands to repeat the work. [Performance report](performance/README.md)
+Three recent Loffo trials reported 87.30 MiB in two runs and 87.84 MiB in another at the first unobstructed sample; all lost focus at the next five-second check. These are incomplete point-in-time diagnostics, not steady-state or comparative memory results. The three-editor tests have **0 complete matched sets** for 60-second foreground memory and idle CPU. Input-to-screen latency and five-window behavior also remain open measurements. The report includes raw samples, exact versions, the fixture generator and commands to repeat the work. [Performance report](performance/README.md)
 
 ## Help build Loffo
 

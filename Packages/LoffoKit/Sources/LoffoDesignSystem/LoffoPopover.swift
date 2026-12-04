@@ -5,13 +5,16 @@ public struct LoffoPopoverSurface<Content: View>: View {
     private let content: Content
     let edge: Edge
     private let maximumSize: CGSize
+    private let cornerRadius: CGFloat
 
     public init(
         edge: Edge = .top, maximumSize: CGSize = CGSize(width: 420, height: 560),
+        cornerRadius: CGFloat = LoffoMetrics.cardRadius,
         @ViewBuilder content: () -> Content
     ) {
         self.edge = edge
         self.maximumSize = maximumSize
+        self.cornerRadius = cornerRadius
         self.content = content()
     }
 
@@ -42,11 +45,11 @@ public struct LoffoPopoverSurface<Content: View>: View {
 
     public var body: some View {
         content
-            .loffoScrollCornerClearance(LoffoMetrics.cardRadius)
+            .loffoScrollCornerClearance(cornerRadius)
             .frame(maxWidth: maximumSize.width, maxHeight: maximumSize.height, alignment: .topLeading)
-            .background(LoffoPalette.surface, in: RoundedRectangle(cornerRadius: LoffoMetrics.cardRadius))
+            .background(LoffoPalette.surface, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay {
-                RoundedRectangle(cornerRadius: LoffoMetrics.cardRadius)
+                RoundedRectangle(cornerRadius: cornerRadius)
                     .strokeBorder(LoffoPalette.border.opacity(0.7), lineWidth: 0.75)
             }
             .overlay(alignment: tipAlignment) {

@@ -59,6 +59,9 @@ case "$mode" in
 esac
 
 swift_options=(--package-path "$root/Apps/Loffo" -c "$configuration" --only-use-versions-from-resolved-file)
+if [ -n "${LOFFO_SWIFT_SCRATCH_PATH:-}" ]; then
+    swift_options+=(--scratch-path "$LOFFO_SWIFT_SCRATCH_PATH")
+fi
 swift build "${swift_options[@]}"
 bin=$(swift build "${swift_options[@]}" --show-bin-path)
 mkdir -p "$output"

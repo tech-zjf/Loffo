@@ -1,0 +1,399 @@
+import AppKit
+import LoffoDesignSystem
+import LoffoDomain
+import LoffoEditorUI
+import SwiftUI
+
+struct WorkspaceSidebar: View {
+    @ObservedObject private var model: WorkspaceModel
+    @Binding private var filter: String
+    private let isCollapsed: Bool
+    private let openFile: (String) -> Void
+
+    @FocusState private var focusedStaging: StagingRow.ID?
+    @State private var requestedStagingFocus: StagingRow.ID?
+    @FocusState private var focusedChange: String?
+    @State private var requestedChangeFocus: String?
+    @State private var expanded: Set<Substring> = []
+    @State private var visibleFileRows: [FileTreeRow] = []
+    @State private var sidebarMatches: SidebarMatches?
+    @State private var fileTreeScrollView: NSScrollView?
+
+    private struct SidebarQuery: Equatable {
+        let text: String
+        let revision: UUID
+    }
+
+    private enum SidebarSelection: Equatable {
+        case file(Substring?)
+        case review(String?)
+        case staging(StagingRow.ID?)
+    }
+
+    private var sidebarSelection: SidebarSelection {
+        if model.staging.active { return .staging(model.staging.selection) }
+        if model.showsDiff { return .review(model.selected) }
+        return .file(model.selected.map { $0[...] })
+    }
+
+    private struct SidebarMatches {
+        let query: SidebarQuery
+        var treeRows: [FileTreeRow] = []
+        var changes: [ProjectFile] = []
+        var error: String?
+    }
+
+    init(
+        model: WorkspaceModel, filter: Binding<String>, isCollapsed: Bool,
+        openFile: @escaping (String) -> Void
+    ) {
+        self.model = model
+        self._filter = filter
+        self.isCollapsed = isCollapsed
+        self.openFile = openFile
+    }
+
+    var body: some View {
+        sidebar
+            .onChange(of: model.root) {
+                expanded = FileTreeNode.ancestors(of: model.selected)
+                rebuildVisibleFileRows()
+            }
+            .onChange(of: model.fileTreeRevision) { rebuildVisibleFileRows() }
+            .onChange(of: model.showsDiff) { rebuildVisibleFileRows() }
+            .onChange(of: isCollapsed) { rebuildVisibleFileRows() }
+            .onChange(of: model.selected, initial: true) {
+                let ancestors = FileTreeNode.ancestors(of: model.selected)
+                if !ancestors.isSubset(of: expanded) {
+                    expanded.formUnion(ancestors)
+                    rebuildVisibleFileRows()
+                }
+            }
+    }
+
+    private var sidebarQuery: SidebarQuery? {
+        filter.isEmpty || isCollapsed || model.staging.active
+            ? nil : SidebarQuery(text: filter, revision: model.quickOpenRevision)
+    }
+
+    private var currentSidebarMatches: SidebarMatches? {
+        guard sidebarMatches?.query == sidebarQuery else { return nil }
+        return sidebarMatches
+    }
+
+    private var changedFilesForSidebar: [ProjectFile] {
+        guard !filter.isEmpty else { return model.changedFiles }
+        guard let matches = currentSidebarMatches else { return [] }
+        return matches.changes
+    }
+
+    private func filterSidebar(_ query: SidebarQuery?) async {
+        guard !Task.isCancelled else { return }
+        sidebarMatches = nil
+        guard let query else { return }
+        guard let listing = model.quickOpenListing else { return }
+        let memory = FileTreeNode.estimatedProjectionWorkingBytes(for: listing)
+        do {
+            let matches: SidebarMatches
+            if model.showsDiff {
+                matches = try await model.processingAdmission.run(memory: .estimate(memory)) {
+                    [files = model.changedFiles] in
+                    try SidebarMatches(query: query, changes: FileTreeNode.matching(files, query: query.text))
+                }
+            } else {
+                matches = try await model.processingAdmission.run(memory: .estimate(memory)) {
+                    [tree = model.fileTree] in
+                    try SidebarMatches(
+                        query: query, treeRows: FileTreeNode.filteredRows(tree, query: query.text))
+                }
+            }
+            guard !Task.isCancelled, sidebarQuery == query else { return }
+            sidebarMatches = matches
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled, sidebarQuery == query else { return }
+            sidebarMatches = SidebarMatches(query: query, error: error.localizedDescription)
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.showsDiff {
+                HStack {
+                    if model.staging.active
+                        || (model.staging.reader != nil && model.repositorySupportsChanges)
+                    {
+                        HStack(spacing: 2) {
+                            modeButton(staging: false)
+                            modeButton(staging: true)
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(L10n.text("Changes"))
+                    } else {
+                        Text(L10n.text("Changes")).font(LoffoTypography.section)
+                            .foregroundStyle(LoffoPalette.secondary)
+                    }
+                    Spacer()
+                    gitLogButton
+                }
+                .padding(.leading, LoffoMetrics.changesListInset + 8)
+                .padding(.trailing, LoffoMetrics.changesListInset)
+                .frame(height: LoffoMetrics.reviewColumnHeader)
+                .overlay(alignment: .bottom) { LoffoPalette.border.frame(height: 0.5) }
+            }
+            ScrollViewReader { proxy in
+                LoffoScrollView(onScrollView: { fileTreeScrollView = $0 }) {
+                    LazyVStack(spacing: 0) {
+                        if model.staging.active {
+                            stagingRows
+                        } else if model.showsDiff {
+                            changesRows(in: proxy)
+                            if let error = model.changesError ?? model.changesWarning {
+                                Text(error).font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
+                                    .padding(8)
+                            }
+                        } else {
+                            ForEach(filter.isEmpty ? visibleFileRows : currentSidebarMatches?.treeRows ?? [])
+                            {
+                                row in
+                                treeRow(row)
+                            }
+                        }
+                    }
+                    .id(model.showsDiff)
+                    .padding(.horizontal, model.showsDiff ? LoffoMetrics.changesListInset : 0)
+                    .padding(.top, model.showsDiff ? 4 : 8)
+                }
+                .onReceive(model.staging.$rows) { incoming in
+                    // Capture the focused row before SwiftUI removes its button from the hierarchy.
+                    guard let focused = focusedStaging, incoming.byID[focused] == nil else { return }
+                    requestedStagingFocus = incoming.selection(afterReplacing: focused)
+                }
+                .onChange(of: requestedStagingFocus) { _, next in
+                    if let next { proxy.scrollTo(next) }
+                }
+                .task(id: sidebarSelection) {
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    switch sidebarSelection {
+                    case .file(let id?): proxy.scrollTo(id)
+                    case .review(let id?): proxy.scrollTo(id)
+                    case .staging(let id?): proxy.scrollTo(id)
+                    default: break
+                    }
+                }
+            }
+            if let matches = currentSidebarMatches, matches.treeRows.isEmpty && matches.changes.isEmpty {
+                Text(matches.error ?? L10n.text("No matching files")).font(.system(size: 11))
+                    .foregroundStyle(LoffoPalette.secondary).padding(.vertical, 8)
+            }
+            if let warning = model.fileListingWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
+                    .lineLimit(2).padding(.vertical, 6)
+                    .padding(.horizontal, model.showsDiff ? LoffoMetrics.changesListInset : 0)
+            }
+        }
+        .padding(.leading, model.showsDiff ? 0 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(LoffoPalette.sidebarSurface)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(LoffoPalette.border).frame(width: 0.5)
+        }
+        .task(id: sidebarQuery) { await filterSidebar(sidebarQuery) }
+        .onAppear { rebuildVisibleFileRows() }
+        .onDisappear {
+            requestedChangeFocus = nil
+            requestedStagingFocus = nil
+            sidebarMatches = nil
+            fileTreeScrollView = nil
+        }
+    }
+
+    private func modeButton(staging: Bool) -> some View {
+        let selected = model.staging.active == staging
+        return Button {
+            model.setStagingPresented(staging)
+        } label: {
+            Text(L10n.text(staging ? "Staging" : "Review"))
+                .font(LoffoTypography.section)
+                .foregroundStyle(selected ? LoffoPalette.text : LoffoPalette.secondary)
+                .padding(.horizontal, 9).frame(height: 22)
+                .background(selected ? LoffoPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    @ViewBuilder private func changesRows(in proxy: ScrollViewProxy) -> some View {
+        let rows = ChangedFileRows(files: changedFilesForSidebar)
+        ForEach(rows, id: \.file.path) { entry in
+            let file = entry.file
+            ChangedFileSidebarRow(
+                id: file.path, path: file.path,
+                focus: $focusedChange,
+                moveFocus: { step in
+                    // Keyboard events can arrive before SwiftUI applies the previous FocusState
+                    // update. Continue from the pending logical target so a quick key repeat is
+                    // not calculated repeatedly from this row's captured index.
+                    let currentPath = requestedChangeFocus ?? focusedChange ?? file.path
+                    guard let currentIndex = rows.firstIndex(where: { $0.file.path == currentPath })
+                    else { return }
+                    let index = currentIndex + step
+                    guard rows.indices.contains(index) else { return }
+                    let next = rows[index].file.path
+                    requestedChangeFocus = next
+                    focusedChange = next
+                    proxy.scrollTo(next)
+                },
+                changeKind: file.changeKind, isSelected: model.selected == file.path,
+                isReviewed: model.isReviewed(file.path)
+            ) {
+                openFile(file.path)
+            }
+            .onChange(of: requestedChangeFocus == file.path, initial: true) {
+                if requestedChangeFocus == file.path {
+                    focusedChange = file.path
+                    requestedChangeFocus = nil
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var stagingRows: some View {
+        let rows = model.staging.rows
+        ForEach(StagingGroup.allCases, id: \.self) { group in
+            if let section = rows.sections[group], !section.isEmpty {
+                Text(L10n.text(group.rawValue)).font(LoffoTypography.section)
+                    .foregroundStyle(LoffoPalette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                ForEach(section) { row in
+                    ChangedFileSidebarRow(
+                        id: row.id, accessibilityName: row.accessibilityName,
+                        path: row.path,
+                        focus: $focusedStaging,
+                        moveFocus: { step in
+                            guard let index = rows.positions[row.id],
+                                rows.ordered.indices.contains(index + step)
+                            else { return }
+                            let next = rows.ordered[index + step]
+                            requestedStagingFocus = next
+                        }, changeKind: row.kind, isSelected: model.staging.selection == row.id,
+                        isReviewed: false
+                    ) {
+                        model.showDocumentTab()
+                        model.staging.select(row.id)
+                    }
+                    .onChange(of: requestedStagingFocus == row.id, initial: true) {
+                        if requestedStagingFocus == row.id {
+                            focusedStaging = row.id
+                            requestedStagingFocus = nil
+                        }
+                    }
+                }
+            }
+        }
+        if rows.filtered {
+            Text(L10n.text("Some paths are hidden by repository filters."))
+                .font(LoffoTypography.metadata).foregroundStyle(LoffoPalette.secondary).padding(8)
+        }
+    }
+
+    private func treeRow(_ row: FileTreeRow) -> some View {
+        let node = row.node
+        let path = node.path
+        let isDirectory = node.isDirectory
+        let indentation = CGFloat(min(row.depth, 5)) * 20
+        return Button {
+            if isDirectory {
+                let id = row.id
+                if !expanded.insert(id).inserted { expanded.remove(id) }
+                toggleVisibleFileRows(for: id)
+            } else {
+                openFile(path)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if isDirectory {
+                    Image(systemName: !row.isExpanded ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 8)).frame(width: 8)
+                } else {
+                    Color.clear.frame(width: 8, height: 1)
+                }
+                Image(systemName: isDirectory ? "folder" : "doc")
+                    .font(.system(size: 11, weight: .light)).frame(width: 14)
+                    .foregroundStyle(LoffoPalette.secondary)
+                Text(node.name).padding(.leading, isDirectory ? 4 : 0)
+                    .font(LoffoTypography.body).fontWeight(isDirectory ? .medium : .regular)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, indentation + 3).padding(.trailing, 8)
+            .frame(height: LoffoMetrics.row)
+            .background {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: indentation + 4)
+                    RoundedRectangle(cornerRadius: 9).fill(
+                        model.selected == path ? LoffoPalette.selection : .clear)
+                }
+            }
+            .overlay(alignment: .leading) {
+                HStack(spacing: 0) {
+                    ForEach(0..<min(row.depth, 5), id: \.self) { _ in
+                        LoffoPalette.border.frame(width: 0.5).frame(width: 20, alignment: .leading)
+                    }
+                }.padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusEffectDisabled().modifier(DelayedPathTooltip(text: path))
+        .accessibilityLabel(path)
+        .accessibilityValue(
+            L10n.text(
+                isDirectory
+                    ? (row.isExpanded ? "Expanded" : "Collapsed")
+                    : (model.selected == path ? "Selected" : "Not selected")))
+    }
+
+    private func rebuildVisibleFileRows() {
+        guard !isCollapsed, !model.showsDiff else {
+            visibleFileRows = []
+            return
+        }
+        visibleFileRows = FileTreeNode.visibleRows(model.fileTree, expanded: expanded)
+    }
+
+    private func toggleVisibleFileRows(for path: Substring) {
+        guard let rowIndex = visibleFileRows.firstIndex(where: { $0.id == path }) else { return }
+        let oldCount = visibleFileRows.count
+        let scrollY = fileTreeScrollView?.contentView.bounds.minY ?? 0
+        FileTreeNode.updateExpansion(at: rowIndex, expanded: expanded, rows: &visibleFileRows)
+        guard filter.isEmpty, let scroll = fileTreeScrollView else { return }
+        let preservedOffset = FileTreeNode.preservedScrollOffset(
+            currentOffset: scrollY, changedRowIndex: rowIndex, oldRowCount: oldCount,
+            newRowCount: visibleFileRows.count, rowHeight: LoffoMetrics.row)
+        guard preservedOffset != scrollY else { return }
+        var origin = scroll.contentView.bounds.origin
+        origin.y = preservedOffset
+        scroll.contentView.scroll(to: origin)
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    private var gitLogButton: some View {
+        Button {
+            model.setGitLogPresented(true)
+        } label: {
+            CommitGraphIcon()
+                .frame(width: 16, height: 16)
+                .padding(.horizontal, 6)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(model.isGitLogPresented ? LoffoPalette.accent : LoffoPalette.secondary)
+        .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
+        .accessibilityLabel(L10n.text("Git Graph"))
+        .help(L10n.text("Git Graph"))
+    }
+}

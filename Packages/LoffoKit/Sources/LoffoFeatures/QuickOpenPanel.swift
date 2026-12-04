@@ -16,6 +16,7 @@ struct QuickOpenPanel: View {
     @FocusState private var searchFocused: Bool
     @State private var selectedIndex = 0
     @State private var hoveredIndex: Int?
+    @State private var submission: QuickOpenSearchRequest?
     @State private var tieHistory = QuickOpenTieHistory()
 
     @State private var indexed: (revision: UUID, outcome: Result<QuickOpenIndex, any Error>)?
@@ -119,6 +120,16 @@ struct QuickOpenPanel: View {
                 guard !Task.isCancelled else { return }
                 tieHistory = updatedHistory
                 response = (request, .success(found))
+                if let submission, submission.hasSameInput(as: request),
+                    query.utf8.elementsEqual(request.query.utf8)
+                {
+                    self.submission = nil
+                    if let exact = found.files.first(where: {
+                        $0.path.utf8.elementsEqual(submission.query.utf8)
+                    }) {
+                        onOpen(exact.path, submission.revision)
+                    }
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -126,7 +137,8 @@ struct QuickOpenPanel: View {
                 response = (request, .failure(error))
             }
         }
-        .onChange(of: searchRequest) {
+        .onChange(of: searchRequest) { _, next in
+            if let submission, !submission.hasSameInput(as: next) { self.submission = nil }
             selectedIndex = 0
             hoveredIndex = nil
         }
@@ -249,13 +261,18 @@ struct QuickOpenPanel: View {
     }
 
     private func moveSelection(by amount: Int) {
+        submission = nil
         guard !matches.isEmpty else { return }
         selectedIndex = (selectedIndex + amount + matches.count) % matches.count
     }
 
     private func openSelected() {
-        guard let selectedPath else { return }
-        onOpen(selectedPath, filesRevision)
+        if let selectedPath {
+            onOpen(selectedPath, filesRevision)
+        } else if !query.isEmpty && result == nil {
+            // Return can arrive before the search completes. Only open an exact path the user typed.
+            submission = searchRequest
+        }
     }
 }
 
@@ -263,4 +280,12 @@ private struct QuickOpenSearchRequest: Equatable {
     let query: String
     let revision: UUID
     let ready: Bool
+
+    func hasSameInput(as other: Self) -> Bool {
+        revision == other.revision && query.utf8.elementsEqual(other.query.utf8)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.ready == rhs.ready && lhs.hasSameInput(as: rhs)
+    }
 }

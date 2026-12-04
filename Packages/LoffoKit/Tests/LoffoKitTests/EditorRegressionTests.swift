@@ -231,6 +231,41 @@ import Testing
     #expect(after.contentView.bounds.minX == 22)
 }
 
+@Test @MainActor func splitRestorationUsesActualTextOrNewerUserScrollInEitherCompletionOrder() {
+    _ = NSApplication.shared
+    func pane() -> NSScrollView {
+        let view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 240, height: 160))
+        view.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 1200))
+        return view
+    }
+    for realSide in [CodeDiffSide.before, .after] {
+        for realFirst in [false, true] {
+            for scrollWhileWaiting in [false, true] {
+                let before = pane()
+                let after = pane()
+                let link = LinkedEditorViewport()
+                link.attach(before, side: .before, restoresPosition: true)
+                link.attach(after, side: .after, restoresPosition: true)
+                let blankSide: CodeDiffSide = realSide == .before ? .after : .before
+                let order = realFirst ? [realSide, blankSide] : [blankSide, realSide]
+                for (index, side) in order.enumerated() {
+                    let view = side == .before ? before : after
+                    let x: CGFloat = side == .before ? 40 : 120
+                    view.contentView.scroll(to: CGPoint(x: x, y: side == realSide ? 360 : 300))
+                    link.didPresent(side: side, hasSourceLine: side == realSide, hadFocus: side == blankSide)
+                    if index == 0 && scrollWhileWaiting {
+                        view.contentView.scroll(to: CGPoint(x: x, y: 520))
+                        link.synchronize(from: view, side: side)
+                    }
+                }
+                let expectedY: CGFloat = scrollWhileWaiting ? 520 : 360
+                #expect(before.contentView.bounds.origin == CGPoint(x: 40, y: expectedY))
+                #expect(after.contentView.bounds.origin == CGPoint(x: 120, y: expectedY))
+            }
+        }
+    }
+}
+
 @Test @MainActor func nativeSelectionLeaseDefersRefreshAndCopiesVisibleCode() async throws {
     _ = NSApplication.shared
     let initial = "const a = 'é';\nconst b = 1;\n"
@@ -364,7 +399,9 @@ import Testing
     #expect(clipboard.string(forType: .string) == expected)
     text.scrollToEndOfDocument(nil)
     let previousOrigin = scroll.contentView.bounds.origin
-    let refined = CodePresentation(reading: snapshot, syntax: [.init(range: selection, kind: .keyword)])
+    let refined = CodePresentation(
+        reading: snapshot,
+        highlights: SyntaxHighlights(spans: [.init(range: selection, kind: .keyword)], isLimited: false))
     host.rootView = CodeEditor(presentation: refined)
     let storage = try #require(text.textStorage)
     func keywordIsVisible() -> Bool {
@@ -731,13 +768,13 @@ import Testing
     for _ in 0..<200 where text.string != short.text { try await Task.sleep(for: .milliseconds(5)) }
     #expect(text.string == short.text)
 
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     host.rootView = editor(long, CodeNavigation(line: 40))
     for _ in 0..<200 where await cache.diagnosticSubscriberCount == 0 {
         try await Task.sleep(for: .milliseconds(5))
     }
     let waitingOrigin = clip.bounds.minY
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     #expect(waitingOrigin == 0)
     for _ in 0..<200 where text.string != long.text { try await Task.sleep(for: .milliseconds(5)) }
     #expect(text.string == long.text)
@@ -763,7 +800,7 @@ import Testing
     }
     defer { for editor in editors { editor.disconnect() } }
     let document = CodePresentation(text: String(repeating: "let a = 1\n", count: 500))
-    try await admission.acquire(bytes: 1)
+    let admissionPermit = try await admission.acquire(bytes: 1)
     for editor in editors { editor.submit(document, theme: .standard) }
     for _ in 0..<500 where await cache.diagnosticSubscriberCount < 2 {
         try await Task.sleep(for: .milliseconds(2))
@@ -775,7 +812,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(2))
     }
     #expect(await cache.diagnosticSubscriberCount == 1)
-    await admission.release(bytes: 1)
+    await admissionPermit.release()
     let text = try #require(surfaces[1].scroll.documentView as? NSTextView)
     for _ in 0..<500 where text.string != document.text { try await Task.sleep(for: .milliseconds(2)) }
     #expect(text.string == document.text)

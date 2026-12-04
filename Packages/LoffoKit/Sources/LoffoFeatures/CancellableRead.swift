@@ -9,7 +9,7 @@ import LoffoProcessing
     private var task: Task<Void, Never>?
 
     func run(
-        workspace: any WorkspaceReading, windowAdmission: WorkAdmission, appAdmission: WorkAdmission,
+        workspace: any WorkspaceDocumentReading, windowAdmission: WorkAdmission, appAdmission: WorkAdmission,
         root: URL, path: String, allowMissing: Bool,
         expectedRootIdentity: WorkspaceRootIdentity? = nil
     ) async throws -> TextSnapshot {
@@ -28,24 +28,24 @@ import LoffoProcessing
                 self.task = Task { [weak self] in
                     let result: Result<TextSnapshot, any Error>
                     do {
-                        try await windowAdmission.acquire(bytes: 1)
+                        let windowPermit = try await windowAdmission.acquire(bytes: 1)
                         do {
-                            try await appAdmission.acquire(bytes: 1)
+                            let appPermit = try await appAdmission.acquire(bytes: 1)
                             let value: TextSnapshot
                             do {
                                 try Task.checkCancellation()
                                 value = try await workspace.read(
                                     in: root, path: path, allowMissing: allowMissing,
                                     expectedRootIdentity: expectedRootIdentity)
-                                await appAdmission.release(bytes: 1)
+                                await appPermit.release()
                             } catch {
-                                await appAdmission.release(bytes: 1)
+                                await appPermit.release()
                                 throw error
                             }
-                            await windowAdmission.release(bytes: 1)
+                            await windowPermit.release()
                             result = .success(value)
                         } catch {
-                            await windowAdmission.release(bytes: 1)
+                            await windowPermit.release()
                             result = .failure(error)
                         }
                     } catch {

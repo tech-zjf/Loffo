@@ -171,6 +171,16 @@
         }
       }
     },
+    "Choose a file in Changes to review its diff.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a file in Changes to review its diff."
+          }
+        }
+      }
+    },
     "Choose a valid VS Code or Zed theme JSON file.": {
       "localizations": {
         "en": {
@@ -261,12 +271,32 @@
         }
       }
     },
+    "Comparison unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison unavailable"
+          }
+        }
+      }
+    },
     "Conflicted": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Conflicted"
+          }
+        }
+      }
+    },
+    "Conflicts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicts"
           }
         }
       }
@@ -481,6 +511,16 @@
         }
       }
     },
+    "Folder unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder unavailable"
+          }
+        }
+      }
+    },
     "Git Graph": {
       "localizations": {
         "en": {
@@ -507,6 +547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Graph"
+          }
+        }
+      }
+    },
+    "HEAD → Index": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD → Index"
           }
         }
       }
@@ -557,6 +607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Import Editor Theme…"
+          }
+        }
+      }
+    },
+    "Index → Working Tree": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index → Working Tree"
           }
         }
       }
@@ -741,22 +801,32 @@
         }
       }
     },
-    "No changes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No changes"
-          }
-        }
-      }
-    },
     "No commits yet": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No commits yet"
+          }
+        }
+      }
+    },
+    "No diff from the last commit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No diff from the last commit"
+          }
+        }
+      }
+    },
+    "No files to review yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No files to review yet"
           }
         }
       }
@@ -797,6 +867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No recognized declarations in this file."
+          }
+        }
+      }
+    },
+    "No reviewable changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reviewable changes"
           }
         }
       }
@@ -1011,6 +1091,16 @@
         }
       }
     },
+    "Reload Changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Changes"
+          }
+        }
+      }
+    },
     "Reload File and Baseline": {
       "localizations": {
         "en": {
@@ -1081,6 +1171,16 @@
         }
       }
     },
+    "Save a change in your editor to see it here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a change in your editor to see it here."
+          }
+        }
+      }
+    },
     "Search files by name": {
       "localizations": {
         "en": {
@@ -1137,6 +1237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Markdown preview"
+          }
+        }
+      }
+    },
+    "Show full path": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show full path"
           }
         }
       }
@@ -1211,6 +1321,16 @@
         }
       }
     },
+    "Some paths are hidden by repository filters.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some paths are hidden by repository filters."
+          }
+        }
+      }
+    },
     "Split diff is not available yet": {
       "localizations": {
         "en": {
@@ -1221,12 +1341,32 @@
         }
       }
     },
+    "Staged": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staged"
+          }
+        }
+      }
+    },
     "Staged deletion with a local copy": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Staged deletion with a local copy"
+          }
+        }
+      }
+    },
+    "Staging": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staging"
           }
         }
       }
@@ -1351,6 +1491,16 @@
         }
       }
     },
+    "Try Again": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Again"
+          }
+        }
+      }
+    },
     "Type to search files": {
       "localizations": {
         "en": {
@@ -1377,6 +1527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unified diff"
+          }
+        }
+      }
+    },
+    "Unstaged": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unstaged"
           }
         }
       }

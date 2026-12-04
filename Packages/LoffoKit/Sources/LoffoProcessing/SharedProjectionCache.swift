@@ -62,6 +62,7 @@ package actor SharedProjectionCache<Key: Hashable & Sendable, Value: Sendable> {
                 return value
             }
             entries.removeValue(forKey: key)
+            order.removeAll { $0 == key }
             cachedBytes -= entry.bytes
         }
 
@@ -79,6 +80,50 @@ package actor SharedProjectionCache<Key: Hashable & Sendable, Value: Sendable> {
                             let value = try await admission.run(
                                 memory: memory, urgency: urgency, operation: build)
                             finish(key, id: id, result: .success(value))
+                        } catch {
+                            finish(key, id: id, result: .failure(error))
+                        }
+                    }
+                    builds[key] = Build(
+                        id: id, generation: generation, task: task, subscribers: [subscriber: continuation])
+                    buildCount += 1
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(key, subscriber: subscriber) }
+        }
+        try Task.checkCancellation()
+        return value
+    }
+
+    /// Shares async work whose provider already owns its processing admission.
+    package func valueAsync(
+        for key: Key, build: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        if let entry = entries[key] {
+            order.removeAll { $0 == key }
+            if let value = entry.getValue() {
+                order.append(key)
+                return value
+            }
+            entries.removeValue(forKey: key)
+            order.removeAll { $0 == key }
+            cachedBytes -= entry.bytes
+        }
+
+        let subscriber = UUID()
+        let value: Value = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if builds[key] != nil {
+                    builds[key]?.subscribers[subscriber] = continuation
+                } else {
+                    let id = UUID()
+                    let task = Task {
+                        do {
+                            finish(key, id: id, result: .success(try await build()))
                         } catch {
                             finish(key, id: id, result: .failure(error))
                         }

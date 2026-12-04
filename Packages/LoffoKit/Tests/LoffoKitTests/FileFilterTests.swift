@@ -23,6 +23,24 @@ import Testing
     #expect(try FileTreeNode.matching(files, query: "") == files)
 }
 
+@Test func fileTreeProjectionWorkingSetReservationScalesWithCapturedPaths() {
+    let small = FileListing(
+        files: [ProjectFile(path: "a.swift"), ProjectFile(path: "b.swift")],
+        isLimited: false, usesGitIgnore: true)
+    let larger = FileListing(
+        files: [ProjectFile(path: "a.swift"), ProjectFile(path: "nested/longer/path/b.swift")],
+        isLimited: false, usesGitIgnore: true)
+    #expect(
+        FileTreeNode.estimatedProjectionWorkingBytes(for: small)
+            == 64 * 1_024 + 512 * small.files.count + 2 * small.pathUTF8Bytes)
+    #expect(
+        FileTreeNode.estimatedProjectionWorkingBytes(for: larger)
+            == 64 * 1_024 + 512 * larger.files.count + 2 * larger.pathUTF8Bytes)
+    #expect(
+        FileTreeNode.estimatedProjectionWorkingBytes(for: larger)
+            > FileTreeNode.estimatedProjectionWorkingBytes(for: small))
+}
+
 @Test func navigationProjectionsWaitForSharedBytesEvenWithWorkersFree() async throws {
     let capacity = 256 * 1_024
     let admission = WorkAdmission(maximumJobs: 3, maximumBytes: capacity)
@@ -31,7 +49,7 @@ import Testing
         files: [ProjectFile(path: "目录/entry.swift"), ProjectFile(path: "README.md")],
         isLimited: false, usesGitIgnore: true)
     #expect(listing.pathUTF8Bytes == "目录/entry.swift".utf8.count + "README.md".utf8.count)
-    try await admission.acquire(bytes: capacity)
+    let admissionPermit = try await admission.acquire(bytes: capacity)
     let tree = Task { try await store.snapshot(for: listing, previous: nil) }
     let search = Task { try await store.quickOpenIndex(for: listing) }
     for _ in 0..<500 where await admission.queuedJobs != 2 {
@@ -39,7 +57,7 @@ import Testing
     }
     #expect(await admission.queuedJobs == 2)
     #expect(await admission.activeJobs == 1)
-    await admission.release(bytes: capacity)
+    await admissionPermit.release()
     #expect(try await tree.value.completePaths == ["目录/entry.swift", "README.md"])
     #expect(try await search.value.matching("目录entry").map(\.path) == ["目录/entry.swift"])
     #expect(await admission.queuedJobs == 0)

@@ -16,6 +16,26 @@ enum MarkdownPreviewPalette {
     static let tableStripe = Color(red: 0.987, green: 0.976, blue: 0.960)
 }
 
+enum MarkdownPreviewSpacing {
+    static let pageHorizontal: CGFloat = 24
+    static let pageTop: CGFloat = 24
+    static let pageBottom: CGFloat = 32
+    static let bodyLine: CGFloat = 3.5
+    static let listLine: CGFloat = 2
+    static let quoteLine: CGFloat = 4
+    static let headingLine: CGFloat = 2
+    static let codeLine: CGFloat = 2.5
+    static let paragraph: CGFloat = 10
+    static let headingAfterHeading: CGFloat = 9
+    static let headingContent: CGFloat = 7
+    static let headingBefore: CGFloat = 20
+    static let compactHeadingBefore: CGFloat = 14
+    static let listItem: CGFloat = 2
+    static let listContinuation: CGFloat = 3
+    static let structuredBlock: CGFloat = 12
+    static let thematicBreak: CGFloat = 14
+}
+
 struct MarkdownPreviewTypography {
     let font: Font
     let inlineCode: Font
@@ -23,14 +43,14 @@ struct MarkdownPreviewTypography {
     let tracking: CGFloat
 
     static let body = Self(
-        font: .system(size: 15), inlineCode: .system(size: 13, design: .monospaced),
-        lineSpacing: 6, tracking: 0.12)
+        font: .system(size: 15, design: .serif), inlineCode: .system(size: 13, design: .monospaced),
+        lineSpacing: MarkdownPreviewSpacing.bodyLine, tracking: 0)
     static let list = Self(
-        font: .system(size: 14), inlineCode: .system(size: 12.5, design: .monospaced),
-        lineSpacing: 4.5, tracking: 0.08)
+        font: .system(size: 14, design: .serif), inlineCode: .system(size: 12.5, design: .monospaced),
+        lineSpacing: MarkdownPreviewSpacing.listLine, tracking: 0)
     static let quote = Self(
-        font: .system(size: 14), inlineCode: .system(size: 12.5, design: .monospaced),
-        lineSpacing: 5.5, tracking: 0.1)
+        font: .system(size: 14, design: .serif), inlineCode: .system(size: 12.5, design: .monospaced),
+        lineSpacing: MarkdownPreviewSpacing.quoteLine, tracking: 0)
 
     static func heading(level: Int) -> Self {
         let (size, tracking): (CGFloat, CGFloat) =
@@ -43,16 +63,16 @@ struct MarkdownPreviewTypography {
             default: (13, 0)
             }
         return Self(
-            font: .system(size: size, weight: .semibold, design: level == 1 ? .serif : .default),
+            font: .system(size: size, weight: .semibold, design: level <= 2 ? .serif : .default),
             inlineCode: .system(size: size * 0.86, weight: .medium, design: .monospaced),
-            lineSpacing: level < 3 ? 4 : 2,
+            lineSpacing: MarkdownPreviewSpacing.headingLine,
             tracking: tracking)
     }
 
     static func table(heading: Bool) -> Self {
         Self(
             font: .system(size: 13, weight: heading ? .semibold : .regular),
-            inlineCode: .system(size: 11.5, design: .monospaced), lineSpacing: 4.5,
+            inlineCode: .system(size: 11.5, design: .monospaced), lineSpacing: 2,
             tracking: heading ? 0.06 : 0)
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure one already verified visible editor session. Run separately for each trial."""
+"""Measure an already verified foreground document in a one- or five-window cohort."""
 import argparse
 import datetime
 import errno
@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from reading_windows import window_layout
+from reading_windows import foreground_document_number, window_layout
 
 
 def run(*args):
@@ -81,17 +81,21 @@ def cpu_seconds(first, last):
     return delta * numerator / denominator / 1e9
 
 
-def visibility_issue(state, display_id=None, document_numbers=None, *, frontmost=True):
+def visibility_issue(state, display_id=None, document_numbers=None, *, frontmost=True,
+                     allow_document_cohort=False):
     try:
-        window_layout(state, document_numbers, display_id, require_frontmost=frontmost)
+        window_layout(state, document_numbers, display_id, require_frontmost=frontmost,
+                      allow_document_cohort=allow_document_cohort)
     except ValueError as error:
         return str(error)
     return None
 
 
-def visible_window(probe, pid, display_id=None, document_numbers=None, companion=None):
+def visible_window(probe, pid, display_id=None, document_numbers=None, companion=None,
+                   allow_document_cohort=False):
     state = json.loads(run(str(probe), str(pid)))
-    problem = visibility_issue(state, display_id, document_numbers)
+    problem = visibility_issue(state, display_id, document_numbers,
+                               allow_document_cohort=allow_document_cohort)
     if companion and not problem:
         side = json.loads(run(str(probe), str(companion[0])))
         state['companion'] = side
@@ -103,8 +107,10 @@ def geometry(state):
     return state['windows'], state.get('companion', {}).get('windows', [])
 
 
-def snapshot(probe, pid, display_id=None, document_numbers=None, companion=None):
-    before, reason = visible_window(probe, pid, display_id, document_numbers, companion)
+def snapshot(probe, pid, display_id=None, document_numbers=None, companion=None,
+             allow_document_cohort=False):
+    before, reason = visible_window(probe, pid, display_id, document_numbers, companion,
+                                    allow_document_cohort)
     result = {'before': before, 'status': 'incomplete'}
     if reason:
         return dict(result, reason=reason, retryable=before['consoleAvailable'])
@@ -112,7 +118,8 @@ def snapshot(probe, pid, display_id=None, document_numbers=None, companion=None)
         observed = resources(probe, (pid, companion[0]) if companion else pid)
     except ProcessCohortChanged as error:
         return dict(result, reason=str(error), retryable=True)
-    after, reason = visible_window(probe, pid, display_id, document_numbers, companion)
+    after, reason = visible_window(probe, pid, display_id, document_numbers, companion,
+                                   allow_document_cohort)
     result.update(after=after, resources=observed)
     if reason or geometry(before) != geometry(after):
         return dict(result, reason=reason or 'Window geometry changed during resource capture',
@@ -127,6 +134,8 @@ def main():
     parser.add_argument('output', type=Path, help='new JSON file; includes incomplete trials')
     parser.add_argument('--document-window', action='append', type=int,
                         help='WindowServer number of each verified document, from native or operator evidence')
+    parser.add_argument('--allow-document-cohort', action='store_true',
+                        help='allow only the requested target document windows to overlap each other')
     parser.add_argument('--beside', metavar=('BACKGROUND_PID', 'DOCUMENT_WINDOW'), type=int, nargs=2,
                         help='also verify the existing IDE window and measure both complete process trees')
     parser.add_argument('--wait-foreground', type=int, default=0, metavar='SECONDS',
@@ -138,8 +147,14 @@ def main():
     if args.beside and (min(args.beside) <= 0 or args.beside[0] == args.pid or not args.document_window):
         parser.error('--beside requires a distinct positive PID, its document window and --document-window')
     probe = args.window_probe.resolve()
+    if args.allow_document_cohort and (not args.document_window or len(args.document_window) != 5):
+        parser.error('--allow-document-cohort requires exactly five verified document windows')
+    requested_count = len(args.document_window) if args.document_window else 1
+    window_policy = ('foreground-document-cohort' if args.allow_document_cohort else
+                     'five-visible-unobstructed' if requested_count == 5 else 'single-unobstructed')
     report = {'pid': args.pid, 'startedUTC': datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'requestedDisplayID': args.display_id, 'resourceMethod': 'proc_pid_rusage-v4',
+              'windowPolicy': window_policy,
               'samples': [], 'status': 'incomplete'}
     if args.beside:
         report['companionPID'], report['companionWindowNumber'] = args.beside
@@ -150,7 +165,8 @@ def main():
             preflight = []
             report['preflight'] = preflight
             while True:
-                initial = snapshot(probe, args.pid, args.display_id, args.document_window, args.beside)
+                initial = snapshot(probe, args.pid, args.display_id, args.document_window, args.beside,
+                                   args.allow_document_cohort)
                 reason = initial.get('reason')
                 preflight.append({'utc': initial['before'].get('sampledAt'), 'reason': reason})
                 report['initialFootprint'] = initial
@@ -162,15 +178,23 @@ def main():
                 time.sleep(min(1, remaining))
 
             start = time.monotonic()
+            observed_documents = args.document_window or [
+                window['number'] for window in initial['after']['windows']]
+            foreground_number = foreground_document_number(initial['after'], observed_documents)
+            report['foregroundDocumentWindowNumber'] = foreground_number
             wall_start = time.time()
             for index in range(13):
                 if index:
                     time.sleep(max(0, start + index * 5 - time.monotonic()))
-                state, reason = visible_window(probe, args.pid, args.display_id, args.document_window, args.beside)
+                state, reason = visible_window(probe, args.pid, args.display_id, args.document_window,
+                                               args.beside, args.allow_document_cohort)
                 sample = {'window': state}
                 report['samples'].append(sample)
                 if reason:
                     raise ValueError(reason)
+                if foreground_document_number(state, observed_documents) != foreground_number:
+                    raise ValueError('Foreground document changed during the idle cohort')
+                sample['foregroundDocumentWindowNumber'] = foreground_number
                 measured = resources(probe, (args.pid, args.beside[0]) if args.beside else args.pid)
                 sample.update(elapsed=time.monotonic() - start, resources=measured)
                 if abs(time.time() - wall_start - index * 5) > 2.5:
@@ -182,12 +206,15 @@ def main():
             elapsed = sample['elapsed'] - first['elapsed']
             cpu = cpu_seconds(first['resources'], measured)
             report.update(durationSeconds=elapsed, treeCpuSeconds=cpu, singleCorePercent=100 * cpu / elapsed)
-            terminal = snapshot(probe, args.pid, args.display_id, args.document_window, args.beside)
+            terminal = snapshot(probe, args.pid, args.display_id, args.document_window, args.beside,
+                                args.allow_document_cohort)
             report['terminalFootprint'] = terminal
             if terminal['status'] != 'sampled':
                 raise ValueError(terminal['reason'])
             if geometry(terminal['before']) != geometry(state) or cohort(terminal['resources']) != cohort(measured):
                 raise ValueError('Terminal footprint differs from the idle measurement cohort')
+            if foreground_document_number(terminal['before'], observed_documents) != foreground_number:
+                raise ValueError('Foreground document changed at the terminal footprint')
             report['status'] = 'sampled'
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             report['reason'] = str(error)

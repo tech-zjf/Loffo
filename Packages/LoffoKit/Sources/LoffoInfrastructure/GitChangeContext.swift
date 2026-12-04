@@ -8,13 +8,15 @@ import LoffoDomain
 /// from the filesystem/stat operations that may trigger worktree conversion.
 struct GitChangeContext: Sendable {
     static let paths = [
-        "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "index",
+        "rev-parse", "--show-object-format=storage", "--path-format=absolute", "--show-toplevel",
+        "--git-path", "index",
         "--git-path", "objects", "--git-path", "info/attributes", "--git-path", "info/sparse-checkout",
+        "--git-path", "info/exclude",
         "--shared-index-path",
     ]
     private static let settings: Set<String> = [
         "core.attributesfile", "core.autocrlf", "core.checkstat", "core.eol", "core.filemode",
-        "core.safecrlf",
+        "core.excludesfile", "core.ignorecase", "core.precomposeunicode", "core.safecrlf",
         "core.sparsecheckout", "core.sparsecheckoutcone", "core.symlinks", "core.trustctime", "index.sparse",
     ]
     static let config = [
@@ -28,17 +30,24 @@ struct GitChangeContext: Sendable {
     private let objects: String
     private let attributes: String
     private let sparsity: String
-    private let sha256: Bool
+    private let excludes: String
+    let objectIDLength: Int
+    private let capturedCommit: String?
 
-    init(paths: CommandOutput, settings: CommandOutput, revision: String) throws {
+    init(paths: CommandOutput, settings: CommandOutput, capturedCommit: String?) throws {
         guard paths.status == 0, settings.status == 0 || settings.status == 1,
             var locations = String(data: paths.data, encoding: .utf8), locations.last == "\n"
         else { throw WorkspaceFailure.unavailable("Git metadata location is unavailable.") }
         locations.removeLast()
-        let entries = locations.split(separator: "\n", omittingEmptySubsequences: false)
-        guard (5...6).contains(entries.count), entries.allSatisfy({ $0.hasPrefix("/") }),
+        var entries = locations.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let format = entries.first, format == "sha1" || format == "sha256" else {
+            throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+        }
+        entries.removeFirst()
+        guard (6...7).contains(entries.count), entries.allSatisfy({ $0.hasPrefix("/") }),
             entries[1].hasSuffix("/index"), entries[2].hasSuffix("/objects"),
-            entries[3].hasSuffix("/info/attributes"), entries[4].hasSuffix("/info/sparse-checkout")
+            entries[3].hasSuffix("/info/attributes"), entries[4].hasSuffix("/info/sparse-checkout"),
+            entries[5].hasSuffix("/info/exclude")
         else {
             throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
         }
@@ -47,8 +56,9 @@ struct GitChangeContext: Sendable {
         objects = String(entries[2])
         attributes = String(entries[3])
         sparsity = String(entries[4])
-        if entries.count == 6 {
-            let shared = URL(fileURLWithPath: String(entries[5]), isDirectory: false)
+        excludes = String(entries[5])
+        if entries.count == 7 {
+            let shared = URL(fileURLWithPath: String(entries[6]), isDirectory: false)
             guard shared.lastPathComponent.hasPrefix("sharedindex.") else {
                 throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
             }
@@ -56,7 +66,13 @@ struct GitChangeContext: Sendable {
         } else {
             sharedIndex = nil
         }
-        sha256 = revision.count == 64
+        objectIDLength = format == "sha256" ? 64 : 40
+        if let capturedCommit {
+            guard capturedCommit.utf8.count == objectIDLength,
+                capturedCommit.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+            else { throw WorkspaceFailure.unavailable("Git returned an invalid revision.") }
+        }
+        self.capturedCommit = capturedCommit
 
         var arguments: [String] = []
         for record in GitPathListing.nulSeparatedRecords(in: settings.data) {
@@ -84,8 +100,11 @@ struct GitChangeContext: Sendable {
             try files.createDirectory(
                 at: directory.appendingPathComponent(name), withIntermediateDirectories: false)
         }
-        try Data("ref: refs/heads/loffo-read-only\n".utf8).write(to: directory.appendingPathComponent("HEAD"))
-        if sha256 {
+        // Keep the captured commit independent of later branch moves. Only an unborn repository
+        // needs a symbolic HEAD pointing at a missing private ref.
+        let head = capturedCommit ?? "ref: refs/heads/loffo-read-only"
+        try Data((head + "\n").utf8).write(to: directory.appendingPathComponent("HEAD"))
+        if objectIDLength == 64 {
             let config = "[core]\nrepositoryformatversion = 1\n[extensions]\nobjectformat = sha256\n"
             try Data(config.utf8).write(to: directory.appendingPathComponent("config"))
         }
@@ -94,6 +113,8 @@ struct GitChangeContext: Sendable {
         try files.createSymbolicLink(
             atPath: directory.appendingPathComponent("info/sparse-checkout").path,
             withDestinationPath: sparsity)
+        try files.createSymbolicLink(
+            atPath: directory.appendingPathComponent("info/exclude").path, withDestinationPath: excludes)
         // The porcelain diff drops stat-only matches using Git's built-in conversions. Its
         // optional index refresh must use our own files even when a specific Git build attempts
         // an index lock before testing --no-optional-locks.

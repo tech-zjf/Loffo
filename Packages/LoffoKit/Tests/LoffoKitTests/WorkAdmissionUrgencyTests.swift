@@ -6,7 +6,7 @@ import os
 @Test func interactiveWorkMovesAheadOfQueuedBackgroundWorkWithoutStarvation() async throws {
     let budget = WorkAdmission(maximumJobs: 1, maximumBytes: 8)
     let completions = OSAllocatedUnfairLock(initialState: [Int]())
-    try await budget.acquire(bytes: 8)
+    let heldPermit = try await budget.acquire(bytes: 8)
     var pending: [Task<Void, any Error>] = []
 
     for (id, urgency) in [WorkAdmission.Urgency.normal, .interactive, .interactive, .interactive].enumerated()
@@ -23,7 +23,7 @@ import os
         #expect(await budget.queuedJobs == pending.count)
     }
 
-    await budget.release(bytes: 8)
+    await heldPermit.release()
     for task in pending {
         try await task.value
     }

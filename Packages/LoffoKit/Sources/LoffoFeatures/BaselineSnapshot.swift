@@ -5,11 +5,11 @@ import LoffoProcessing
 /// Accounts for a running comparison until its last worker releases the input.
 final class BaselineLease: Sendable {
     static let reservedBytes = 8 * 1_024 * 1_024
-    private let admission: WorkAdmission
-    init(admission: WorkAdmission) { self.admission = admission }
+    private let permit: WorkPermit
+    init(permit: WorkPermit) { self.permit = permit }
     deinit {
-        let admission = admission
-        Task { await admission.release(bytes: Self.reservedBytes) }
+        let permit = permit
+        Task { await permit.release() }
     }
 }
 

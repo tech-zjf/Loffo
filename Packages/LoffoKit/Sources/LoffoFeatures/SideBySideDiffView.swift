@@ -13,6 +13,9 @@ struct SideBySideDiffView: View {
     let processingAdmission: WorkAdmission
     let editorContentIndexCache: EditorContentIndexCache
 
+    var beforeReading: EditorReadingSession? = nil
+    var afterReading: EditorReadingSession? = nil
+
     @State private var viewport = LinkedEditorViewport()
 
     private var comparison: DiffResult? { presentation.diff }
@@ -48,7 +51,7 @@ struct SideBySideDiffView: View {
                             accessibilityName: L10n.format("Before %@", accessibilityName),
                             syntaxTheme: syntaxTheme, diffSide: .before, viewportLink: viewport,
                             processingAdmission: processingAdmission,
-                            editorContentIndexCache: editorContentIndexCache
+                            editorContentIndexCache: editorContentIndexCache, readingSession: beforeReading
                         )
                         .environment(\.loffoScrollTrackInsets, EdgeInsets())
                         Rectangle().fill(LoffoPalette.border).frame(width: 1)
@@ -58,7 +61,7 @@ struct SideBySideDiffView: View {
                             accessibilityName: L10n.format("After %@", accessibilityName),
                             syntaxTheme: syntaxTheme, diffSide: .after, viewportLink: viewport,
                             processingAdmission: processingAdmission,
-                            editorContentIndexCache: editorContentIndexCache
+                            editorContentIndexCache: editorContentIndexCache, readingSession: afterReading
                         )
                         .transformEnvironment(\.loffoScrollTrackInsets) { $0.top = 0 }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
