@@ -28,6 +28,30 @@ import Testing
             .text == "before")
 }
 
+@Test @MainActor func previewCacheDiagnosticsIncludeRevisionCachesAndWorkspaceRelease() throws {
+    let cache = PreviewCache()
+    let workspace = OpenedWorkspaceRoot(
+        url: URL(fileURLWithPath: "/revision-cache-project"), identity: .init(device: 2, inode: 9))
+    cache.acquire(workspace: workspace)
+    let historyKey = try #require(
+        WorkspaceRevisionKey(workspace: workspace, revision: "head-1", path: "Sources/File.swift"))
+    let baselineKey = try #require(
+        WorkspaceRevisionKey(workspace: workspace, revision: "head-1", path: "README.md"))
+
+    cache.fileHistories.insert([], for: historyKey, estimatedBytes: 128)
+    cache.baselines.insert(
+        BaselineSnapshot(
+            content: SnapshotText("baseline"), label: "HEAD", revision: "head-1"),
+        for: baselineKey, estimatedBytes: 512)
+
+    #expect(
+        cache.cachedRevisionBytes == 128 + "Sources/File.swift".utf8.count + "head-1".utf8.count + 256
+            + 512 + "README.md".utf8.count + "head-1".utf8.count + 256)
+
+    cache.release(workspace: workspace)
+    #expect(cache.cachedRevisionBytes == 0)
+}
+
 @Test @MainActor func pdfPreviewCacheIsBudgetedAndReleasedWithWorkspaceLease() throws {
     let cache = PreviewCache()
     let workspace = OpenedWorkspaceRoot(url: URL(fileURLWithPath: "/project-pdf"), identity: nil)

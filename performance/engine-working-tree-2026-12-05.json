@@ -1,0 +1,236 @@
+{
+  "source": {
+    "commit": "e84dd934d80aab244048ea182e9bddfdbd9520f1",
+    "inputsSHA256": {
+      "Packages/LoffoKit/Package.resolved": "e6f7384e120287a16e766c7cc09e3ca55a98c8edbf8892defa28d9373ec8b15a",
+      "Packages/LoffoKit/Package.swift": "7e6fa1ec65a459e06960f7819022bb75afbba7ae6de06100e93368d06f6226d0",
+      "Packages/LoffoKit/Sources/LoffoDiff/LineDiff.swift": "aa02aeed9d5c81623452da829ac25ac1c11d3d87922e101224d67ab14e960d01",
+      "Packages/LoffoKit/Sources/LoffoDomain/CodeNavigation.swift": "b3d827b8c6727a7ffd1b55578e555e368a90cfaf3c9468df7c5f5d3ba8a59a67",
+      "Packages/LoffoKit/Sources/LoffoDomain/DiffDisplayLine.swift": "191778c6250e450d763abb51e40ee7e05c484f96c93a7120bf6ee8b00749ee07",
+      "Packages/LoffoKit/Sources/LoffoDomain/DiffSyntaxProjection.swift": "6e72cd1e23becfa69e2c567220491901cd59859494803c81d6be960db8f15d8c",
+      "Packages/LoffoKit/Sources/LoffoDomain/Document.swift": "2997bb7c938226d9679a351c984fb455d053b65458d9b4483dd0af4b2b13a4e0",
+      "Packages/LoffoKit/Sources/LoffoDomain/DocumentOutline.swift": "2ab32acdb4756e7c13137ea29b7383ab09958cd84237ede7d22df4031297e501",
+      "Packages/LoffoKit/Sources/LoffoDomain/FileHistory.swift": "dd9bd6c16f7450fc80665913c8826c4002b10520cb697f17e3fae181dd16e1ed",
+      "Packages/LoffoKit/Sources/LoffoDomain/Localization.swift": "66530780695467e503a320c4e3d71c6424c231a787665d64267f54eb6503d1cb",
+      "Packages/LoffoKit/Sources/LoffoDomain/Localization/Localizable.xcstrings": "551a500e409cc575c47224e016871701ed2a892af8ac706cf600df63a71f81d2",
+      "Packages/LoffoKit/Sources/LoffoDomain/MarkdownPreview.swift": "01bf1ff6e84b267e361606fd8af1c17099bc4eccfefce70d0729d8a119b234dd",
+      "Packages/LoffoKit/Sources/LoffoDomain/Presentation.swift": "00c6c2e384fdfa3ea67681fc016cc6f5c4610b12ab882db910ba3f12443125bd",
+      "Packages/LoffoKit/Sources/LoffoDomain/Resources/en.lproj/Localizable.strings": "3db15d0a9ef6e4ccd1b72aa7e9983f832c1ce0f1d590e4f2dcc2867208a67d9e",
+      "Packages/LoffoKit/Sources/LoffoDomain/SideBySideProjection.swift": "4d088019949e7f4bb32cc7853ce8cdb6306ec34d357293d9c06941f42c585166",
+      "Packages/LoffoKit/Sources/LoffoDomain/StagingRecord.swift": "245e9ff1d028eb0082dfe17a459929a5ccfaa57edb68a5085c19112695f031e9",
+      "Packages/LoffoKit/Sources/LoffoDomain/StagingSnapshot.swift": "6ac2a65c123e1f56fa37da2462762749c4a9ba3d69255ee9e0620ae0b0e26605",
+      "Packages/LoffoKit/Sources/LoffoDomain/TextLimits.swift": "8c1c55a28f851c599c185572d784fed045348981b2a516358e4928ef801ee12b",
+      "Packages/LoffoKit/Sources/LoffoDomain/UnifiedProjection.swift": "29273488d1d459ddf8f607c020140ed5b26283c189f263afa15e59c28674bda0",
+      "Packages/LoffoKit/Sources/LoffoDomain/WorkspaceRelativePath.swift": "9ff980c2a01e6f2ace11c5982adc5c2d552c4667aba75aeaa822adcfa383509f",
+      "Packages/LoffoKit/Sources/LoffoProcessing/SharedProjectionCache.swift": "f8358dd1ad287f73b18ad2f5a247d97e8bc40bc7a5b0ba540c43e3e96cb75e87",
+      "Packages/LoffoKit/Sources/LoffoProcessing/WorkAdmission.swift": "d01802afa0eb1ff1e00e5dfa0e94b1a96532a45b7cdae27cd864eb96c5b8c8df",
+      "performance/engine-samples.json": "c10b671fce38f0ce9f9a235a80369a1b051b9da1650a188ce92ddba531d4ddc1",
+      "performance/measure-diff-prefix.swift": "0ab51253c4e8dbb4743f7088a8ae3c88b53688d099154328fbbfba5a42811ffb",
+      "performance/measure-line-diff.swift": "2e5be5668183cad8ea55a2b7ef753fd6ba871916462e35464bd0ca1901273746",
+      "performance/measure-reading-lines.swift": "efa4434c6a8ea33885cec75bf1b30881bca89f95a29562a184d4a3021bc3893d",
+      "performance/reading_fixture.py": "80ea1f2be6afbde0440cef5f7571589002704c77b1ed9856f11160f9f8fe5933",
+      "performance/run-engines.py": "55de909c468b4a8ceb9466ca6f5856af2fe00867141b4e4c87a7113586724bd1",
+      "performance/standard-fixtures.json": "1d3d28df81274e3fc86c30674a5d2830bdd4510a211dd5838aaa10672bdd5d53"
+    },
+    "sourceOverridesUTF8": {
+      "performance/run-engines.py": "#!/usr/bin/env python3\n\"\"\"Run the optimized line-index and diff drivers against the standard Git fixture.\"\"\"\nimport argparse\nimport hashlib\nimport json\nfrom pathlib import Path\nfrom statistics import median\nimport subprocess\nimport sys\nfrom tempfile import TemporaryDirectory\n\nfrom reading_fixture import clean_environment, fixture_metadata, measurement_environment\n\nHERE = Path(__file__).resolve().parent\nDRIVERS = {\"read\": \"measure-reading-lines.swift\", \"diff\": \"measure-line-diff.swift\",\n           \"prefix\": \"measure-diff-prefix.swift\"}\n\n\ndef source_provenance():\n    \"\"\"An archived run carries enough source to recreate scoped changes against its pinned commit.\"\"\"\n    root = HERE.parent\n    common = [\"Packages/LoffoKit/Package.swift\", \"Packages/LoffoKit/Package.resolved\",\n              \"performance/run-engines.py\", \"performance/reading_fixture.py\", \"performance/standard-fixtures.json\",\n              \"performance/engine-samples.json\", *[\"performance/\" + name for name in DRIVERS.values()]]\n    scoped = [\n        *common, \"Packages/LoffoKit/Sources/LoffoDomain\", \"Packages/LoffoKit/Sources/LoffoDiff\",\n        \"Packages/LoffoKit/Sources/LoffoProcessing\",\n    ]\n\n    def git(*args):\n        return subprocess.check_output([\"git\", \"-C\", root, *args])\n\n    tracked = git(\"ls-tree\", \"-r\", \"-z\", \"HEAD\", \"--\", *scoped).split(b\"\\0\")\n    baseline = {}\n    for entry in filter(None, tracked):\n        metadata, name = entry.split(b\"\\t\", 1)\n        baseline[name.decode()] = metadata.split()[2].decode()\n    current = {raw.decode() for raw in git(\"ls-files\", \"-z\", \"--cached\", \"--others\", \"--exclude-standard\",\n                                         \"--\", *scoped).split(b\"\\0\")\n               if raw and (root / raw.decode()).is_file()}\n    manifest, overrides = {}, {}\n    for name in sorted(set(baseline) | current):\n        if name not in current:\n            overrides[name] = None\n            continue\n        contents = (root/name).read_bytes()\n        manifest[name] = hashlib.sha256(contents).hexdigest()\n        oid = hashlib.sha1(b\"blob \" + str(len(contents)).encode() + b\"\\0\" + contents).hexdigest()\n        if oid != baseline.get(name):\n            overrides[name] = contents.decode(\"utf-8\")\n    return {\"commit\": git(\"rev-parse\", \"HEAD\").decode().strip(), \"inputsSHA256\": manifest,\n            \"sourceOverridesUTF8\": overrides, \"dirtyMeasuredInputs\": bool(overrides)}\n\n\n\ndef build_drivers(work, args):\n    build = [\"swift\", \"build\", \"--package-path\", HERE.parent / \"Packages/LoffoKit\", \"-c\", \"release\",\n             \"--only-use-versions-from-resolved-file\"]\n    if args.build_system:\n        build += [\"--build-system\", args.build_system]\n    if args.scratch_path:\n        build += [\"--scratch-path\", args.scratch_path]\n    subprocess.run([*build, \"--target\", \"LoffoDiff\"], check=True, stdout=sys.stderr)\n    products = Path(subprocess.check_output([*build, \"--show-bin-path\"], text=True).strip())\n    native = (products / \"Modules/LoffoDiff.swiftmodule\").is_file()\n\n    def objects(module):\n        if not native:\n            return [products / f\"{module}.o\"]\n        # The map excludes stale objects from sources removed since an earlier incremental build.\n        outputs = json.loads((products / f\"{module}.build/output-file-map.json\").read_text())\n        return [entry[\"object\"] for source, entry in outputs.items() if source]\n\n    modules = products / \"Modules\" if native else products\n    flags = [\"swiftc\", \"-O\", \"-parse-as-library\", \"-I\", modules]\n    domain = objects(\"LoffoDomain\")\n    processing = objects(\"LoffoProcessing\")\n    diff = objects(\"LoffoDiff\")\n    subprocess.run([*flags, \"-swift-version\", \"6\", \"-package-name\", \"loffokit\", *domain,\n                    HERE / \"measure-reading-lines.swift\", \"-o\", work / \"read\"], check=True)\n    for name in (\"diff\", \"prefix\"):\n        subprocess.run(\n            [*flags, *domain, *processing, *diff, HERE / DRIVERS[name], \"-o\", work / name],\n            check=True)\n    return \"native\" if native else \"swiftbuild\"\n\n\ndef checked_run(command, counts, sample_key, sample_count):\n    result = json.loads(subprocess.check_output(command))\n    for key, expected in counts.items():\n        if result.get(key) != expected:\n            raise ValueError(f\"{key}: expected {expected}, got {result.get(key)}\")\n    samples = result[sample_key]\n    if len(samples) != sample_count or not all(type(value) is int and value > 0 for value in samples):\n        raise ValueError(f\"Expected {sample_count} positive nanosecond timings for {sample_key}\")\n    return samples\n\n\ndef measure_prefix_processes(command, process_count=3):\n    \"\"\"Keep six validated early/late samples from each independent process.\"\"\"\n    process_samples = {\"early\": [], \"late\": []}\n    for _ in range(process_count):\n        result = json.loads(subprocess.check_output(command))\n        if result.get(\"bytesPerSide\") != 610090 or set(result.get(\"samplesNanoseconds\", {})) != {\n            \"early\", \"late\"\n        }:\n            raise ValueError(\"Unexpected long common-prefix fixture or distribution\")\n        for kind in process_samples:\n            samples = result[\"samplesNanoseconds\"][kind]\n            if len(samples) != 6 or not all(type(value) is int and value > 0 for value in samples):\n                raise ValueError(f\"Expected six validated prefix timings for {kind}\")\n            process_samples[kind].append(samples)\n    return {\n        \"bytesPerSide\": 610090,\n        \"samplesNanoseconds\": process_samples,\n        \"medianOfProcessMediansMs\": {\n            kind: median(median(samples) for samples in runs) / 1e6\n            for kind, runs in process_samples.items()\n        },\n    }\n\n\ndef measure(args, work):\n    env = clean_environment()\n    env.update(GIT_CONFIG_NOSYSTEM=\"1\", GIT_CONFIG_GLOBAL=\"/dev/null\")\n    fixture = fixture_metadata(args.fixture, env)\n    base = work / \"base.ts\"\n    current = work / \"working.ts\"\n    base.write_bytes(subprocess.check_output([\"/usr/bin/git\", \"-C\", args.fixture, \"show\", \"HEAD:reading.ts\"], env=env))\n    current.write_bytes((args.fixture / \"reading.ts\").read_bytes())\n    # Both drivers use the same immutable inputs even if the source fixture is edited during a build.\n    for path, key in [(base, \"baseSHA256\"), (current, \"sha256\")]:\n        if hashlib.sha256(path.read_bytes()).hexdigest() != fixture[key]:\n            raise ValueError(f\"{path.name} changed since fixture validation\")\n\n    environment = measurement_environment()\n    source = source_provenance()\n    backend = build_drivers(work, args)\n    archive = json.loads((HERE / \"engine-samples.json\").read_text())\n    expected_read = archive[\"decodeAndIndex\"]\n    expected_diff = archive[\"compareLines\"]\n    read_counts = {\"bytes\": fixture[\"bytes\"], \"lineStarts\": expected_read[\"lineStarts\"],\n                   \"sumOfOffsets\": expected_read[\"sumOfUTF16Offsets\"]}\n    diff_counts = {\"beforeBytes\": base.stat().st_size, \"afterBytes\": fixture[\"bytes\"],\n                   \"linesAddedRemoved\": [fixture[\"lines\"], expected_diff[\"added\"], expected_diff[\"removed\"]]}\n    runs = {\"decodeAndIndex\": [], \"compareLines\": []}\n    for _ in range(3):\n        runs[\"decodeAndIndex\"].append(checked_run(\n            [work / \"read\", current], read_counts,\n            \"nanoseconds\", len(expected_read[\"after\"][0])))\n        runs[\"compareLines\"].append(checked_run(\n            [work / \"diff\", base, current], diff_counts,\n            \"comparisonNanoseconds\", len(expected_diff[\"after\"][0])))\n    prefix = measure_prefix_processes([work / \"prefix\"])\n    if source_provenance() != source or measurement_environment() != environment:\n        raise ValueError(\"Source or measurement environment changed during the run\")\n    return {\"source\": source, \"environment\": environment, \"longCommonPrefix\": prefix,\n            \"driverBinariesSHA256\": {name: hashlib.sha256((work/name).read_bytes()).hexdigest() for name in DRIVERS},\n            \"recipe\": {\"optimization\": \"-O\", \"configuration\": \"release\", \"freshProcesses\": 3,\n                       \"buildSystemRequested\": args.build_system or \"toolchain default\"},\n            \"buildSystem\": backend, \"swift\": subprocess.check_output([\"swift\", \"--version\"], text=True).strip(),\n            \"fixture\": {key: fixture[key] for key in (\"baseTree\", \"changesSHA256\", \"baseSHA256\", \"sha256\", \"lines\", \"bytes\", \"tracked\", \"changed\")},\n            \"verifiedCounts\": {\"decodeAndIndex\": read_counts, \"compareLines\": diff_counts},\n            \"samplesNanoseconds\": runs,\n            \"medianOfProcessMediansMs\": {key: median(map(median, groups)) / 1e6 for key, groups in runs.items()}}\n\n\nif __name__ == \"__main__\":\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument(\"fixture\", type=Path, help=\"Standard repository from generate-standard.py\")\n    parser.add_argument(\"--build-system\", choices=(\"native\", \"swiftbuild\"), help=\"Default: installed toolchain's backend\")\n    parser.add_argument(\"--scratch-path\", type=Path, help=\"Optional SwiftPM build directory\")\n    args = parser.parse_args()\n    try:\n        with TemporaryDirectory(prefix=\"loffo-engines-\") as folder:\n            print(json.dumps(measure(args, Path(folder)), indent=2))\n    except (OSError, ValueError, subprocess.CalledProcessError) as error:\n        sys.exit(str(error))\n"
+    },
+    "dirtyMeasuredInputs": true
+  },
+  "environment": {
+    "machine": "Mac17,2",
+    "chip": "Apple M5",
+    "memoryBytes": 17179869184,
+    "powerSource": "AC Power",
+    "osBuild": "25G241",
+    "bootSessionSHA256": "2511bcb4f261e66ee2f33755ae13084aedc2e475bd94b4a870275087a7a4a44b"
+  },
+  "longCommonPrefix": {
+    "bytesPerSide": 610090,
+    "samplesNanoseconds": {
+      "early": [
+        [
+          3405459,
+          2943042,
+          2844167,
+          2601250,
+          2497584,
+          2393125
+        ],
+        [
+          2425333,
+          2080333,
+          2332292,
+          2454583,
+          2069417,
+          2065709
+        ],
+        [
+          2054625,
+          2352584,
+          2349417,
+          2327666,
+          2312125,
+          2361042
+        ]
+      ],
+      "late": [
+        [
+          3297125,
+          3119458,
+          2806625,
+          2824750,
+          2549625,
+          2556250
+        ],
+        [
+          2687959,
+          2249666,
+          2526375,
+          2663875,
+          2250916,
+          2241709
+        ],
+        [
+          2533125,
+          2539167,
+          2507750,
+          2508125,
+          2572500,
+          2522542
+        ]
+      ]
+    },
+    "medianOfProcessMediansMs": {
+      "early": 2.3385415,
+      "late": 2.5278335
+    }
+  },
+  "driverBinariesSHA256": {
+    "read": "da3109af71ca1103992b9c15081514e251eae5b8c60b997bf8cde3baab033716",
+    "diff": "8cbd610ce4ac273c6805a172fbe56f042d271435967c046ae18ad9a8c71bfd2d",
+    "prefix": "5cedfe37623e632fc7b86d1f21b74143ac96eda1aad663589a832d03aa734eaf"
+  },
+  "recipe": {
+    "optimization": "-O",
+    "configuration": "release",
+    "freshProcesses": 3,
+    "buildSystemRequested": "toolchain default"
+  },
+  "buildSystem": "swiftbuild",
+  "swift": "Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx26.0",
+  "fixture": {
+    "baseTree": "1cdef453819d5bd56b9428957c1e93a44eec0b53",
+    "changesSHA256": "56cb0b87f7e4cdaca842d5420ca618cb6c2788749b7d6b743b313c774d885d06",
+    "baseSHA256": "db32387e0b1bf3f056995c79f556d93112d9172f50a7df1194e9bcda7d38f3c7",
+    "sha256": "be83f365b7c620422ebf9e52e1ca5d6ffdda499741a9438ce8e6e95d1e7e2569",
+    "lines": 20000,
+    "bytes": 1120000,
+    "tracked": 10000,
+    "changed": 100
+  },
+  "verifiedCounts": {
+    "decodeAndIndex": {
+      "bytes": 1120000,
+      "lineStarts": 20001,
+      "sumOfOffsets": 11200560000
+    },
+    "compareLines": {
+      "beforeBytes": 1120000,
+      "afterBytes": 1120000,
+      "linesAddedRemoved": [
+        20000,
+        100,
+        100
+      ]
+    }
+  },
+  "samplesNanoseconds": {
+    "decodeAndIndex": [
+      [
+        7178792,
+        6539333,
+        6062958,
+        5738375,
+        5451333,
+        5247458,
+        5018709,
+        4922167,
+        4933834,
+        4561042,
+        4487833,
+        4465958
+      ],
+      [
+        4459834,
+        4509583,
+        4542958,
+        4574250,
+        4469875,
+        4495333,
+        4354250,
+        4357917,
+        4497333,
+        4422584,
+        4351250,
+        4354959
+      ],
+      [
+        4396750,
+        4443667,
+        4461875,
+        4491125,
+        4309125,
+        4374958,
+        6840291,
+        6875875,
+        6569666,
+        4492583,
+        4584667,
+        4543208
+      ]
+    ],
+    "compareLines": [
+      [
+        5674459,
+        5147042,
+        5046291,
+        5462917,
+        5434250,
+        5417541,
+        4966042,
+        4967708,
+        5452750,
+        5527417
+      ],
+      [
+        5741417,
+        5701791,
+        5588375,
+        4980084,
+        5494833,
+        5583708,
+        5659208,
+        4971083,
+        5606083,
+        5551583
+      ],
+      [
+        5751500,
+        5542750,
+        5496625,
+        5512250,
+        5702041,
+        5518833,
+        5536375,
+        5507000,
+        5512791,
+        5507833
+      ]
+    ]
+  },
+  "medianOfProcessMediansMs": {
+    "decodeAndIndex": 4.491854,
+    "compareLines": 5.515812
+  }
+}

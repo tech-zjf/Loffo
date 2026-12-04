@@ -32,6 +32,8 @@ struct WorkspaceRevisionKey: Hashable {
         self.maximumEntries = maximumEntries
     }
 
+    var cachedBytes: Int { bytes }
+
     func value(for key: WorkspaceRevisionKey) -> Value? {
         guard let entry = entries[key] else { return nil }
         order.removeAll { $0 == key }

@@ -51,6 +51,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     public private(set) var bytes = 0
     public private(set) var imageBytes = 0
     public private(set) var pdfBytes = 0
+    public var cachedRevisionBytes: Int { fileHistories.cachedBytes + baselines.cachedBytes }
     public let maximumEntries: Int
     public let maximumBytes: Int
 

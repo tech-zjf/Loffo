@@ -1,0 +1,60 @@
+{
+  "measurement": "single-window reading preflight",
+  "date": "2026-12-04",
+  "environment": {
+    "machine": "Mac17,2",
+    "chip": "Apple M5",
+    "memoryBytes": 17179869184,
+    "powerSource": "AC Power",
+    "osBuild": "25G241",
+    "bootSessionSHA256": "2511bcb4f261e66ee2f33755ae13084aedc2e475bd94b4a870275087a7a4a44b"
+  },
+  "candidate": {
+    "version": "0.1.0",
+    "binarySHA256": "daa29a9822ff33dced3ae5d1bc1a3c8ecaecae2b233f64802552946df5df2f45",
+    "codeIntegrity": "valid ad-hoc signature; trust not evaluated"
+  },
+  "fixture": {
+    "tracked": 10000,
+    "changed": 100,
+    "baseTree": "1cdef453819d5bd56b9428957c1e93a44eec0b53",
+    "baseSHA256": "db32387e0b1bf3f056995c79f556d93112d9172f50a7df1194e9bcda7d38f3c7",
+    "documentBytes": 1120000,
+    "documentLines": 20000,
+    "documentSHA256": "be83f365b7c620422ebf9e52e1ca5d6ffdda499741a9438ce8e6e95d1e7e2569",
+    "changesSHA256": "56cb0b87f7e4cdaca842d5420ca618cb6c2788749b7d6b743b313c774d885d06"
+  },
+  "requestedDisplay": {
+    "id": 1,
+    "size": "1512x982",
+    "maximumRefreshHz": 120
+  },
+  "attempts": [
+    {
+      "id": "r1",
+      "status": "incomplete",
+      "nativeReadyAt": "2026-12-04T03:46:53Z",
+      "foregroundAtPreflight": true,
+      "resourceSamples": 0,
+      "reason": "WindowServer reported an overlapping Dock surface (window 31, layer 20, full document-window bounds). The sampler correctly excluded the trial."
+    },
+    {
+      "id": "r2",
+      "status": "incomplete",
+      "nativeReadyAt": "2026-12-04T03:50:28Z",
+      "foregroundAtPreflight": false,
+      "foregroundSource": "another-application",
+      "resourceSamples": 0,
+      "reason": "The target application was not foreground at the first resource check."
+    }
+  ],
+  "sessionProbeAfterAttempts": {
+    "sampledAt": "2026-12-04T04:04:09Z",
+    "sessionDictionaryAvailable": true,
+    "consoleSessionOnConsole": true,
+    "screenLocked": true,
+    "mainDisplayAwake": false,
+    "action": "No UI recovery or display change was attempted."
+  },
+  "result": "No valid memory or CPU samples. No matched VS Code/Zed comparison. These attempts do not support a runtime advantage claim."
+}

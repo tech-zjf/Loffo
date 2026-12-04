@@ -1548,7 +1548,10 @@ private struct LimitedSyntax: TestSyntaxProviding {
     for path in expected {
         try "new\n".write(to: root.appendingPathComponent(path), atomically: true, encoding: .utf8)
     }
-    for _ in 0..<1_000 where models.contains(where: { Set($0.changedFiles.map(\.path)) != expected }) {
+    for _ in 0..<1_000
+    where models.contains(where: {
+        Set($0.changedFiles.map(\.path)) != expected || $0.changesIndicator != .count(expected.count)
+    }) {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(models.allSatisfy { Set($0.changedFiles.map(\.path)) == expected })

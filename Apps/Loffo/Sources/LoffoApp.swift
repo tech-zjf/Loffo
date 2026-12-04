@@ -111,7 +111,9 @@ import SwiftUI
             let admittedBytes = await processingAdmission.admittedBytes
             let queuedJobs = await processingAdmission.queuedJobs
             return [
-                "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes,
+                "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes
+                    + previews.cachedRevisionBytes,
+                "revisionCacheBytes": previews.cachedRevisionBytes,
                 "activeThumbnailBytes": thumbnailDisplay.decodedBytes,
                 "activeThumbnailEntries": thumbnailDisplay.entryCount,
                 "thumbnailResidentBytes": await thumbnailResidentAdmission.admittedBytes,

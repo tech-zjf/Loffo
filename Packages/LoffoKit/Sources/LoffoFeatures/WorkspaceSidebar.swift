@@ -15,6 +15,7 @@ struct WorkspaceSidebar: View {
     @FocusState private var focusedChange: String?
     @FocusState private var focusedFileTreeRow: Substring?
     @State private var requestedChangeFocus: String?
+    @State private var focusedChangeIndex: Int?
     @State private var expanded: Set<Substring> = []
     @State private var visibleFileRows: [FileTreeRow] = []
     @State private var sidebarMatches: SidebarMatches?
@@ -58,6 +59,9 @@ struct WorkspaceSidebar: View {
         sidebar
             .onChange(of: model.root) {
                 focusedFileTreeRow = nil
+                focusedChange = nil
+                requestedChangeFocus = nil
+                focusedChangeIndex = nil
                 expanded = FileTreeNode.ancestors(of: model.selected)
                 rebuildVisibleFileRows()
             }
@@ -208,7 +212,9 @@ struct WorkspaceSidebar: View {
         .onAppear { rebuildVisibleFileRows() }
         .onDisappear {
             focusedFileTreeRow = nil
+            focusedChange = nil
             requestedChangeFocus = nil
+            focusedChangeIndex = nil
             requestedStagingFocus = nil
             sidebarMatches = nil
             fileTreeScrollView = nil
@@ -238,21 +244,26 @@ struct WorkspaceSidebar: View {
                 id: file.path, path: file.path,
                 focus: $focusedChange,
                 moveFocus: { step in
-                    // Keyboard events can arrive before SwiftUI applies the previous FocusState
-                    // update. Continue from the pending logical target so a quick key repeat is
-                    // not calculated repeatedly from this row's captured index.
-                    let currentPath = requestedChangeFocus ?? focusedChange ?? file.path
-                    guard let currentIndex = rows.firstIndex(where: { $0.file.path == currentPath })
+                    // Preserve fast key repeats without searching the full changed-file list.
+                    let currentIndex =
+                        rows.matchingIndex(
+                            focusedChangeIndex, path: requestedChangeFocus ?? focusedChange ?? file.path)
+                        ?? entry.index
+                    guard
+                        let index = ChangedFileFocus.neighborIndex(
+                            current: currentIndex,
+                            step: step,
+                            count: rows.count)
                     else { return }
-                    let index = currentIndex + step
-                    guard rows.indices.contains(index) else { return }
                     let next = rows[index].file.path
                     requestedChangeFocus = next
+                    focusedChangeIndex = index
                     focusedChange = next
                     proxy.scrollTo(next)
                 },
                 changeKind: file.changeKind, isSelected: model.selected == file.path,
-                isReviewed: model.isReviewed(file.path)
+                isReviewed: model.isReviewed(file.path),
+                focusChanged: { focusedChangeIndex = entry.index }
             ) {
                 openFile(file.path)
             }

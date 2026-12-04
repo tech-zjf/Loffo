@@ -1,0 +1,9 @@
+{
+  "sampledAt": "2026-12-04T05:03:51+00:00",
+  "probe": "performance/window-state.swift --session-details",
+  "consoleAvailable": false,
+  "consoleSessionOnConsole": null,
+  "mainDisplayAwake": false,
+  "screenLocked": null,
+  "sessionDictionaryAvailable": false
+}

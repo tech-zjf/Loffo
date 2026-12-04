@@ -77,7 +77,7 @@ struct GitLogPanel: View {
                 )
                 .foregroundStyle(LoffoPalette.secondary)
             }
-            if let error = model.repositoryHistoryError ?? model.changesError {
+            if let error = Self.footerError(for: model) {
                 Text(error).textSelection(.enabled)
             } else if model.repositoryHistoryIsLoading
                 || (model.repositoryHistory.isEmpty && model.isRefreshingFiles)
@@ -96,6 +96,10 @@ struct GitLogPanel: View {
                 Text(L10n.text("No commits yet")).foregroundStyle(LoffoPalette.secondary)
             }
         }
+    }
+
+    static func footerError(for model: WorkspaceModel) -> String? {
+        model.repositoryHistoryError
     }
 }
 

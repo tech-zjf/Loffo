@@ -461,6 +461,7 @@ private actor SessionWorkspace: TestWorkspaceReading {
     for _ in 0..<500 where model.repositoryHistory.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
     #expect(model.repositoryHistory.first?.subject == "graph")
     #expect(model.repositoryHistoryError == nil)
+    #expect(GitLogPanel.footerError(for: model) == nil)
 }
 
 @Test @MainActor func repositoryHistorySessionPublishesChangesThroughWorkspaceModel() async throws {

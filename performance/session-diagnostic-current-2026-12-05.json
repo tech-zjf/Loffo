@@ -1,0 +1,10 @@
+{
+  "sampledAt": "2026-12-04T16:46:11+00:00",
+  "probe": "performance/window-state.swift --session-details",
+  "consoleAvailable": false,
+  "consoleSessionOnConsole": true,
+  "mainDisplayAwake": false,
+  "screenLocked": true,
+  "sessionDictionaryAvailable": true,
+  "observation": "Read-only probe confirms the console session is active but the screen is locked and the internal display is asleep. Per the user's instruction, no unlock, display wake, application launch or external display interaction was attempted."
+}
