@@ -10,6 +10,9 @@ import LoffoDomain
     @Published private(set) var hasMore = false
     @Published private(set) var isLimited = false
     @Published private(set) var graphLayout = CommitGraphLayout()
+    @Published private(set) var headReference: String?
+    @Published private(set) var references: [RepositoryReference] = []
+    @Published private(set) var referencesAreLimited = false
     var currentRevision: String? { revision }
 
     private let workspace: any WorkspaceHistoryReading
@@ -31,6 +34,9 @@ import LoffoDomain
         request = UUID()
         commits = []
         graphLayout = CommitGraphLayout()
+        headReference = nil
+        references = []
+        referencesAreLimited = false
         error = nil
         isLoading = false
         hasMore = false
@@ -94,6 +100,11 @@ import LoffoDomain
                     self.commits.append(contentsOf: page.commits)
                 }
                 self.revision = page.revision
+                if reset {
+                    self.headReference = page.headReference
+                    self.references = page.references
+                    self.referencesAreLimited = page.referencesAreLimited
+                }
                 self.offset = page.nextOffset
                 self.hasMore = page.hasMore
                 self.isLimited = page.isLimited

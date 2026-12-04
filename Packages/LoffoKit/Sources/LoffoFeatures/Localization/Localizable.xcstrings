@@ -821,6 +821,16 @@
         }
       }
     },
+    "Only the first %ld references are shown.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the first %ld references are shown."
+          }
+        }
+      }
+    },
     "No diff from the last commit": {
       "localizations": {
         "en": {

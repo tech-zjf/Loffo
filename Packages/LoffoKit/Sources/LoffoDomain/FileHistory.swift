@@ -32,9 +32,15 @@ public struct FileHistorySnapshot: Sendable {
 /// One bounded page of local repository history, read against a fixed HEAD revision.
 public struct RepositoryHistoryPage: Sendable {
     public static let maximumCommitCount = 200
+    public static let maximumReferenceCount = 200
 
     public let revision: String?
     public let commits: [FileCommit]
+    /// The symbolic HEAD ref, or nil when HEAD is detached or the repository is unborn.
+    public let headReference: String?
+    /// Local refs captured with the initial history page. Remote refs are local tracking refs only.
+    public let references: [RepositoryReference]
+    public let referencesAreLimited: Bool
     public let nextOffset: Int
     public let hasMore: Bool
     /// True when additional older commits exist beyond the bounded history budget.
@@ -42,12 +48,37 @@ public struct RepositoryHistoryPage: Sendable {
 
     public init(
         revision: String?, commits: [FileCommit], nextOffset: Int, hasMore: Bool,
-        isLimited: Bool = false
+        isLimited: Bool = false, headReference: String? = nil,
+        references: [RepositoryReference] = [], referencesAreLimited: Bool = false
     ) {
         self.revision = revision
         self.commits = commits
+        self.headReference = headReference
+        self.references = references
+        self.referencesAreLimited = referencesAreLimited
         self.nextOffset = nextOffset
         self.hasMore = hasMore
         self.isLimited = isLimited
+    }
+}
+
+public enum RepositoryReferenceKind: String, Sendable {
+    case localBranch
+    case remoteBranch
+    case tag
+}
+
+/// A local Git ref resolved to the commit its graph row should decorate.
+public struct RepositoryReference: Identifiable, Sendable {
+    public let name: String
+    public let targetCommit: String
+    public let kind: RepositoryReferenceKind
+
+    public var id: String { name }
+
+    public init(name: String, targetCommit: String, kind: RepositoryReferenceKind) {
+        self.name = name
+        self.targetCommit = targetCommit
+        self.kind = kind
     }
 }

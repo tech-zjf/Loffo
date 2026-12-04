@@ -5137,6 +5137,58 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(!page.hasMore)
 }
 
+@Test func repositoryHistoryCapturesLocalBranchesRemoteRefsAndPeeledTags() async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("history.swift")
+    try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "reference baseline"])
+    let head = String(
+        decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    let headReference = String(
+        decoding: try fixture.runCapture(["symbolic-ref", "HEAD"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    try fixture.run(["branch", "feature"])
+    try fixture.run(["update-ref", "refs/remotes/origin/feature", head])
+    try fixture.run(["tag", "v1.0", head])
+    try fixture.run(["tag", "-a", "v2.0", "-m", "annotated", head])
+
+    let page = try await LocalWorkspace(gitExecutable: fixture.git).repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
+    #expect(page.headReference == headReference)
+    #expect(!page.referencesAreLimited)
+    #expect(page.references.contains { $0.name == headReference && $0.kind == .localBranch })
+    #expect(page.references.contains { $0.name == "refs/heads/feature" && $0.kind == .localBranch })
+    #expect(
+        page.references.contains {
+            $0.name == "refs/remotes/origin/feature" && $0.kind == .remoteBranch
+        })
+    #expect(page.references.contains { $0.name == "refs/tags/v1.0" && $0.targetCommit == head })
+    #expect(page.references.contains { $0.name == "refs/tags/v2.0" && $0.targetCommit == head })
+}
+
+@Test func repositoryHistoryBoundsLocalReferenceSnapshots() async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("history.swift")
+    try "let value = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "reference baseline"])
+    let head = String(
+        decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    let referenceCount = RepositoryHistoryPage.maximumReferenceCount + 5
+    let updates = (0..<referenceCount).map { index in
+        "create refs/heads/branch-\(index) \(head)\n"
+    }.joined()
+    try fixture.runInput(["update-ref", "--stdin"], data: Data(updates.utf8))
+
+    let page = try await LocalWorkspace(gitExecutable: fixture.git).repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
+    #expect(page.references.count == RepositoryHistoryPage.maximumReferenceCount)
+    #expect(page.referencesAreLimited)
+}
+
 @Test func repositoryHistoryWorksInLinkedWorktree() async throws {
     let fixture = try GitFixture()
     let file = fixture.folder.url.appendingPathComponent("history.swift")
@@ -5238,6 +5290,11 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     try "let value = 2\n".write(to: file, atomically: true, encoding: .utf8)
     try fixture.run(["add", "."])
     try fixture.run(["commit", "-m", "second local commit"])
+    try fixture.run(["branch", "feature"])
+    try fixture.run(["tag", "v1.0"])
+    let headReference = String(
+        decoding: try fixture.runCapture(["symbolic-ref", "HEAD"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
     let model = WorkspaceModel(
         workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(),
         diff: LineDiff(), observer: ActiveTestObserver())
@@ -5253,6 +5310,9 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.repositoryHistory.map(\.subject) == ["second local commit", "first local commit"])
+    #expect(model.repositoryHistoryHeadReference == headReference)
+    #expect(model.repositoryReferences.contains { $0.name == "refs/heads/feature" })
+    #expect(model.repositoryReferences.contains { $0.name == "refs/tags/v1.0" })
     #expect(!model.repositoryHistoryHasMore)
     model.showDocumentTab()
     #expect(model.historyTab == .background)
