@@ -40,6 +40,7 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var repositoryHistoryError: String?
     @Published public private(set) var repositoryHistoryIsLoading = false
     @Published public private(set) var repositoryHistoryHasMore = false
+    @Published public private(set) var repositoryHistoryLimitReached = false
     private var repositoryHistoryObservation: AnyCancellable?
     private var isFileHistoryPresented = false
     private var historyRefreshRequested = false
@@ -234,6 +235,7 @@ public enum ChangesIndicator: Equatable {
             self.repositoryHistoryError = repositoryHistorySession.error
             self.repositoryHistoryIsLoading = repositoryHistorySession.isLoading
             self.repositoryHistoryHasMore = repositoryHistorySession.hasMore
+            self.repositoryHistoryLimitReached = repositoryHistorySession.isLimited
         }
         self.repositoryChangesObservation = repositoryChangesSession.didUpdate.sink {
             [weak self, weak repositoryChangesSession] in

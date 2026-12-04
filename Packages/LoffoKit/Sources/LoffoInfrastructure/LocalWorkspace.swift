@@ -989,7 +989,7 @@ public actor LocalWorkspace: WorkspaceReading {
             return RepositoryHistoryPage(
                 revision: nil, commits: [], nextOffset: offset, hasMore: false)
         }
-        let pageOffset = min(max(offset, 0), 200)
+        let pageOffset = min(max(offset, 0), RepositoryHistoryPage.maximumCommitCount)
         let pageLimit = min(max(limit, 1), 40)
         let head = try await Self.headRevision(git, in: root)
         guard !head.hasPrefix("unborn:") else {
@@ -999,7 +999,7 @@ public actor LocalWorkspace: WorkspaceReading {
             throw WorkspaceFailure.unavailable("HEAD changed during the scan. Reload to retry.")
         }
         let pageRevision = expectedRevision ?? head
-        let remainingBudget = 200 - pageOffset
+        let remainingBudget = RepositoryHistoryPage.maximumCommitCount - pageOffset
         guard remainingBudget > 0 else {
             return RepositoryHistoryPage(
                 revision: pageRevision, commits: [], nextOffset: pageOffset, hasMore: false)
@@ -1034,11 +1034,15 @@ public actor LocalWorkspace: WorkspaceReading {
                     parents: fields[index + 4].split(separator: " ").map(String.init)))
             index += 5
         }
-        let hasMore = commits.count > boundedPageLimit && boundedPageLimit < remainingBudget
-        if commits.count > boundedPageLimit { commits.removeLast() }
+        let hasOlderCommits = commits.count > boundedPageLimit
+        let isLimited =
+            hasOlderCommits
+            && pageOffset + boundedPageLimit >= RepositoryHistoryPage.maximumCommitCount
+        let hasMore = hasOlderCommits && !isLimited
+        if hasOlderCommits { commits.removeLast() }
         return RepositoryHistoryPage(
             revision: pageRevision, commits: commits, nextOffset: pageOffset + commits.count,
-            hasMore: hasMore)
+            hasMore: hasMore, isLimited: isLimited)
     }
 
     public func branch(in root: URL) async throws -> String {

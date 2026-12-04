@@ -29,19 +29,23 @@ def main():
         run([
             "xcrun", "swiftc", "-module-cache-path", str(module_cache),
             "-swift-version", "6", "-O", "-parse-as-library",
+            str(PERFORMANCE / "PresentedLatencyCadence.swift"),
             str(PERFORMANCE / "PresentedLatencyClock.swift"),
             str(PERFORMANCE / "PresentedLatencyState.swift"),
+            str(PERFORMANCE / "PresentedLatencyWindowIdentity.swift"),
             str(PERFORMANCE / "test-presented-latency-state.swift"), "-o", str(state_test),
         ])
         result = run([str(state_test)])
-        if "6 cases passed" not in result.stdout:
+        if "8 cases passed" not in result.stdout:
             raise AssertionError(f"State regression output missing: {result.stdout}")
 
         run([
             "xcrun", "swiftc", "-module-cache-path", str(module_cache),
             "-swift-version", "6", "-O", "-parse-as-library",
+            str(PERFORMANCE / "PresentedLatencyCadence.swift"),
             str(PERFORMANCE / "PresentedLatencyClock.swift"),
             str(PERFORMANCE / "PresentedLatencyState.swift"),
+            str(PERFORMANCE / "PresentedLatencyWindowIdentity.swift"),
             str(PERFORMANCE / "capture-presented-latency.swift"),
             "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "CoreMedia",
             "-framework", "CryptoKit", "-framework", "ScreenCaptureKit", "-framework", "Vision",

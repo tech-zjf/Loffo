@@ -811,6 +811,16 @@
         }
       }
     },
+    "Only the latest %ld commits are shown.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the latest %ld commits are shown."
+          }
+        }
+      }
+    },
     "No diff from the last commit": {
       "localizations": {
         "en": {

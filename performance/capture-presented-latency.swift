@@ -13,17 +13,19 @@ final class FrameOutput: NSObject, SCStreamOutput {
     let resetTarget: String
     let endTarget: String
     let ownerPID: pid_t
+    let windowID: UInt32
     let windowFrame: CGRect
     let machClock: PresentedLatencyClock
 
     init(
         state: CaptureState, resetTarget: String, endTarget: String, ownerPID: pid_t,
-        windowFrame: CGRect, machClock: PresentedLatencyClock
+        windowID: UInt32, windowFrame: CGRect, machClock: PresentedLatencyClock
     ) {
         self.state = state
         self.resetTarget = resetTarget
         self.endTarget = endTarget
         self.ownerPID = ownerPID
+        self.windowID = windowID
         self.windowFrame = windowFrame
         self.machClock = machClock
     }
@@ -70,17 +72,24 @@ final class FrameOutput: NSObject, SCStreamOutput {
             failed: failed)
         {
             let targetPID = ownerPID
+            let targetWindowID = windowID
             let targetFrame = windowFrame
             DispatchQueue.main.async {
-                guard focusedWindowMatches(pid: targetPID, frame: targetFrame) else { return }
+                guard focusedWindowMatches(pid: targetPID, windowID: targetWindowID, frame: targetFrame)
+                else {
+                    return
+                }
                 postCommandKey(action == .scrollToDocumentEnd ? 125 : 126)
             }
         }
     }
 }
 
-func focusedWindowMatches(pid: pid_t, frame expectedFrame: CGRect) -> Bool {
+func focusedWindowMatches(pid: pid_t, windowID: UInt32, frame expectedFrame: CGRect) -> Bool {
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+    guard targetWindowFrameIsUnique(pid: pid, windowID: windowID, expectedFrame: expectedFrame) else {
+        return false
+    }
     let application = AXUIElementCreateApplication(pid)
     var focusedValue: CFTypeRef?
     guard
@@ -109,6 +118,24 @@ func focusedWindowMatches(pid: pid_t, frame expectedFrame: CGRect) -> Bool {
         && abs(actualFrame.minY - expectedFrame.minY) < 1
         && abs(actualFrame.width - expectedFrame.width) < 1
         && abs(actualFrame.height - expectedFrame.height) < 1
+}
+
+func targetWindowFrameIsUnique(pid: pid_t, windowID: UInt32, expectedFrame: CGRect) -> Bool {
+    guard
+        let entries = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]]
+    else { return false }
+    let windows = entries.compactMap { entry -> PresentedWindowFrame? in
+        guard entry[kCGWindowOwnerPID as String] as? pid_t == pid,
+            let id = entry[kCGWindowNumber as String] as? UInt32,
+            let rawBounds = entry[kCGWindowBounds as String] as? [String: CGFloat],
+            let frame = CGRect(dictionaryRepresentation: rawBounds as CFDictionary)
+        else { return nil }
+        return PresentedWindowFrame(windowID: id, frame: frame)
+    }
+    return PresentedLatencyWindowIdentity.uniquelyMatches(
+        windowID: windowID, frame: expectedFrame, among: windows)
 }
 
 func postCommandKey(_ keyCode: UInt16) {
@@ -218,13 +245,13 @@ struct PresentedLatencyCapture {
                         "Grant Screen Recording and Accessibility permissions, then restart this tool"
                 ])
         }
+        let content = try await SCShareableContent.excludingDesktopWindows(
+            false, onScreenWindowsOnly: true
+        )
         guard
-            let window = try await SCShareableContent.excludingDesktopWindows(
-                false, onScreenWindowsOnly: true
-            )
-            .windows.first(where: { $0.windowID == arguments.windowID }),
+            let window = content.windows.first(where: { $0.windowID == arguments.windowID }),
             let ownerPID = window.owningApplication?.processID,
-            focusedWindowMatches(pid: ownerPID, frame: window.frame)
+            focusedWindowMatches(pid: ownerPID, windowID: window.windowID, frame: window.frame)
         else {
             throw NSError(
                 domain: "PresentedLatency", code: 4,
@@ -234,13 +261,27 @@ struct PresentedLatencyCapture {
                 ])
         }
 
-        let interval = UInt64(1_000_000_000 / 60)
+        let containingDisplays = content.displays.filter {
+            $0.frame.insetBy(dx: -1, dy: -1).contains(window.frame)
+        }
+        guard containingDisplays.count == 1,
+            let displayMode = CGDisplayCopyDisplayMode(containingDisplays[0].displayID),
+            let cadence = PresentedLatencyCadence(refreshRate: displayMode.refreshRate)
+        else {
+            throw NSError(
+                domain: "PresentedLatency", code: 9,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Cannot determine one containing display and its current refresh rate for the target window"
+                ])
+        }
+
         guard let machClock = PresentedLatencyClock() else {
             throw NSError(
                 domain: "PresentedLatency", code: 8,
                 userInfo: [NSLocalizedDescriptionKey: "Cannot read the system Mach timebase"])
         }
-        let state = CaptureState(frameIntervalNanoseconds: interval)
+        let state = CaptureState(frameIntervalNanoseconds: cadence.frameIntervalNanoseconds)
         let eventContext = EventContext()
         eventContext.install(state: state, keyCode: 125)
         let mask = CGEventMask(1) << CGEventType.keyDown.rawValue
@@ -264,7 +305,7 @@ struct PresentedLatencyCapture {
         let configuration = SCStreamConfiguration()
         configuration.width = max(1, Int(window.frame.width.rounded()))
         configuration.height = max(1, Int(window.frame.height.rounded()))
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        configuration.minimumFrameInterval = .zero
         configuration.queueDepth = 3
         configuration.capturesAudio = false
         configuration.showsCursor = false
@@ -273,16 +314,20 @@ struct PresentedLatencyCapture {
             configuration: configuration, delegate: nil)
         let output = FrameOutput(
             state: state, resetTarget: arguments.resetTarget, endTarget: arguments.target,
-            ownerPID: ownerPID, windowFrame: window.frame, machClock: machClock)
+            ownerPID: ownerPID, windowID: window.windowID, windowFrame: window.frame,
+            machClock: machClock)
         try stream.addStreamOutput(
             output, type: .screen,
             sampleHandlerQueue: DispatchQueue(label: "loffo.presented-latency.frames"))
         try await stream.startCapture()
+        let captureStartedAt = DispatchTime.now().uptimeNanoseconds
         fputs(
             "Capturing window \(arguments.windowID); automated Command+Up/Down cycles will start when the top line is visible. No keystroke text or image data is saved.\n",
             stderr)
         try runEventTapLoop(for: arguments.seconds, ownerPID: ownerPID)
+        let captureEndedAt = DispatchTime.now().uptimeNanoseconds
         try await stream.stopCapture()
+        let captureDuration = captureEndedAt - captureStartedAt
         CGEvent.tapEnable(tap: tap, enable: false)
         CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
 
@@ -301,13 +346,18 @@ struct PresentedLatencyCapture {
             ],
             "windowID": arguments.windowID,
             "ownerPID": ownerPID,
+            "windowDisplayID": containingDisplays[0].displayID,
+            "displayRefreshRateFPS": cadence.framesPerSecond,
             "inputSequence": ["Command+Up to reset", "Command+Down to measure"],
             "resetTextSHA256": SHA256.hash(data: Data(arguments.resetTarget.utf8))
                 .map { String(format: "%02x", $0) }.joined(),
             "targetTextSHA256": SHA256.hash(data: Data(arguments.target.utf8))
                 .map { String(format: "%02x", $0) }.joined(),
             "durationSeconds": arguments.seconds,
-            "captureFPS": 60,
+            "captureFPS": captureDuration > 0
+                ? Double(finished.summary["completeFrames"] ?? 0) * 1_000_000_000
+                    / Double(captureDuration)
+                : 0,
             "frameSummary": finished.summary,
             "validObservationCount": valid.count,
             "invalidObservationCount": finished.observations.count - valid.count,

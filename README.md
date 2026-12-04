@@ -78,9 +78,9 @@ On the same Apple M5 Mac, the three arm64 app bundles contained the following **
 
 | Installed app | Bundle size | How much smaller Loffo is |
 | --- | ---: | ---: |
-| **Loffo 0.1.0** | **21.14 MiB** | — |
-| VS Code 1.148.0 | 1,000.43 MiB | 97.89% |
-| Zed 1.30.2 | 175.74 MiB | 87.97% |
+| **Loffo 0.1.0** | **21.22 MiB** | — |
+| VS Code 1.148.0 | 1,000.43 MiB | 97.88% |
+| Zed 1.30.2 | 175.74 MiB | 87.93% |
 
 We timed two operations on a **20,000-line TypeScript file** with 100 edited lines. Each row compares the Loffo implementation immediately before and after its optimization.
 

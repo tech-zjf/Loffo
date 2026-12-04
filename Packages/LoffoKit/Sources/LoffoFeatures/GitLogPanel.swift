@@ -59,6 +59,13 @@ struct GitLogPanel: View {
             ProgressView().controlSize(.small)
         } else if model.repositoryHistoryHasMore {
             Button(L10n.text("Load more commits")) { model.loadMoreRepositoryHistory() }
+        } else if model.repositoryHistoryLimitReached {
+            Text(
+                String.localizedStringWithFormat(
+                    L10n.text("Only the latest %ld commits are shown."),
+                    RepositoryHistoryPage.maximumCommitCount)
+            )
+            .foregroundStyle(LoffoPalette.secondary)
         } else if model.repositoryHistory.isEmpty {
             Text(L10n.text("No commits yet")).foregroundStyle(LoffoPalette.secondary)
         }

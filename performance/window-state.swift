@@ -7,6 +7,8 @@ import Foundation
 
 struct Display: Encodable {
     let id: UInt32
+    let frame: CGRect
+    let visibleFrame: CGRect
     let maximumFramesPerSecond: Int
     let currentModeHz: Double?
     let containsWindow: Bool
@@ -16,6 +18,7 @@ struct Display: Encodable {
 struct Overlap: Encodable {
     let layer: Int
     let area: CGRect
+    let bounds: CGRect
     let ownedByTarget: Bool
     let windowNumber: Int
     let ownerPID: Int32
@@ -33,6 +36,7 @@ struct Window: Encodable {
 
 struct Observation: Encodable {
     let pid: Int32
+    let dockPID: Int32?
     let consoleAvailable: Bool
     let sessionDictionaryAvailable: Bool
     let consoleSessionOnConsole: Bool?
@@ -245,6 +249,8 @@ func documentTitlebars(pid: pid_t, items: [[String: Any]]) -> [Titlebar] {
 }
 
 let titlebars = documentTitlebars(pid: pid, items: list)
+let dockPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+    .first?.processIdentifier
 var above:
     [(
         bounds: CGRect, layer: Int, ownedByTarget: Bool, number: Int, ownerPID: Int32,
@@ -264,9 +270,17 @@ for item in list {
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,
                 CGDisplayBounds(id).intersects(bounds)
             else { return nil }
+            let frame = CGDisplayBounds(id)
+            let cocoaFrame = screen.frame
+            let cocoaVisibleFrame = screen.visibleFrame
+            let visibleFrame = CGRect(
+                x: frame.minX + cocoaVisibleFrame.minX - cocoaFrame.minX,
+                y: frame.minY + cocoaFrame.maxY - cocoaVisibleFrame.maxY,
+                width: cocoaVisibleFrame.width, height: cocoaVisibleFrame.height)
             let refresh = CGDisplayCopyDisplayMode(id)?.refreshRate
             return Display(
-                id: id, maximumFramesPerSecond: screen.maximumFramesPerSecond,
+                id: id, frame: frame, visibleFrame: visibleFrame,
+                maximumFramesPerSecond: screen.maximumFramesPerSecond,
                 currentModeHz: refresh.flatMap { $0 > 0 ? $0 : nil },
                 containsWindow: CGDisplayBounds(id).contains(bounds), awake: CGDisplayIsAsleep(id) == 0)
         }
@@ -278,7 +292,8 @@ for item in list {
                     return area.isEmpty
                         ? nil
                         : Overlap(
-                            layer: $0.layer, area: area, ownedByTarget: $0.ownedByTarget,
+                            layer: $0.layer, area: area, bounds: $0.bounds,
+                            ownedByTarget: $0.ownedByTarget,
                             windowNumber: $0.number, ownerPID: $0.ownerPID,
                             ownerName: $0.ownerName, alpha: $0.alpha, sharingState: $0.sharingState)
                 },
@@ -309,7 +324,7 @@ if frontmost {
     foregroundSource = "unavailable"
 }
 let observation = Observation(
-    pid: pid, consoleAvailable: consoleAvailable,
+    pid: pid, dockPID: dockPID, consoleAvailable: consoleAvailable,
     sessionDictionaryAvailable: session != nil, consoleSessionOnConsole: consoleSessionOnConsole,
     screenLocked: screenLocked, mainDisplayAwake: mainDisplayAwake,
     applicationHidden: NSRunningApplication(processIdentifier: pid)?.isHidden,

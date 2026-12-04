@@ -92,6 +92,7 @@ private actor SessionWorkspace: TestWorkspaceReading {
     private var heldFileHistory: CheckedContinuation<[FileCommit], Never>?
     private var holdRepositoryHistory = false
     private var heldRepositoryHistory: CheckedContinuation<RepositoryHistoryPage, Never>?
+    private var repositoryHistoryIsLimited = false
     let paths = ["a.swift", "b.swift"]
     func failChanges() { rejectChanges = true }
     func pauseFileHistory() { holdFileHistory = true }
@@ -141,8 +142,9 @@ private actor SessionWorkspace: TestWorkspaceReading {
         }
         return .init(
             revision: "revision", commits: [.init(id: "a", subject: "graph", committedAt: .distantPast)],
-            nextOffset: 1, hasMore: false)
+            nextOffset: 1, hasMore: false, isLimited: repositoryHistoryIsLimited)
     }
+    func limitRepositoryHistory() { repositoryHistoryIsLimited = true }
     func read(_ url: URL) async throws -> TextSnapshot {
         .init(url: url, version: 1, text: "new\n")
     }
@@ -473,6 +475,7 @@ private actor SessionWorkspace: TestWorkspaceReading {
     let historyUpdates = OSAllocatedUnfairLock(initialState: 0)
     let historyObservation = model.$repositoryHistory.sink { _ in historyUpdates.withLock { $0 += 1 } }
     model.setDiff(true)
+    await fixture.limitRepositoryHistory()
     model.setGitLogPresented(true)
     let afterPresentation = updates.withLock { $0 }
     for _ in 0..<500 where model.repositoryHistory.isEmpty {
@@ -480,6 +483,7 @@ private actor SessionWorkspace: TestWorkspaceReading {
     }
 
     #expect(model.repositoryHistory.first?.subject == "graph")
+    #expect(model.repositoryHistoryLimitReached)
     #expect(updates.withLock { $0 } > afterPresentation)
     #expect(historyUpdates.withLock { $0 } > 1)
     withExtendedLifetime(observation) {}

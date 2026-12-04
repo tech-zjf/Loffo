@@ -731,6 +731,178 @@ import Testing
     [view] + view.subviews.flatMap(viewDescendants)
 }
 
+@MainActor private func fileTreeButton(_ view: NSView, path: String) -> AnyObject? {
+    var elements = view.accessibilityChildren() ?? []
+    var seen = Set<ObjectIdentifier>()
+    while let next = elements.popLast() {
+        let element = next as AnyObject
+        guard seen.insert(ObjectIdentifier(element)).inserted else { continue }
+        if element.accessibilityRole?() == .button && element.accessibilityLabel?() == path {
+            return element
+        }
+        elements.append(contentsOf: element.accessibilityChildren?() ?? [])
+    }
+    return nil
+}
+
+@Test @MainActor func fileTreeArrowNavigationMovesFocusAndOpensOnReturn() async throws {
+    if !NSApplication.shared.isRunning { NSApplication.shared.finishLaunching() }
+    let fixture = try GitFixture()
+    let paths = (0..<64).map { String(format: "File%02d.swift", $0) }
+    for path in paths {
+        try "let value = 1\n".write(
+            to: fixture.folder.url.appendingPathComponent(path), atomically: false, encoding: .utf8)
+    }
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-qm", "file tree keyboard baseline"])
+
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    let host = NSHostingView(rootView: WorkspaceView(model: model).environment(\.accessibilityEnabled, true))
+    let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 720, height: 540),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    defer {
+        model.close()
+        window.close()
+    }
+    let queriedWindow = await Task.detached {
+        var windows: CFTypeRef?
+        return AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &windows) == .success
+    }.value
+    try #require(queriedWindow)
+    await model.open(fixture.folder.url)
+
+    let firstPath = paths[0]
+    let targetPath = paths[30]
+    for _ in 0..<200 {
+        host.layoutSubtreeIfNeeded()
+        if fileTreeButton(host, path: firstPath) != nil { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let first = try #require(fileTreeButton(host, path: firstPath))
+    try #require(first.accessibilityPerformPress?() == true)
+    #expect(model.selected == firstPath)
+
+    for _ in 0..<30 {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{F701}",
+                charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
+        window.sendEvent(event)
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.selected == firstPath, "Arrow navigation moves focus without opening files")
+    let sidebar = try #require(
+        viewDescendants(host).compactMap { $0 as? NSScrollView }
+            .first { $0.bounds.width > 100 && $0.bounds.width < 260 && $0.bounds.height > 200 })
+    #expect(sidebar.contentView.bounds.minY > 0, "The focused file must remain in the sidebar viewport")
+
+    let enter = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    window.sendEvent(enter)
+    for _ in 0..<100 where model.selected != targetPath {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.selected == targetPath)
+}
+
+@Test @MainActor func fileTreeHorizontalArrowsExpandCollapseAndReturnToParent() async throws {
+    if !NSApplication.shared.isRunning { NSApplication.shared.finishLaunching() }
+    let fixture = try GitFixture()
+    let nestedFolder = fixture.folder.url.appendingPathComponent("src/nested", isDirectory: true)
+    try FileManager.default.createDirectory(at: nestedFolder, withIntermediateDirectories: true)
+    try "let value = 1\n".write(
+        to: fixture.folder.url.appendingPathComponent("src/first.swift"),
+        atomically: false, encoding: .utf8)
+    try "let nested = 2\n".write(
+        to: nestedFolder.appendingPathComponent("second.swift"), atomically: false, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-qm", "file tree horizontal navigation baseline"])
+
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    let host = NSHostingView(rootView: WorkspaceView(model: model).environment(\.accessibilityEnabled, true))
+    let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 720, height: 540),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    defer {
+        model.close()
+        window.close()
+    }
+    let queriedWindow = await Task.detached {
+        var windows: CFTypeRef?
+        return AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &windows) == .success
+    }.value
+    try #require(queriedWindow)
+    await model.open(fixture.folder.url)
+
+    for _ in 0..<200 {
+        host.layoutSubtreeIfNeeded()
+        if fileTreeButton(host, path: "src") != nil { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let sourceFolder = try #require(fileTreeButton(host, path: "src"))
+    try #require(sourceFolder.accessibilityPerformPress?() == true)
+    let firstFile = "src/first.swift"
+    for _ in 0..<100 where fileTreeButton(host, path: firstFile) == nil {
+        try await Task.sleep(for: .milliseconds(10))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(fileTreeButton(host, path: firstFile) != nil)
+
+    func send(_ keyCode: UInt16, character: String) throws {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode))
+        window.sendEvent(event)
+    }
+
+    try send(123, character: "\u{F702}")
+    for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
+        try await Task.sleep(for: .milliseconds(10))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(fileTreeButton(host, path: firstFile) == nil, "Left collapses the focused directory")
+
+    try send(124, character: "\u{F703}")
+    for _ in 0..<100 where fileTreeButton(host, path: firstFile) == nil {
+        try await Task.sleep(for: .milliseconds(10))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(fileTreeButton(host, path: firstFile) != nil, "Right expands the focused directory")
+
+    try send(124, character: "\u{F703}")
+    try send(123, character: "\u{F702}")
+    try send(123, character: "\u{F702}")
+    for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
+        try await Task.sleep(for: .milliseconds(10))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(
+        fileTreeButton(host, path: firstFile) == nil,
+        "Left from a child returns to and collapses its parent")
+    #expect(model.selected == nil, "Tree navigation never opens a file until Return")
+}
+
 private struct LayoutWorkspace: TestWorkspaceReading {
     let path: String
     var text = "export const greeting = \"你好 👩🏽‍💻 مرحبا\";\n"
