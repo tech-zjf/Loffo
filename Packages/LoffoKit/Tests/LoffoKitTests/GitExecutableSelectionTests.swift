@@ -116,6 +116,29 @@ import Testing
     }
 }
 
+@Test func transientGitProbeFailureKeepsFoldersBrowsableAndRepositoriesLimited() async throws {
+    let folder = try TemporaryFolder()
+    let git = try gitExecutableFixture(named: "git", in: folder.url, script: "sleep 5")
+    let plain = folder.url.appendingPathComponent("plain", isDirectory: true)
+    let repository = folder.url.appendingPathComponent("repository", isDirectory: true)
+    for root in [plain, repository] {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        try Data().write(to: root.appendingPathComponent("visible.txt"))
+    }
+    try FileManager.default.createDirectory(
+        at: repository.appendingPathComponent(".git", isDirectory: true),
+        withIntermediateDirectories: false)
+
+    let workspace = LocalWorkspace(gitCandidates: [git], previewAdmission: WorkAdmission())
+    let plainListing = try await workspace.files(in: plain)
+    #expect(plainListing.files.map(\.path) == ["visible.txt"])
+    #expect(!plainListing.isLimited && plainListing.issue == nil)
+
+    let repositoryListing = try await workspace.files(in: repository)
+    #expect(repositoryListing.files.map(\.path) == ["visible.txt"])
+    #expect(repositoryListing.isLimited && repositoryListing.issue == .gitListingFailed)
+}
+
 @Test func failedGitListingFallsBackOnlyForFoldersWithoutRepositoryMetadata() async throws {
     let folder = try TemporaryFolder()
     let git = try gitExecutableFixture(

@@ -637,18 +637,29 @@ public actor LocalWorkspace: WorkspaceReading {
     }
 
     private func scanFiles(in root: URL) async throws -> FileListing {
-        if let git, try await git.isAvailable() {
-            let result: CommandOutput
+        if let git {
+            let isAvailable: Bool
             do {
-                result = try await git.run(
-                    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."], at: root)
-            } catch is CancellationError { throw CancellationError() } catch {
+                isAvailable = try await git.isAvailable()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                return try await fallbackAfterGitProbeFailure(in: root)
+            }
+            if isAvailable {
+                let result: CommandOutput
+                do {
+                    result = try await git.run(
+                        ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+                        at: root)
+                } catch is CancellationError { throw CancellationError() } catch {
+                    return try await fallbackAfterGitListingFailure(in: root, git: git)
+                }
+                if result.status == 0 {
+                    return GitPathListing.decode(result.data)
+                }
                 return try await fallbackAfterGitListingFailure(in: root, git: git)
             }
-            if result.status == 0 {
-                return GitPathListing.decode(result.data)
-            }
-            return try await fallbackAfterGitListingFailure(in: root, git: git)
         }
         // A workspace with repository metadata cannot claim an ordinary, Git-aware listing.
         let hasPossibleRepository = try await readGitMetadataPresence(in: root) != .absent
@@ -657,6 +668,17 @@ public actor LocalWorkspace: WorkspaceReading {
         }
         return try await io.runCancellable { isCancelled in
             try Self.enumerate(root, isCancelled: isCancelled)
+        }
+    }
+
+    private func fallbackAfterGitProbeFailure(in root: URL) async throws -> FileListing {
+        switch try await readGitMetadataPresence(in: root) {
+        case .absent:
+            return try await io.runCancellable { isCancelled in
+                try Self.enumerate(root, isCancelled: isCancelled)
+            }
+        case .present, .indeterminate:
+            return try await limitedFilesystemListing(in: root, issue: .gitListingFailed)
         }
     }
 
