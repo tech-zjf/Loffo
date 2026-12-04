@@ -1,8 +1,22 @@
+import CoreServices
 import Foundation
 import LoffoDomain
 import Testing
 
 @testable import LoffoInfrastructure
+
+@Test func eventStreamStopRequiresSuccessfulStart() {
+    #expect(!StartedStream.requiresStop(started: false))
+    #expect(StartedStream.requiresStop(started: true))
+}
+
+@Test @MainActor func completedStreamSetupReleasesItsStreamWhenOwnerDisappears() {
+    let result = StartedStream(stream: nil, started: false)
+
+    RepositoryObservation.finishStarting(result, owner: nil, token: UUID())
+
+    #expect(result.isStopped)
+}
 
 @Test @MainActor func repositoryStreamSetupReportsReadinessFailure() async throws {
     let folder = try TemporaryFolder()

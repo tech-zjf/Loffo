@@ -47,7 +47,7 @@ import LoffoDomain
         let setup = streamSetup
         let task = Task { @MainActor [weak self] in
             let result = await Task.detached(priority: .utility) { setup(root, relay) }.value
-            self?.finishStarting(result, token: token)
+            Self.finishStarting(result, owner: self, token: token)
         }
         startTask = task
         // FSEventStreamCreate can block in the system while resolving parent directories.
@@ -57,7 +57,15 @@ import LoffoDomain
 
     func waitForPendingSetup() async { await startTask?.value }
 
-    private func finishStarting(_ result: StartedStream, token: UUID) {
+    static func finishStarting(_ result: StartedStream, owner: RepositoryObservation?, token: UUID) {
+        guard let owner else {
+            result.stop()
+            return
+        }
+        owner.install(result, token: token)
+    }
+
+    private func install(_ result: StartedStream, token: UUID) {
         guard token == startToken, !stopped else {
             result.stop()
             return
@@ -244,6 +252,7 @@ final class RepositoryEventRelay: @unchecked Sendable {
 final class StartedStream: @unchecked Sendable {
     let stream: FSEventStreamRef?
     let started: Bool
+    @MainActor private(set) var isStopped = false
 
     init(stream: FSEventStreamRef?, started: Bool) {
         self.stream = stream
@@ -251,9 +260,13 @@ final class StartedStream: @unchecked Sendable {
     }
 
     @MainActor func stop() {
+        guard !isStopped else { return }
+        isStopped = true
         guard let stream else { return }
-        FSEventStreamStop(stream)
+        if Self.requiresStop(started: started) { FSEventStreamStop(stream) }
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
     }
+
+    static func requiresStop(started: Bool) -> Bool { started }
 }
