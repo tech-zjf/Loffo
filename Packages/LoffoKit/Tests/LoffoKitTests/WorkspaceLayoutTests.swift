@@ -867,32 +867,34 @@ import Testing
     }
     #expect(fileTreeButton(host, path: firstFile) != nil)
 
-    func send(_ keyCode: UInt16, character: String) throws {
+    func send(_ keyCode: UInt16, character: String) async throws {
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: character,
                 charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode))
         window.sendEvent(event)
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
     }
 
-    try send(123, character: "\u{F702}")
+    try await send(123, character: "\u{F702}")
     for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
     #expect(fileTreeButton(host, path: firstFile) == nil, "Left collapses the focused directory")
 
-    try send(124, character: "\u{F703}")
+    try await send(124, character: "\u{F703}")
     for _ in 0..<100 where fileTreeButton(host, path: firstFile) == nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
     #expect(fileTreeButton(host, path: firstFile) != nil, "Right expands the focused directory")
 
-    try send(124, character: "\u{F703}")
-    try send(123, character: "\u{F702}")
-    try send(123, character: "\u{F702}")
+    try await send(124, character: "\u{F703}")
+    try await send(123, character: "\u{F702}")
+    try await send(123, character: "\u{F702}")
     for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
