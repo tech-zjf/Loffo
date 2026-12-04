@@ -8,6 +8,7 @@ import LoffoDomain
     @Published private(set) var error: String?
     @Published private(set) var isLoading = false
     @Published private(set) var hasMore = false
+    @Published private(set) var isLimited = false
     @Published private(set) var graphLayout = CommitGraphLayout()
     var currentRevision: String? { revision }
 
@@ -33,6 +34,7 @@ import LoffoDomain
         error = nil
         isLoading = false
         hasMore = false
+        isLimited = false
         revision = nil
         offset = 0
         didUpdate.send()
@@ -94,6 +96,7 @@ import LoffoDomain
                 self.revision = page.revision
                 self.offset = page.nextOffset
                 self.hasMore = page.hasMore
+                self.isLimited = page.isLimited
                 self.error = nil
                 self.didUpdate.send()
             } catch is CancellationError {

@@ -198,9 +198,13 @@ import Testing
             "src", "src/email", "src/email/send.ts", "src/email/types.ts", "src/ui", "README.md",
         ])
     #expect(selected.map(\.depth) == [0, 1, 2, 2, 1, 0])
+    #expect(selected.map(\.visibleIndex) == Array(selected.indices))
+    #expect(selected.map(\.parentID) == [nil, "src", "src/email", "src/email", "src", nil])
     let filtered = try FileTreeNode.filteredRows(tree, query: "VIEW")
     #expect(filtered.map(\.id) == ["src", "src/ui", "src/ui/view.ts"])
     #expect(filtered.map(\.isExpanded) == [true, true, false])
+    #expect(filtered.map(\.visibleIndex) == Array(filtered.indices))
+    #expect(filtered.map(\.parentID) == [nil, "src", "src/ui"])
 }
 
 @Test func incrementalExpansionMatchesFullTreeIncludingRememberedNestedFolders() throws {
@@ -217,6 +221,7 @@ import Testing
         #expect(rows.map(\.id) == full.map(\.id))
         #expect(rows.map(\.depth) == full.map(\.depth))
         #expect(rows.map(\.isExpanded) == full.map(\.isExpanded))
+        #expect(rows.map(\.visibleIndex) == Array(rows.indices))
     }
 }
 

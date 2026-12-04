@@ -1,3 +1,5 @@
+import CoreGraphics
+
 @main
 struct PresentedLatencyStateTests {
     static func main() {
@@ -6,7 +8,33 @@ struct PresentedLatencyStateTests {
         rejectsAnAlreadyVisibleTarget()
         rejectsDroppedAndUnrecognizedFrameIntervals()
         rejectsOverlappingInputsAndUnmatchedInput()
-        print("presented latency state: 6 cases passed")
+        rejectsAmbiguousWindowFrames()
+        validatesDisplayRefreshCadence()
+        print("presented latency state: 8 cases passed")
+    }
+
+    static func validatesDisplayRefreshCadence() {
+        expect(PresentedLatencyCadence(refreshRate: 60)?.frameIntervalNanoseconds == 16_666_667)
+        expect(PresentedLatencyCadence(refreshRate: 120)?.frameIntervalNanoseconds == 8_333_333)
+        expect(PresentedLatencyCadence(refreshRate: 0) == nil)
+        expect(PresentedLatencyCadence(refreshRate: .infinity) == nil)
+        expect(PresentedLatencyCadence(refreshRate: 1_001) == nil)
+    }
+
+    static func rejectsAmbiguousWindowFrames() {
+        let frame = CGRect(x: 10, y: 20, width: 800, height: 600)
+        let target = PresentedWindowFrame(windowID: 42, frame: frame)
+        expect(PresentedLatencyWindowIdentity.uniquelyMatches(windowID: 42, frame: frame, among: [target]))
+        expect(
+            !PresentedLatencyWindowIdentity.uniquelyMatches(
+                windowID: 42, frame: frame,
+                among: [target, PresentedWindowFrame(windowID: 43, frame: frame)]))
+        expect(
+            !PresentedLatencyWindowIdentity.uniquelyMatches(
+                windowID: 99, frame: frame, among: [target]))
+        expect(
+            !PresentedLatencyWindowIdentity.uniquelyMatches(
+                windowID: 42, frame: CGRect(x: 11, y: 20, width: 800, height: 600), among: [target]))
     }
 
     static func convertsMachTicksToNanosecondsWithoutMixingUnits() {

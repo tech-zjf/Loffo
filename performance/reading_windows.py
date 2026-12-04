@@ -32,6 +32,27 @@ def auxiliary_titlebars(state, document_numbers):
     return auxiliaries
 
 
+def is_safe_dock_backdrop(overlap, window, display, dock_pid):
+    """Ignore only Dock's full-display backing surface outside the OS-reserved visible area."""
+    if (not isinstance(dock_pid, int) or dock_pid <= 0 or overlap.get("ownerPID") != dock_pid
+            or overlap.get("layer") != 20):
+        return False
+    try:
+        screen = edges(display["frame"])
+        visible = edges(display["visibleFrame"])
+        backdrop = edges(overlap["bounds"])
+        document = edges(window["bounds"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    # The rectangle is the display's Dock backing surface, not a transient Dock panel.
+    if any(abs(a - b) > 1 for a, b in zip(screen, backdrop)):
+        return False
+    # An auto-hidden Dock has no reserved visible-frame inset, so its possible overlay stays blocked.
+    if all(abs(a - b) <= 1 for a, b in zip(screen, visible)):
+        return False
+    return contains(visible, document)
+
+
 def window_layout(state, document_numbers=None, display_id=None, require_frontmost=True,
                   allow_document_cohort=False):
     if not state["consoleAvailable"]:
@@ -63,7 +84,9 @@ def window_layout(state, document_numbers=None, display_id=None, require_frontmo
                         if not (overlap.get("ownedByTarget") is True
                                 and (auxiliaries.get(overlap.get("windowNumber")) == window["number"]
                                      or allow_document_cohort
-                                     and overlap.get("windowNumber") in document_set))]
+                                     and overlap.get("windowNumber") in document_set))
+                        and not is_safe_dock_backdrop(
+                            overlap, window, display, state.get("dockPID"))]
         if obstructions:
             details = "; ".join(
                 f"window {overlap.get('windowNumber', 'unknown')} "

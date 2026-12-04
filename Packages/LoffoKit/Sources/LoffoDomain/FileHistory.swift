@@ -31,15 +31,23 @@ public struct FileHistorySnapshot: Sendable {
 
 /// One bounded page of local repository history, read against a fixed HEAD revision.
 public struct RepositoryHistoryPage: Sendable {
+    public static let maximumCommitCount = 200
+
     public let revision: String?
     public let commits: [FileCommit]
     public let nextOffset: Int
     public let hasMore: Bool
+    /// True when additional older commits exist beyond the bounded history budget.
+    public let isLimited: Bool
 
-    public init(revision: String?, commits: [FileCommit], nextOffset: Int, hasMore: Bool) {
+    public init(
+        revision: String?, commits: [FileCommit], nextOffset: Int, hasMore: Bool,
+        isLimited: Bool = false
+    ) {
         self.revision = revision
         self.commits = commits
         self.nextOffset = nextOffset
         self.hasMore = hasMore
+        self.isLimited = isLimited
     }
 }

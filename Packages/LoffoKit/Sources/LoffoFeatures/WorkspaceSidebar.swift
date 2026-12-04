@@ -13,6 +13,7 @@ struct WorkspaceSidebar: View {
     @FocusState private var focusedStaging: StagingRow.ID?
     @State private var requestedStagingFocus: StagingRow.ID?
     @FocusState private var focusedChange: String?
+    @FocusState private var focusedFileTreeRow: Substring?
     @State private var requestedChangeFocus: String?
     @State private var expanded: Set<Substring> = []
     @State private var visibleFileRows: [FileTreeRow] = []
@@ -56,6 +57,7 @@ struct WorkspaceSidebar: View {
     var body: some View {
         sidebar
             .onChange(of: model.root) {
+                focusedFileTreeRow = nil
                 expanded = FileTreeNode.ancestors(of: model.selected)
                 rebuildVisibleFileRows()
             }
@@ -154,10 +156,11 @@ struct WorkspaceSidebar: View {
                                     .padding(8)
                             }
                         } else {
-                            ForEach(filter.isEmpty ? visibleFileRows : currentSidebarMatches?.treeRows ?? [])
-                            {
-                                row in
-                                treeRow(row)
+                            let rows =
+                                filter.isEmpty
+                                ? visibleFileRows : currentSidebarMatches?.treeRows ?? []
+                            ForEach(rows) { row in
+                                treeRow(row, rows: rows, proxy: proxy)
                             }
                         }
                     }
@@ -204,6 +207,7 @@ struct WorkspaceSidebar: View {
         .task(id: sidebarQuery) { await filterSidebar(sidebarQuery) }
         .onAppear { rebuildVisibleFileRows() }
         .onDisappear {
+            focusedFileTreeRow = nil
             requestedChangeFocus = nil
             requestedStagingFocus = nil
             sidebarMatches = nil
@@ -300,20 +304,20 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    private func treeRow(_ row: FileTreeRow) -> some View {
+    private func treeRow(_ row: FileTreeRow, rows: [FileTreeRow], proxy: ScrollViewProxy) -> some View {
         let node = row.node
         let path = node.path
         let isDirectory = node.isDirectory
         let indentation = CGFloat(min(row.depth, 5)) * 20
-        return Button {
+        let activateRow = {
+            focusedFileTreeRow = row.id
             if isDirectory {
-                let id = row.id
-                if !expanded.insert(id).inserted { expanded.remove(id) }
-                toggleVisibleFileRows(for: id)
+                toggleDirectory(row.id)
             } else {
                 openFile(path)
             }
-        } label: {
+        }
+        return Button(action: activateRow) {
             HStack(spacing: 8) {
                 if isDirectory {
                     Image(systemName: !row.isExpanded ? "chevron.right" : "chevron.down")
@@ -348,12 +352,60 @@ struct WorkspaceSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).focusEffectDisabled().modifier(DelayedPathTooltip(text: path))
+        .focusable(true)
+        .focused($focusedFileTreeRow, equals: row.id)
+        .onKeyPress(.upArrow) {
+            moveTreeFocus(from: row.visibleIndex, step: -1, rows: rows, proxy: proxy)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            moveTreeFocus(from: row.visibleIndex, step: 1, rows: rows, proxy: proxy)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            guard isDirectory else { return .handled }
+            if !row.isExpanded {
+                toggleDirectory(row.id)
+            } else if rows.indices.contains(row.visibleIndex + 1),
+                rows[row.visibleIndex + 1].depth > row.depth
+            {
+                moveTreeFocus(from: row.visibleIndex, step: 1, rows: rows, proxy: proxy)
+            }
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            if isDirectory, row.isExpanded {
+                toggleDirectory(row.id)
+            } else if let parent = row.parentID {
+                focusedFileTreeRow = parent
+                proxy.scrollTo(parent)
+            }
+            return .handled
+        }
+        .onKeyPress(.return) {
+            activateRow()
+            return .handled
+        }
         .accessibilityLabel(path)
         .accessibilityValue(
             L10n.text(
                 isDirectory
                     ? (row.isExpanded ? "Expanded" : "Collapsed")
                     : (model.selected == path ? "Selected" : "Not selected")))
+    }
+
+    private func moveTreeFocus(
+        from index: Int, step: Int, rows: [FileTreeRow], proxy: ScrollViewProxy
+    ) {
+        guard rows.indices.contains(index), rows.indices.contains(index + step) else { return }
+        let next = rows[index + step]
+        focusedFileTreeRow = next.id
+        proxy.scrollTo(next.id)
+    }
+
+    private func toggleDirectory(_ path: Substring) {
+        if !expanded.insert(path).inserted { expanded.remove(path) }
+        toggleVisibleFileRows(for: path)
     }
 
     private func rebuildVisibleFileRows() {

@@ -59,6 +59,30 @@ class ReadingSamplerTests(unittest.TestCase):
         self.assertIn("alpha 1.0", issue)
         self.assertIsNone(sampler.visibility_issue(visible()))
 
+    def test_full_display_dock_backdrop_is_ignored_only_outside_its_visible_frame(self):
+        state = visible()
+        state["dockPID"] = 100
+        display = state["windows"][0]["displays"][0]
+        display["frame"] = [[0, 0], [1280, 800]]
+        display["visibleFrame"] = [[0, 0], [1280, 760]]
+        state["windows"][0]["overlaps"].append(dict(
+            layer=20, windowNumber=31, ownerPID=100, ownerName="Dock", alpha=1.0, sharingState=0,
+            bounds=[[0, 0], [1280, 800]]))
+        self.assertIsNone(sampler.visibility_issue(state))
+
+        overlap = state["windows"][0]["overlaps"][0]
+        overlap["ownerPID"] = 101
+        self.assertIn("window 31", sampler.visibility_issue(state))
+        overlap["ownerPID"] = 100
+        overlap["layer"] = 21
+        self.assertIn("window 31", sampler.visibility_issue(state))
+        overlap["layer"] = 20
+        display["visibleFrame"] = display["frame"]
+        self.assertIn("window 31", sampler.visibility_issue(state))
+        display["visibleFrame"] = [[0, 0], [1280, 760]]
+        state["windows"][0]["bounds"] = [[0, 40], [1280, 740]]
+        self.assertIn("window 31", sampler.visibility_issue(state))
+
     def test_foreground_document_cohort_allows_only_same_process_document_overlap(self):
         state = visible()
         state["windows"] = []

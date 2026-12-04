@@ -83,7 +83,8 @@ struct FileTreeNode: Identifiable, Sendable {
     ) {
         for node in nodes {
             let isExpanded = node.isDirectory && expanded.contains(node.id)
-            rows.append(FileTreeRow(node: node, depth: depth, isExpanded: isExpanded))
+            rows.append(
+                FileTreeRow(node: node, depth: depth, isExpanded: isExpanded, visibleIndex: rows.count))
             if isExpanded, let children = node.children {
                 appendVisibleRows(
                     children, depth: depth + 1, expanded: expanded, to: &rows)
@@ -107,7 +108,12 @@ struct FileTreeNode: Identifiable, Sendable {
             while end < rows.endIndex && rows[end].depth > folder.depth { end += 1 }
             rows.removeSubrange(start..<end)
         }
-        rows[index] = FileTreeRow(node: folder.node, depth: folder.depth, isExpanded: showChildren)
+        for visibleIndex in start..<rows.endIndex {
+            rows[visibleIndex].visibleIndex = visibleIndex
+        }
+        rows[index] = FileTreeRow(
+            node: folder.node, depth: folder.depth, isExpanded: showChildren,
+            visibleIndex: index)
     }
 
     static func preservedScrollOffset(
@@ -137,12 +143,14 @@ struct FileTreeNode: Identifiable, Sendable {
                 let matched = parentMatched || node.id.localizedCaseInsensitiveContains(query)
                 if let children = node.children {
                     let index = rows.count
-                    rows.append(FileTreeRow(node: node, depth: depth, isExpanded: true))
+                    rows.append(
+                        FileTreeRow(node: node, depth: depth, isExpanded: true, visibleIndex: rows.count))
                     try visit(children, depth: depth + 1, parentMatched: matched)
                     // An ancestor survives only if it or a descendant matched.
                     if !matched && rows.count == index + 1 { rows.removeLast() }
                 } else if matched {
-                    rows.append(FileTreeRow(node: node, depth: depth, isExpanded: false))
+                    rows.append(
+                        FileTreeRow(node: node, depth: depth, isExpanded: false, visibleIndex: rows.count))
                 }
             }
         }
@@ -382,5 +390,11 @@ struct FileTreeRow: Identifiable, Sendable {
     let node: FileTreeNode
     let depth: Int
     let isExpanded: Bool
+    var visibleIndex: Int
     var id: Substring { node.id }
+
+    var parentID: Substring? {
+        guard let separator = id.lastIndex(of: "/") else { return nil }
+        return id[..<separator]
+    }
 }

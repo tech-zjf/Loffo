@@ -5189,7 +5189,8 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
 
 @Test func repositoryHistoryNeverReturnsMoreThanItsGlobalBudget() async throws {
     let fixture = try GitFixture()
-    let commitCount = 205
+    let maximumCommitCount = RepositoryHistoryPage.maximumCommitCount
+    let commitCount = maximumCommitCount + 5
     var stream = "reset refs/heads/main\n"
     for index in 1...commitCount {
         let subject = "commit \(index)"
@@ -5208,7 +5209,7 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     var offset = 0
     var total = 0
     var lastPage: RepositoryHistoryPage?
-    while offset < 200 {
+    while offset < maximumCommitCount {
         let page = try await workspace.repositoryHistory(
             in: fixture.folder.url, revision: revision, offset: offset, limit: 30)
         revision = page.revision
@@ -5216,14 +5217,16 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
         offset = page.nextOffset
         lastPage = page
     }
-    #expect(total == 200)
-    #expect(offset == 200)
+    #expect(total == maximumCommitCount)
+    #expect(offset == maximumCommitCount)
     #expect(lastPage?.commits.count == 20)
     #expect(lastPage?.hasMore == false)
+    #expect(lastPage?.isLimited == true)
     let beyondBudget = try await workspace.repositoryHistory(
-        in: fixture.folder.url, revision: revision, offset: 200, limit: 30)
+        in: fixture.folder.url, revision: revision, offset: maximumCommitCount, limit: 30)
     #expect(beyondBudget.commits.isEmpty)
-    #expect(beyondBudget.nextOffset == 200 && !beyondBudget.hasMore)
+    #expect(!beyondBudget.isLimited)
+    #expect(beyondBudget.nextOffset == maximumCommitCount && !beyondBudget.hasMore)
 }
 
 @Test @MainActor func changesPanelLoadsRecentRepositoryHistory() async throws {
