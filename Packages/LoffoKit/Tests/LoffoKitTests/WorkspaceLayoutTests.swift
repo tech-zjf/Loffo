@@ -48,6 +48,22 @@ import Testing
     #expect(atThreshold.width == 0 && atThreshold.isCollapsed)
 }
 
+@Test func sidebarResizeAccessibilityAdjustmentsRespectWidthBounds() {
+    let increased = SidebarResize.adjust(
+        startWidth: 300, direction: .increase, maximumWidth: 440)
+    let capped = SidebarResize.adjust(
+        startWidth: 436, direction: .increase, maximumWidth: 440)
+    let decreased = SidebarResize.adjust(
+        startWidth: 300, direction: .decrease, maximumWidth: 440)
+    let minimum = SidebarResize.adjust(
+        startWidth: SidebarResize.minimumWidth, direction: .decrease, maximumWidth: 440)
+
+    #expect(increased.width == 300 + SidebarResize.accessibilityStep && !increased.isCollapsed)
+    #expect(capped.width == 440 && !capped.isCollapsed)
+    #expect(decreased.width == 300 - SidebarResize.accessibilityStep && !decreased.isCollapsed)
+    #expect(minimum.width == SidebarResize.minimumWidth && !minimum.isCollapsed)
+}
+
 @Test @MainActor func horizontallyScrollingMarkdownTableKeepsEveryRowInItsViewport() async throws {
     _ = NSApplication.shared
     func cells(_ values: [String]) -> [[MarkdownInline]] {

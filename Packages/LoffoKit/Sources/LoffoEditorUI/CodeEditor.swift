@@ -237,13 +237,22 @@ public struct CodeEditor: NSViewRepresentable {
                     let update: (TextPatch?, EditorReadingSession.Restoration?)
                     if sameReadingContent, savedPosition == nil {
                         update = (nil, nil)
-                    } else if isInitialPresentation, savedPosition == nil,
-                        let length = next.readingUTF16Length
-                    {
+                    } else if isInitialPresentation, let length = next.readingUTF16Length {
                         // Decode already validated the coordinates for this insertion into empty storage.
+                        let restoration: EditorReadingSession.Restoration?
+                        if let savedPosition {
+                            restoration = try await processingAdmission.run(
+                                memory: .bytes(cost), urgency: .interactive
+                            ) {
+                                try savedPosition.mapped(to: next, lineStarts: index.lineStarts)
+                            }
+                        } else {
+                            restoration = nil
+                        }
                         update = (
                             TextPatch(
-                                range: NSRange(), replacement: next.text, replacementUTF16Length: length), nil
+                                range: NSRange(), replacement: next.text, replacementUTF16Length: length),
+                            restoration
                         )
                     } else {
                         update = try await processingAdmission.run(

@@ -261,6 +261,16 @@
         }
       }
     },
+    "Repository history changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository history changed during the scan. Reload to retry."
+          }
+        }
+      }
+    },
     "Loading PDF preview…": {
       "localizations": {
         "en": {

@@ -89,7 +89,7 @@
 "Not reviewed" = "Not reviewed";
 "Not selected" = "Not selected";
 "OK" = "OK";
-"Only the first %ld references are shown." = "Only the first %ld references are shown.";
+"Only commits reachable from the first %ld references are included." = "Only commits reachable from the first %ld references are included.";
 "Only the latest %ld commits are shown." = "Only the latest %ld commits are shown.";
 "Open Folder…" = "Open Folder…";
 "Open a file from the project tree." = "Open a file from the project tree.";
@@ -132,6 +132,7 @@
 "Showing the top 200 matches. Refine your search." = "Showing the top 200 matches. Refine your search.";
 "Side-by-side diff" = "Side-by-side diff";
 "Side-by-side view unavailable" = "Side-by-side view unavailable";
+"Sidebar width, %ld points" = "Sidebar width, %ld points";
 "Some paths are hidden by repository filters." = "Some paths are hidden by repository filters.";
 "Split diff is not available yet" = "Split diff is not available yet";
 "Staged" = "Staged";

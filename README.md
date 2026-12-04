@@ -17,7 +17,7 @@ Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edi
 - **Review uncommitted work.** Switch between unified and side-by-side diffs. Use **⌥↓ / ⌥↑** to visit changed blocks. Mark individual files reviewed against the version you saw. A later content change makes that marker pending review again. The default **Review** view compares the working tree with a captured HEAD. Added and untracked files use an empty baseline, including before the first commit. Deleted text files show their removed lines.
 - **Inspect the staging area.** Choose **Staging** in the Changes sidebar. Select a file under **Staged** to see what would enter the next commit, or under **Unstaged** to see edits made since staging. A partially staged file can appear in both groups. Untracked files and unresolved conflicts have their own groups.
 - **Read related material.** Toggle native Markdown preview with **⇧⌘V**, inspect still images and the first frame of animated images, preview up to 12 PDF pages, or play supported local MP4, M4V and MOV files.
-- **Follow a project over time.** Git Graph shows commit history. Each project window owns its selection and reading position. Import supported syntax colors from a VS Code or Zed theme in **Import Editor Theme…**.
+- **Follow a project over time.** Git Graph shows commits reachable from local branches, remote-tracking refs and tags, with bounded paging and an explicit warning when the ref limit is reached. Each project window owns its selection and reading position. Import supported syntax colors from a VS Code or Zed theme in **Import Editor Theme…**.
 
 ![Loffo comparing changes to UnifiedProjection.swift in its own working tree](assets/readme/changes.png)
 

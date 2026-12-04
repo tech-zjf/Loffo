@@ -5,9 +5,15 @@ struct SidebarResizeResolution: Equatable {
     let isCollapsed: Bool
 }
 
+enum SidebarResizeDirection: Equatable {
+    case increase
+    case decrease
+}
+
 enum SidebarResize {
     static let minimumWidth: CGFloat = 220
     static let collapseDragThreshold: CGFloat = 20
+    static let accessibilityStep: CGFloat = 16
 
     static func maximumWidth(for availableWidth: CGFloat) -> CGFloat {
         min(440, max(minimumWidth, availableWidth - 435))
@@ -22,5 +28,12 @@ enum SidebarResize {
         }
         return SidebarResizeResolution(
             width: min(max(minimumWidth, targetWidth), maximumWidth), isCollapsed: false)
+    }
+
+    static func adjust(
+        startWidth: CGFloat, direction: SidebarResizeDirection, maximumWidth: CGFloat
+    ) -> SidebarResizeResolution {
+        let translation = direction == .increase ? accessibilityStep : -accessibilityStep
+        return resolve(startWidth: startWidth, translation: translation, maximumWidth: maximumWidth)
     }
 }
