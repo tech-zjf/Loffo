@@ -790,7 +790,23 @@ import Testing
     try #require(first.accessibilityPerformPress?() == true)
     #expect(model.selected == firstPath)
 
-    for _ in 0..<30 {
+    let sidebar = try #require(
+        viewDescendants(host).compactMap { $0 as? NSScrollView }
+            .first { $0.bounds.width > 100 && $0.bounds.width < 260 && $0.bounds.height > 200 })
+    let initialScrollOffset = sidebar.contentView.bounds.minY
+    let down = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{F701}",
+            charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
+    window.sendEvent(down)
+    try await Task.sleep(for: .milliseconds(20))
+    host.layoutSubtreeIfNeeded()
+    #expect(
+        abs(sidebar.contentView.bounds.minY - initialScrollOffset) < 1,
+        "Moving focus to a visible row must preserve the current scroll offset")
+
+    for _ in 0..<29 {
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -800,9 +816,6 @@ import Testing
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.selected == firstPath, "Arrow navigation moves focus without opening files")
-    let sidebar = try #require(
-        viewDescendants(host).compactMap { $0 as? NSScrollView }
-            .first { $0.bounds.width > 100 && $0.bounds.width < 260 && $0.bounds.height > 200 })
     #expect(sidebar.contentView.bounds.minY > 0, "The focused file must remain in the sidebar viewport")
 
     let enter = try #require(
@@ -867,32 +880,34 @@ import Testing
     }
     #expect(fileTreeButton(host, path: firstFile) != nil)
 
-    func send(_ keyCode: UInt16, character: String) throws {
+    func send(_ keyCode: UInt16, character: String) async throws {
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: character,
                 charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode))
         window.sendEvent(event)
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
     }
 
-    try send(123, character: "\u{F702}")
+    try await send(123, character: "\u{F702}")
     for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
     #expect(fileTreeButton(host, path: firstFile) == nil, "Left collapses the focused directory")
 
-    try send(124, character: "\u{F703}")
+    try await send(124, character: "\u{F703}")
     for _ in 0..<100 where fileTreeButton(host, path: firstFile) == nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
     #expect(fileTreeButton(host, path: firstFile) != nil, "Right expands the focused directory")
 
-    try send(124, character: "\u{F703}")
-    try send(123, character: "\u{F702}")
-    try send(123, character: "\u{F702}")
+    try await send(124, character: "\u{F703}")
+    try await send(123, character: "\u{F702}")
+    try await send(123, character: "\u{F702}")
     for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()

@@ -990,6 +990,66 @@
           }
         }
       }
+    },
+    "Git returned an invalid HEAD reference.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid HEAD reference."
+          }
+        }
+      }
+    },
+    "Git references could not be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git references could not be read."
+          }
+        }
+      }
+    },
+    "Git returned an invalid reference record.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid reference record."
+          }
+        }
+      }
+    },
+    "Git returned an invalid reference target.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid reference target."
+          }
+        }
+      }
+    },
+    "Git returned an unsupported reference name.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an unsupported reference name."
+          }
+        }
+      }
+    },
+    "The current branch changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current branch changed during the scan. Reload to retry."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

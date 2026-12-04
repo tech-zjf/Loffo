@@ -378,7 +378,9 @@ struct WorkspaceSidebar: View {
                 toggleDirectory(row.id)
             } else if let parent = row.parentID {
                 focusedFileTreeRow = parent
-                proxy.scrollTo(parent)
+                if let parentRow = rows.first(where: { $0.id == parent }) {
+                    keepTreeRowVisible(parentRow, proxy: proxy)
+                }
             }
             return .handled
         }
@@ -400,7 +402,26 @@ struct WorkspaceSidebar: View {
         guard rows.indices.contains(index), rows.indices.contains(index + step) else { return }
         let next = rows[index + step]
         focusedFileTreeRow = next.id
-        proxy.scrollTo(next.id)
+        keepTreeRowVisible(next, proxy: proxy)
+    }
+
+    private func keepTreeRowVisible(
+        _ row: FileTreeRow, proxy: ScrollViewProxy
+    ) {
+        guard let scrollView = fileTreeScrollView else { return }
+        let rowHeight = LoffoMetrics.row
+        let rowTop = 8 + CGFloat(row.visibleIndex) * rowHeight
+        let bounds = scrollView.contentView.bounds
+        guard
+            let boundary = FileTreeNode.scrollBoundary(
+                rowTop: rowTop, rowHeight: rowHeight, visibleTop: bounds.minY,
+                visibleHeight: bounds.height
+            )
+        else { return }
+        switch boundary {
+        case .top: proxy.scrollTo(row.id, anchor: .top)
+        case .bottom: proxy.scrollTo(row.id, anchor: .bottom)
+        }
     }
 
     private func toggleDirectory(_ path: Substring) {

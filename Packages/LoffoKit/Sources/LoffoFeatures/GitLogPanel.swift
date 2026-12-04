@@ -10,13 +10,30 @@ struct GitLogPanel: View {
         GeometryReader { geometry in
             let graphWidth = max(48, CGFloat(model.graphLayout.width) * 12 + 12)
             let tableWidth = max(geometry.size.width, graphWidth + 415)
+            let referencesByCommit = Dictionary(grouping: model.repositoryReferences, by: \.targetCommit)
             LoffoScrollView(axes: [.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     Section {
                         ForEach(model.repositoryHistory) { commit in
+                            let references = referencesByCommit[commit.id] ?? []
                             HStack(spacing: 8) {
                                 if let row = model.graphLayout.rows[commit.id] {
                                     GraphCell(row: row).frame(width: graphWidth)
+                                }
+                                if commit.id == model.repositoryHistoryHead {
+                                    GitReferenceBadge(title: "HEAD", tone: .head)
+                                }
+                                ForEach(references.prefix(3)) { reference in
+                                    GitReferenceBadge(
+                                        title: reference.shortName,
+                                        tone: reference.kind,
+                                        isCurrent: reference.name == model.repositoryHistoryHeadReference
+                                    )
+                                    .help(reference.name)
+                                }
+                                if references.count > 3 {
+                                    GitReferenceBadge(title: "+\(references.count - 3)", tone: .more)
+                                        .help(references.dropFirst(3).map(\.name).joined(separator: "\n"))
                                 }
                                 Text(commit.subject).lineLimit(1).help(commit.subject)
                                     .font(LoffoTypography.listRow)
@@ -51,23 +68,94 @@ struct GitLogPanel: View {
     }
 
     @ViewBuilder private var footer: some View {
-        if let error = model.repositoryHistoryError ?? model.changesError {
-            Text(error).textSelection(.enabled)
-        } else if model.repositoryHistoryIsLoading
-            || (model.repositoryHistory.isEmpty && model.isRefreshingFiles)
-        {
-            ProgressView().controlSize(.small)
-        } else if model.repositoryHistoryHasMore {
-            Button(L10n.text("Load more commits")) { model.loadMoreRepositoryHistory() }
-        } else if model.repositoryHistoryLimitReached {
-            Text(
-                String.localizedStringWithFormat(
-                    L10n.text("Only the latest %ld commits are shown."),
-                    RepositoryHistoryPage.maximumCommitCount)
-            )
-            .foregroundStyle(LoffoPalette.secondary)
-        } else if model.repositoryHistory.isEmpty {
-            Text(L10n.text("No commits yet")).foregroundStyle(LoffoPalette.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            if model.repositoryReferencesAreLimited {
+                Text(
+                    String.localizedStringWithFormat(
+                        L10n.text("Only the first %ld references are shown."),
+                        RepositoryHistoryPage.maximumReferenceCount)
+                )
+                .foregroundStyle(LoffoPalette.secondary)
+            }
+            if let error = model.repositoryHistoryError ?? model.changesError {
+                Text(error).textSelection(.enabled)
+            } else if model.repositoryHistoryIsLoading
+                || (model.repositoryHistory.isEmpty && model.isRefreshingFiles)
+            {
+                ProgressView().controlSize(.small)
+            } else if model.repositoryHistoryHasMore {
+                Button(L10n.text("Load more commits")) { model.loadMoreRepositoryHistory() }
+            } else if model.repositoryHistoryLimitReached {
+                Text(
+                    String.localizedStringWithFormat(
+                        L10n.text("Only the latest %ld commits are shown."),
+                        RepositoryHistoryPage.maximumCommitCount)
+                )
+                .foregroundStyle(LoffoPalette.secondary)
+            } else if model.repositoryHistory.isEmpty {
+                Text(L10n.text("No commits yet")).foregroundStyle(LoffoPalette.secondary)
+            }
+        }
+    }
+}
+
+extension RepositoryReference {
+    fileprivate var shortName: String {
+        for prefix in ["refs/heads/", "refs/remotes/", "refs/tags/"] where name.hasPrefix(prefix) {
+            return String(name.dropFirst(prefix.count))
+        }
+        return name
+    }
+}
+
+private struct GitReferenceBadge: View {
+    enum Tone {
+        case head
+        case more
+        case reference(RepositoryReferenceKind)
+    }
+
+    let title: String
+    let tone: Tone
+    var isCurrent = false
+
+    init(title: String, tone: RepositoryReferenceKind, isCurrent: Bool = false) {
+        self.title = title
+        self.tone = .reference(tone)
+        self.isCurrent = isCurrent
+    }
+
+    init(title: String, tone: Tone) {
+        self.title = title
+        self.tone = tone
+    }
+
+    var body: some View {
+        Text(title).lineLimit(1).truncationMode(.middle)
+            .font(.system(size: 10, weight: isCurrent ? .semibold : .medium))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 5).frame(height: 17)
+            .background(background, in: RoundedRectangle(cornerRadius: 4))
+    }
+
+    private var foreground: Color {
+        switch tone {
+        case .head: LoffoPalette.accent
+        case .more: LoffoPalette.secondary
+        case .reference(.localBranch): isCurrent ? LoffoPalette.accent : LoffoPalette.text
+        case .reference(.remoteBranch): .teal
+        case .reference(.tag): .purple
+        }
+    }
+
+    private var background: Color {
+        switch tone {
+        case .head: LoffoPalette.accent.opacity(0.10)
+        case .reference(.localBranch) where isCurrent: LoffoPalette.accent.opacity(0.10)
+        case .reference(.localBranch): LoffoPalette.secondary.opacity(0.08)
+        case .reference(.remoteBranch): Color.teal.opacity(0.09)
+        case .reference(.tag): Color.purple.opacity(0.09)
+        case .more: LoffoPalette.secondary.opacity(0.06)
         }
     }
 }

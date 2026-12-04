@@ -243,6 +243,22 @@ import Testing
         "Collapsing rows above the viewport must keep the same file visible")
 }
 
+@Test func keyboardTreeFollowingScrollsOnlyAcrossViewportEdges() {
+    let visibleTop: CGFloat = 100
+    let visibleHeight: CGFloat = 300
+
+    #expect(
+        FileTreeNode.scrollBoundary(
+            rowTop: 130, rowHeight: 31, visibleTop: visibleTop, visibleHeight: visibleHeight) == nil,
+        "Moving keyboard focus among visible rows must preserve the current scroll position")
+    #expect(
+        FileTreeNode.scrollBoundary(
+            rowTop: 95, rowHeight: 31, visibleTop: visibleTop, visibleHeight: visibleHeight) == .top)
+    #expect(
+        FileTreeNode.scrollBoundary(
+            rowTop: 385, rowHeight: 31, visibleTop: visibleTop, visibleHeight: visibleHeight) == .bottom)
+}
+
 @Test func treeBuildPreservesNaturalOrderAndUnicodeComponents() throws {
     let marked = "src/\u{301}name.swift"
     let paths = ["doc10", "src/inner/file", "doc2", marked, "src/inner", marked]

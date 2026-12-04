@@ -2,6 +2,11 @@ import Foundation
 import LoffoDomain
 
 struct FileTreeNode: Identifiable, Sendable {
+    enum ScrollBoundary: Equatable {
+        case top
+        case bottom
+    }
+
     fileprivate let storage: FileTreeStorage
     fileprivate let index: Int
     // The current component can be anywhere along the entry's unbranched path.
@@ -124,6 +129,14 @@ struct FileTreeNode: Identifiable, Sendable {
         guard changedRowBottom <= currentOffset else { return currentOffset }
         let rowDelta = newRowCount - oldRowCount
         return max(0, currentOffset + CGFloat(rowDelta) * rowHeight)
+    }
+
+    static func scrollBoundary(
+        rowTop: CGFloat, rowHeight: CGFloat, visibleTop: CGFloat, visibleHeight: CGFloat
+    ) -> ScrollBoundary? {
+        if rowTop < visibleTop { return .top }
+        if rowTop + rowHeight > visibleTop + visibleHeight { return .bottom }
+        return nil
     }
 
     static func ancestors(of path: String?) -> Set<Substring> {
