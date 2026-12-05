@@ -52,9 +52,9 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             rowContents
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
         .focusable(true)
         .focused(focus, equals: id)
+        .focusEffectDisabled()
         .onKeyPress(.upArrow) {
             moveFocus(-1)
             return .handled
@@ -119,7 +119,9 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     }
 
     private var selectionBackground: Color {
-        isSelected ? LoffoPalette.selection : .clear
+        if isSelected { return LoffoPalette.selection }
+        if focus.wrappedValue == id { return LoffoPalette.sidebarKeyboardFocus }
+        return .clear
     }
 
     private var changeMarker: some View {

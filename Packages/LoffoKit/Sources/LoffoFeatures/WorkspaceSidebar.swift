@@ -320,6 +320,11 @@ struct WorkspaceSidebar: View {
         let path = node.path
         let isDirectory = node.isDirectory
         let indentation = CGFloat(min(row.depth, 5)) * 20
+        let background: Color = {
+            if model.selected == path { return LoffoPalette.selection }
+            if focusedFileTreeRow == row.id { return LoffoPalette.sidebarKeyboardFocus }
+            return .clear
+        }()
         let activateRow = {
             focusedFileTreeRow = row.id
             if isDirectory {
@@ -349,8 +354,7 @@ struct WorkspaceSidebar: View {
             .background {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: indentation + 4)
-                    RoundedRectangle(cornerRadius: 9).fill(
-                        model.selected == path ? LoffoPalette.selection : .clear)
+                    RoundedRectangle(cornerRadius: 9).fill(background)
                 }
             }
             .overlay(alignment: .leading) {
@@ -362,9 +366,10 @@ struct WorkspaceSidebar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusEffectDisabled().modifier(DelayedPathTooltip(text: path))
+        .buttonStyle(.plain).modifier(DelayedPathTooltip(text: path))
         .focusable(true)
         .focused($focusedFileTreeRow, equals: row.id)
+        .focusEffectDisabled()
         .onKeyPress(.upArrow) {
             moveTreeFocus(from: row.visibleIndex, step: -1, rows: rows, proxy: proxy)
             return .handled
