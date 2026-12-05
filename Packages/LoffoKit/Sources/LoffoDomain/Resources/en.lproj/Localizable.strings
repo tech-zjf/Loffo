@@ -1,3 +1,4 @@
+
 "A PDF page exceeds the preview dimensions limit." = "A PDF page exceeds the preview dimensions limit.";
 "A line exceeds the 20,000 UTF-16 unit limit." = "A line exceeds the 20,000 UTF-16 unit limit.";
 "A parent folder changed during media access." = "A parent folder changed during media access.";
@@ -104,3 +105,6 @@
 "Unmerged index entries could not be listed." = "Unmerged index entries could not be listed.";
 "Untracked files could not be listed." = "Untracked files could not be listed.";
 "Video preview is unavailable." = "Video preview is unavailable.";
+
+"Another process owns the Git index lock." = "Another process owns the Git index lock.";
+"Git index lock ownership could not be verified." = "Git index lock ownership could not be verified.";
