@@ -1,5 +1,7 @@
 import Foundation
 
+package protocol RetainedStorageLease: AnyObject, Sendable {}
+
 /// Reading presentations retain this identity across syntax refinements of one immutable snapshot.
 package struct SnapshotText: Sendable {
     package let id = UUID()
@@ -9,16 +11,18 @@ package struct SnapshotText: Sendable {
     package let containsCarriageReturn: Bool
     package let validatedLineCount: Int?
     package let validatedUTF16Length: Int?
+    package let retainedStorageLease: (any RetainedStorageLease)?
 
-    init(
+    package init(
         _ text: String, lineStarts: [Int]?, containsCarriageReturn: Bool, validatedLineCount: Int?,
-        validatedUTF16Length: Int?
+        validatedUTF16Length: Int?, retainedStorageLease: (any RetainedStorageLease)? = nil
     ) {
         self.text = text
         self.lineStarts = lineStarts
         self.containsCarriageReturn = containsCarriageReturn
         self.validatedLineCount = validatedLineCount
         self.validatedUTF16Length = validatedUTF16Length
+        self.retainedStorageLease = retainedStorageLease
     }
 
     package init(_ text: String) {
@@ -335,6 +339,7 @@ public enum WorkspaceFailure: Error, Sendable, LocalizedError {
     case tooLarge, binary, invalidEncoding, workspaceRootChanged, workspaceRootChangedWhileOpening
     case workspaceRootTemporarilyUnavailable
     case stagingChanged
+    case snapshotAccountingFailed
     case unavailable(String)
     case unsupportedComparison(String)
     case unsupportedAttribute(String)
@@ -356,6 +361,8 @@ public enum WorkspaceFailure: Error, Sendable, LocalizedError {
             DomainStrings.text("The opened folder is no longer available.")
         case .stagingChanged:
             DomainStrings.text("The staging comparison changed. Refresh Changes and select the file again.")
+        case .snapshotAccountingFailed:
+            DomainStrings.text("Snapshot memory accounting could not be reconciled.")
         case .unavailable(let reason), .unsupportedComparison(let reason): DomainStrings.text(reason)
         case .unsupportedAttribute(let attribute):
             String(

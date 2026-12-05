@@ -35,7 +35,8 @@ public actor OutlineProjectionCache {
     }
 
     public nonisolated func discardAll() async { await cache.discardAll() }
-    var diagnosticCachedBytes: Int { get async { await cache.cachedBytes } }
+    public var cachedEstimatedBytes: Int { get async { await cache.cachedBytes } }
+    public var cachedEntryCount: Int { get async { await cache.entryCount } }
     var diagnosticEntryCount: Int { get async { await cache.entryCount } }
     var diagnosticBuildCount: Int { get async { await cache.buildCount } }
     var diagnosticSubscriberCount: Int { get async { await cache.subscriberCount } }

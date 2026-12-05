@@ -10,11 +10,20 @@ public enum TextLimits {
         try decodeSnapshot(data, indexed: false).text
     }
 
-    package static func decodeIndexed(_ data: Data) throws -> SnapshotText {
-        try decodeSnapshot(data, indexed: true)
+    package static func decodeIndexed(
+        _ data: Data, retaining lease: (any RetainedStorageLease)? = nil
+    ) throws -> SnapshotText {
+        try decodeSnapshot(data, indexed: true, retaining: lease)
     }
 
-    package static func decodeSnapshot(_ data: Data, indexed: Bool) throws -> SnapshotText {
+    package static func maximumIndexedBytes(forUTF8ByteCount byteCount: Int) -> Int {
+        let maximumLineStarts = min(lines, max(1, byteCount + 1))
+        return byteCount + maximumLineStarts * MemoryLayout<Int>.stride
+    }
+
+    package static func decodeSnapshot(
+        _ data: Data, indexed: Bool, retaining lease: (any RetainedStorageLease)? = nil
+    ) throws -> SnapshotText {
         let text = try decodeUTF8(data)
         var starts = indexed ? [0] : []
         let summary = try validateLines(in: CollectionOfOne(text), lineLimit: lines) {
@@ -22,7 +31,8 @@ public enum TextLimits {
         }
         return SnapshotText(
             text, lineStarts: indexed ? starts : nil, containsCarriageReturn: summary.containsCarriageReturn,
-            validatedLineCount: summary.count, validatedUTF16Length: summary.utf16Length)
+            validatedLineCount: summary.count, validatedUTF16Length: summary.utf16Length,
+            retainedStorageLease: lease)
     }
 
     private static func decodeUTF8(_ data: Data) throws -> String {

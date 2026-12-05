@@ -14,7 +14,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from reading_fixture import clean_environment, document_evidence, expected_line, fixture_metadata
+from reading_fixture import (clean_environment, document_evidence, expected_line, fixture_metadata,
+                             resolve_benchmark_display)
 
 
 def load(name):
@@ -27,6 +28,8 @@ def load(name):
 sampler = load("sample-editor-idle")
 editor = load("run-editor-reading")
 loffo = load("run-loffo-reading")
+editor.resolve_benchmark_display = lambda _probe, requested=None: requested or 3
+loffo.resolve_benchmark_display = lambda _probe, requested=None: requested or 3
 
 
 def visible():
@@ -58,6 +61,90 @@ class ReadingSamplerTests(unittest.TestCase):
         self.assertIn("owner Dock", issue)
         self.assertIn("alpha 1.0", issue)
         self.assertIsNone(sampler.visibility_issue(visible()))
+
+    def test_display_selection_auto_pins_a_single_awake_display(self):
+        displays = [dict(id=1, awake=True, visibleFrame=[0, 0, 1280, 720])]
+        with patch("reading_fixture.subprocess.check_output", return_value=json.dumps(displays)) as probe:
+            self.assertEqual(resolve_benchmark_display("window-probe"), 1)
+        probe.assert_called_once_with(["window-probe", "--display-geometry"], text=True, timeout=5)
+
+    def test_display_selection_requires_explicit_id_when_multiple_displays_are_awake(self):
+        displays = [dict(id=1, awake=True, visibleFrame=[0, 0, 1280, 720]),
+                    dict(id=3, awake=True, visibleFrame=[1280, 0, 1920, 1080])]
+        with patch("reading_fixture.subprocess.check_output", return_value=json.dumps(displays)):
+            with self.assertRaisesRegex(ValueError, r"--display-id.*\[1, 3\]"):
+                resolve_benchmark_display("window-probe")
+
+    def test_display_selection_honors_only_the_requested_awake_display(self):
+        displays = [dict(id=1, awake=True, visibleFrame=[0, 0, 1280, 720]),
+                    dict(id=3, awake=True, visibleFrame=[1280, 0, 1920, 1080])]
+        with patch("reading_fixture.subprocess.check_output", return_value=json.dumps(displays)):
+            self.assertEqual(resolve_benchmark_display("window-probe", 1), 1)
+            with self.assertRaisesRegex(ValueError, "Requested display 2"):
+                resolve_benchmark_display("window-probe", 2)
+
+    def test_display_selection_fails_closed_for_asleep_or_invalid_geometry(self):
+        for displays in ([dict(id=1, awake=False, visibleFrame=[0, 0, 1280, 720])],
+                         [dict(id=1, awake=True, visibleFrame=[0, 0, 0, 720])],
+                         [dict(id=1, awake=True, visibleFrame=[0, 0, float("nan"), 720])],
+                         [dict(id=1, awake=True, visibleFrame=[0, 0, 1280, float("inf")])],
+                         {"id": 1}):
+            with self.subTest(displays=displays), patch(
+                    "reading_fixture.subprocess.check_output", return_value=json.dumps(displays)):
+                with self.assertRaises(ValueError):
+                    resolve_benchmark_display("window-probe", 1)
+
+    def test_display_selection_reports_unavailable_console_without_starting_a_trial(self):
+        failure = subprocess.CalledProcessError(2, ["window-probe", "--display-geometry"])
+        with patch("reading_fixture.subprocess.check_output", side_effect=failure):
+            with self.assertRaisesRegex(ValueError, "console session is unavailable or locked"):
+                resolve_benchmark_display("window-probe", 1)
+
+    def test_competitor_cli_refuses_ambiguous_display_before_creating_trial_or_launching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            probe = root / "window-probe"
+            probe.touch()
+            output = root / "trial"
+            displays = [dict(id=1, awake=True, visibleFrame=[0, 0, 1280, 720]),
+                        dict(id=3, awake=True, visibleFrame=[1280, 0, 1920, 1080])]
+            arguments = ["run-editor-reading.py", "zed", str(root / "project"), str(output),
+                         "--window-probe", str(probe)]
+            saved_resolver = editor.resolve_benchmark_display
+            editor.resolve_benchmark_display = resolve_benchmark_display
+            try:
+                with patch.object(sys, "argv", arguments), \
+                        patch("reading_fixture.subprocess.check_output", return_value=json.dumps(displays)), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        editor.main()
+            finally:
+                editor.resolve_benchmark_display = saved_resolver
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(output.exists())
+
+    def test_loffo_cli_refuses_ambiguous_display_before_creating_trial_or_launching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            probe = root / "window-probe"
+            probe.touch()
+            output = root / "trial"
+            displays = [dict(id=1, awake=True, visibleFrame=[0, 0, 1280, 720]),
+                        dict(id=3, awake=True, visibleFrame=[1280, 0, 1920, 1080])]
+            arguments = ["run-loffo-reading.py", str(root / "project"), str(output),
+                         "--window-probe", str(probe)]
+            saved_resolver = loffo.resolve_benchmark_display
+            loffo.resolve_benchmark_display = resolve_benchmark_display
+            try:
+                with patch.object(sys, "argv", arguments), \
+                        patch("reading_fixture.subprocess.check_output", return_value=json.dumps(displays)), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        loffo.main()
+            finally:
+                loffo.resolve_benchmark_display = saved_resolver
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(output.exists())
 
     def test_full_display_dock_backdrop_is_ignored_only_outside_its_visible_frame(self):
         state = visible()
@@ -571,6 +658,7 @@ class LoffoLaunchOrderTests(unittest.TestCase):
 
             @contextlib.contextmanager
             def launch(*args, **kwargs):
+                self.assertIn("--benchmark-activate", args[0])
                 self.assertEqual("--benchmark-five-window-cell" in args[0], five_cell)
                 if mode != "reading":
                     argv = args[0]

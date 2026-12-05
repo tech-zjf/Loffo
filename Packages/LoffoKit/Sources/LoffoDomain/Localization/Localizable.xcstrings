@@ -741,6 +741,36 @@
         }
       }
     },
+    "Another process owns the Git index lock.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another process owns the Git index lock."
+          }
+        }
+      }
+    },
+    "Git index lock ownership could not be verified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git index lock ownership could not be verified."
+          }
+        }
+      }
+    },
+    "Snapshot memory accounting could not be reconciled.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snapshot memory accounting could not be reconciled."
+          }
+        }
+      }
+    },
     "The shared processing budget is full. Retry after other work finishes.": {
       "localizations": {
         "en": {
@@ -1077,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The current branch changed during the scan. Reload to retry."
+          }
+        }
+      }
+    },
+    "The open-document memory budget is full. Close an unused document and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The open-document memory budget is full. Close an unused document and try again."
           }
         }
       }

@@ -1,9 +1,11 @@
 import Foundation
 import LoffoDomain
+import LoffoProcessing
 import OSLog
 
 public actor DocumentStore {
     private let io: BoundedIO
+    private let retainedBytes: RetainedByteLedger
     private var sequence: UInt64 = 0
     private struct Observation: Sendable {
         let snapshot: TextSnapshot
@@ -31,7 +33,10 @@ public actor DocumentStore {
     private var inFlight: [Key: Read] = [:]
     var activeReadSubscribers: Int { inFlight.values.reduce(0) { $0 + $1.subscribers.count } }
     private let byteLimit = 2 * 1024 * 1024
-    public init(io: BoundedIO) { self.io = io }
+    public init(io: BoundedIO, retainedBytes: RetainedByteLedger = RetainedByteLedger()) {
+        self.io = io
+        self.retainedBytes = retainedBytes
+    }
 
     public func openRoot(at url: URL) async throws -> OpenedWorkspaceRoot {
         try await io.run {
@@ -64,6 +69,8 @@ public actor DocumentStore {
         public var diagnosticCachedBytes: Int {
             cached.values.reduce(0) { $0 + $1.snapshot.estimatedCacheBytes }
         }
+        public var diagnosticRetainedBytes: Int { get async { await retainedBytes.estimatedBytes } }
+        public var diagnosticRetainedLeaseCount: Int { get async { await retainedBytes.reservationCount } }
     #endif
 
     public func read(_ url: URL) async throws -> TextSnapshot {
@@ -160,33 +167,47 @@ public actor DocumentStore {
         defer { signposter.endInterval("snapshotRead", interval) }
         let limit = byteLimit
         let generation = cacheGeneration
-        let (content, missingCode): (SnapshotText, Int?) = try await io.run {
+        // Reserve before allocating the bounded input Data. The estimate accounts for the input
+        // byte limit and maximum line index; it is not a measurement of String or allocator overlap.
+        let maximumIndexedBytes = TextLimits.maximumIndexedBytes(forUTF8ByteCount: limit)
+        let lease = try await retainedBytes.retain(bytes: maximumIndexedBytes, category: .snapshot)
+        try Task.checkCancellation()
+        let (data, missingCode): (Data?, Int?) = try await io.run {
             do {
-                let data: Data
                 switch key {
-                case .absolute(let url): data = try StableFileReader.read(url, limit: limit)
+                case .absolute(let url): return (try StableFileReader.read(url, limit: limit), nil)
                 case .workspace(let root, let path, let expectedRootIdentity):
-                    data = try StableFileReader.read(
-                        in: root, path: path, limit: limit,
-                        expectedRootIdentity: expectedRootIdentity)
+                    return (
+                        try StableFileReader.read(
+                            in: root, path: path, limit: limit,
+                            expectedRootIdentity: expectedRootIdentity), nil
+                    )
                 }
-                return (try TextLimits.decodeIndexed(data), nil)
             } catch {
                 let failure = error as NSError
                 guard failure.domain == NSPOSIXErrorDomain else { throw error }
-                if failure.code == Int(ENOENT) { return (SnapshotText(""), failure.code) }
+                if failure.code == Int(ENOENT) { return (nil, failure.code) }
                 if case .workspace = key, failure.code == Int(ENOTDIR) || failure.code == Int(EISDIR) {
-                    return (SnapshotText(""), failure.code)
+                    return (nil, failure.code)
                 }
                 throw error
             }
         }
         if generation == cacheGeneration, let previous = cached[key], previous.missingErrno == missingCode,
-            previous.snapshot.text.utf8.elementsEqual(content.text.utf8)
+            previous.snapshot.text.utf8.elementsEqual(data ?? Data())
         {
             recency.removeAll { $0 == key }
             recency.append(key)
             return previous
+        }
+        let content: SnapshotText
+        if let data {
+            try Task.checkCancellation()
+            content = try TextLimits.decodeIndexed(data, retaining: lease)
+            let actualBytes = data.count + (content.lineStarts?.count ?? 0) * MemoryLayout<Int>.stride
+            try await retainedBytes.reconcile(lease, to: actualBytes)
+        } else {
+            content = SnapshotText("")
         }
         sequence += 1
         let observation = Observation(

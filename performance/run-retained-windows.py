@@ -13,6 +13,19 @@ from reading_fixture import (await_report, clean_environment, document_evidence,
                              measurement_environment, native_verification_args, owned_process,
                              verify_bundle_integrity)
 
+QUIESCENT_RESOURCE_KEYS = (
+    'processingJobs', 'processingBytes', 'processingQueue', 'readJobs', 'baselineJobs', 'baselineBytes',
+    'activeThumbnailBytes', 'activeThumbnailEntries', 'thumbnailResidentBytes', 'thumbnailResidentLeases',
+)
+
+
+def require_quiescent_resources(resources):
+    missing = [key for key in QUIESCENT_RESOURCE_KEYS if key not in resources]
+    if missing:
+        raise ValueError(f'Native cycle report omits resource counters: {", ".join(missing)}')
+    return [key for key in QUIESCENT_RESOURCE_KEYS
+            if type(resources[key]) is not int or resources[key] != 0]
+
 
 def snapshot(recorder, pid, destination):
     with destination.open('x') as out:
@@ -80,9 +93,11 @@ def measure(args, fixtures, summary, env):
                 summary['issues'].append(f'step {step}: subscriptions differ from first retained baseline')
             if current['closedWindowsVisible']:
                 summary['issues'].append(f'step {step}: a closed window remained visible')
-            if closed and any(current[k] for k in ('processingJobs', 'processingBytes', 'processingQueue',
-                                                   'readJobs', 'baselineJobs')):
-                summary['issues'].append(f'step {step}: work still admitted at native checkpoint')
+            if closed:
+                active = require_quiescent_resources(current)
+                if active:
+                    summary['issues'].append(
+                        f'step {step}: transient resources remain at native checkpoint: {", ".join(active)}')
             summary['steps'].append(dict(step=step, retainedOnly=closed, documents=sorted(windows),
                                          consoleAvailable=state['consoleAvailable'], frontmost=state['frontmost'],
                                          resources=current, **metrics))
@@ -97,8 +112,10 @@ def measure(args, fixtures, summary, env):
         summary['settledResources'] = settled
         if any(settled[k] != baseline[k] for k in ('fileSubscriptions', 'repositorySubscriptions')):
             summary['issues'].append('Final subscriptions differ from the retained workspace baseline')
-        if any(settled[k] for k in ('processingJobs', 'processingBytes', 'processingQueue', 'readJobs', 'baselineJobs')):
-            summary['issues'].append('Work remained active at the final settled checkpoint')
+        active = require_quiescent_resources(settled)
+        if active:
+            summary['issues'].append(
+                f'Transient resources remained at the final settled checkpoint: {", ".join(active)}')
         if summary['settledFootprint']['lastChildCount']:
             summary['issues'].append('Child process present at the final settled checkpoint')
         if any(settled[k] for k in ('closedModelsAlive', 'closedWindowsAlive')):
