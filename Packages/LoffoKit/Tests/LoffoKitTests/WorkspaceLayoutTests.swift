@@ -1129,9 +1129,19 @@ private struct LayoutWorkspace: TestWorkspaceReading {
     #expect(findText() == nil)
     presentation = CodePresentation(text: updated)
     host.rootView = document(false)
-    for _ in 0..<200 where findText()?.string != updated { try await Task.sleep(for: .milliseconds(5)) }
+    let expectedSelection = (updated as NSString).range(of: "value-55")
+    func restoredStateIsReady(_ text: NSTextView?) -> Bool {
+        guard let text else { return false }
+        return text.string == updated
+            && text.selectedRange() == expectedSelection
+            && text.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line
+            && window.firstResponder === text
+    }
+    for _ in 0..<200 where !restoredStateIsReady(findText()) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
     let restored = try #require(findText())
-    #expect(restored.selectedRange() == (updated as NSString).range(of: "value-55"))
+    #expect(restored.selectedRange() == expectedSelection)
     #expect(restored.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line)
     #expect(window.firstResponder === restored)
 }
