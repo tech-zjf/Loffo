@@ -96,7 +96,27 @@ enum IsolatedGitProcess {
         let deadline = overflow ? UInt64.max : sum
         func stopWithinGracePeriod() {
             kill(-pid, SIGTERM)
-            usleep(200_000)
+            let graceDeadline = DispatchTime.now().uptimeNanoseconds + 500_000_000
+            while DispatchTime.now().uptimeNanoseconds < graceDeadline {
+                var termination = siginfo_t()
+                let result = waitid(P_PID, id_t(pid), &termination, WEXITED | WNOHANG | WNOWAIT)
+                if result == 0 {
+                    if termination.si_pid == pid { return }
+                } else if errno != EINTR {
+                    return
+                }
+                usleep(10_000)
+            }
+        }
+        func rejectLockedInput(_ rejection: Error) -> Bool {
+            guard let channel, !channel.didSendRequest, channel.deferredError == nil,
+                let lockURL = channel.waitingLockURL
+            else { return false }
+            guard GitIndexLockOwnership.inspect(processID: pid, lockURL: lockURL) != .absent else {
+                return false
+            }
+            channel.abort(rejection)
+            return true
         }
         var exceeded = false
         var cancelled = false
@@ -119,27 +139,103 @@ enum IsolatedGitProcess {
                 break
             }
             cancelled = isCancelled()
-            if cancelled || DispatchTime.now().uptimeNanoseconds > deadline || stdout.count > limit
+            if cancelled,
+                !(channel?.mustFinishAfterFirstWrite == true && channel?.didSendRequest == true)
+            {
+                if rejectLockedInput(CancellationError()) {
+                    cancelled = false
+                } else {
+                    stopWithinGracePeriod()
+                    break
+                }
+            }
+            if DispatchTime.now().uptimeNanoseconds > deadline || stdout.count > limit
                 || stderr.count > 64 * 1_024
             {
                 exceeded = true
-                stopWithinGracePeriod()
-                break
-            }
-            do {
-                try channel?.advance(stdout: stdout) {
-                    !isCancelled() && DispatchTime.now().uptimeNanoseconds <= deadline
+                if !rejectLockedInput(
+                    WorkspaceFailure.unavailable("Git exceeded the prototype's time or output budget."))
+                {
+                    stopWithinGracePeriod()
+                    break
                 }
-            } catch {
-                exchangeError = error
+            }
+            if let channel, channel.awaitingLock, let lockURL = channel.waitingLockURL {
+                switch GitIndexLockOwnership.inspect(processID: pid, lockURL: lockURL) {
+                case .absent:
+                    break
+                case .owned:
+                    channel.prepareAfterLock(processID: pid)
+                case .notOwned:
+                    channel.abort(
+                        WorkspaceFailure.unavailable(
+                            "Another process owns the Git index lock.")
+                    )
+                case .unavailable:
+                    channel.abort(
+                        WorkspaceFailure.unavailable(
+                            "Git index lock ownership could not be verified.")
+                    )
+                }
+            }
+            if exchangeError != nil { break }
+            cancelled = isCancelled()
+            if cancelled,
+                !(channel?.mustFinishAfterFirstWrite == true && channel?.didSendRequest == true)
+            {
+                if rejectLockedInput(CancellationError()) {
+                    cancelled = false
+                } else {
+                    stopWithinGracePeriod()
+                    break
+                }
+            }
+            if DispatchTime.now().uptimeNanoseconds > deadline {
+                exceeded = true
+                if !rejectLockedInput(
+                    WorkspaceFailure.unavailable("Git exceeded the prototype's time or output budget."))
+                {
+                    stopWithinGracePeriod()
+                    break
+                }
+            }
+            if channel?.awaitingLock != true {
+                do {
+                    let isAbortRecord = channel?.deferredError != nil
+                    let transactionStarted =
+                        channel?.mustFinishAfterFirstWrite == true
+                        && channel?.didSendRequest == true
+                    try channel?.advance(stdout: stdout) {
+                        isAbortRecord || transactionStarted
+                            || (!isCancelled() && DispatchTime.now().uptimeNanoseconds <= deadline)
+                    }
+                } catch {
+                    exchangeError = error
+                }
+            }
+            if exchangeError != nil {
                 break
             }
             // A header callback may also consume the budget before its response can be sent.
             cancelled = isCancelled()
-            if cancelled || DispatchTime.now().uptimeNanoseconds > deadline {
+            if cancelled,
+                !(channel?.mustFinishAfterFirstWrite == true && channel?.didSendRequest == true)
+            {
+                if rejectLockedInput(CancellationError()) {
+                    cancelled = false
+                } else {
+                    stopWithinGracePeriod()
+                    break
+                }
+            }
+            if DispatchTime.now().uptimeNanoseconds > deadline {
                 exceeded = true
-                stopWithinGracePeriod()
-                break
+                if !rejectLockedInput(
+                    WorkspaceFailure.unavailable("Git exceeded the prototype's time or output budget."))
+                {
+                    stopWithinGracePeriod()
+                    break
+                }
             }
             info = siginfo_t()
             if waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) != 0 {
@@ -165,6 +261,7 @@ enum IsolatedGitProcess {
             }
         }
         if waitError == ECHILD { throw NSError(domain: NSPOSIXErrorDomain, code: Int(ECHILD)) }
+        if exchangeError != nil { stopWithinGracePeriod() }
         kill(-pid, SIGKILL)
         var status: Int32 = 0
         while true {
@@ -212,8 +309,13 @@ enum IsolatedGitProcess {
                 }
             }
         }
-        if cancelled || isCancelled() { throw CancellationError() }
         if let exchangeError { throw exchangeError }
+        if let deferredError = channel?.deferredError { throw deferredError }
+        if cancelled || isCancelled(),
+            !(channel?.mustFinishAfterFirstWrite == true && channel?.didSendRequest == true)
+        {
+            throw CancellationError()
+        }
         if let waitError { throw NSError(domain: NSPOSIXErrorDomain, code: Int(waitError)) }
         if exceeded {
             throw WorkspaceFailure.unavailable("Git exceeded the prototype's time or output budget.")

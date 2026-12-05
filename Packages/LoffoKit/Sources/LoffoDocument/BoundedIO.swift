@@ -10,9 +10,14 @@ public final class BoundedIO: Sendable {
             var continuation: CheckedContinuation<T, any Error>?
             var isCancelled = false
             var started = false
+            let finishesStartedWork: Bool
         }
 
-        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let state: OSAllocatedUnfairLock<State>
+
+        init(finishesStartedWork: Bool) {
+            state = OSAllocatedUnfairLock(initialState: State(finishesStartedWork: finishesStartedWork))
+        }
 
         func install(_ continuation: CheckedContinuation<T, any Error>) -> Bool {
             let shouldEnqueue = state.withLock { state in
@@ -26,7 +31,10 @@ public final class BoundedIO: Sendable {
 
         func cancel(finishingStarted: Bool) {
             let continuation: CheckedContinuation<T, any Error>? = state.withLock { state in
-                guard !(finishingStarted && state.started) else { return nil }
+                if finishingStarted && state.started {
+                    state.isCancelled = true
+                    return nil
+                }
                 state.isCancelled = true
                 let continuation = state.continuation
                 state.continuation = nil
@@ -49,7 +57,7 @@ public final class BoundedIO: Sendable {
 
         func complete(_ result: Result<T, any Error>) {
             let continuation: CheckedContinuation<T, any Error>? = state.withLock { state in
-                guard !state.isCancelled else { return nil }
+                guard !state.isCancelled || (state.finishesStartedWork && state.started) else { return nil }
                 let continuation = state.continuation
                 state.continuation = nil
                 return continuation
@@ -76,7 +84,7 @@ public final class BoundedIO: Sendable {
 
     /// The operation can poll cancellation at safe iteration boundaries while it runs on the I/O queue.
     public func runCancellable<T: Sendable>(
-        _ operation: @escaping @Sendable (@Sendable () -> Bool) throws -> T
+        _ operation: @escaping @Sendable (@escaping @Sendable () -> Bool) throws -> T
     ) async throws -> T {
         try await schedule(finishingStarted: false, operation)
     }
@@ -88,8 +96,16 @@ public final class BoundedIO: Sendable {
         try await schedule(finishingStarted: true) { _ in try operation() }
     }
 
+    /// Cancellation is visible to started work, but its caller waits for transaction cleanup.
+    package func runFinishingCancellable<T: Sendable>(
+        _ operation: @escaping @Sendable (@escaping @Sendable () -> Bool) throws -> T
+    ) async throws -> T {
+        try await schedule(finishingStarted: true, operation)
+    }
+
     private func schedule<T: Sendable>(
-        finishingStarted: Bool, _ operation: @escaping @Sendable (@Sendable () -> Bool) throws -> T
+        finishingStarted: Bool,
+        _ operation: @escaping @Sendable (@escaping @Sendable () -> Bool) throws -> T
     ) async throws -> T {
         try Task.checkCancellation()
         let permit = try await admission.acquire(bytes: 0)
@@ -99,7 +115,7 @@ public final class BoundedIO: Sendable {
             await permit.release()
             throw error
         }
-        let state = OperationState<T>()
+        let state = OperationState<T>(finishesStartedWork: finishingStarted)
         let value: T = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard state.install(continuation) else {

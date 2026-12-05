@@ -7,10 +7,31 @@ struct GitProcessInput: Sendable {
     static let headerLimit = 256
     let request: Data
     let afterHeader: (@Sendable (Data) throws -> Data)?
+    let mustFinishAfterFirstWrite: Bool
+    let lockURL: URL?
+    let afterLock: (@Sendable (pid_t, URL) throws -> Data)?
+    let onFirstWrite: @Sendable () -> Void
 
     init(request: Data, afterHeader: (@Sendable (Data) throws -> Data)? = nil) {
         self.request = request
         self.afterHeader = afterHeader
+        mustFinishAfterFirstWrite = false
+        lockURL = nil
+        afterLock = nil
+        onFirstWrite = {}
+    }
+
+    init(
+        waitingForLockAt lockURL: URL,
+        onFirstWrite: @escaping @Sendable () -> Void = {},
+        afterLock: @escaping @Sendable (pid_t, URL) throws -> Data
+    ) {
+        request = Data()
+        afterHeader = nil
+        mustFinishAfterFirstWrite = true
+        self.lockURL = lockURL
+        self.afterLock = afterLock
+        self.onFirstWrite = onFirstWrite
     }
 }
 
@@ -22,6 +43,12 @@ final class GitInputChannel {
     private var offset = 0
     private let remainingBudget: Int
     private var afterHeader: (@Sendable (Data) throws -> Data)?
+    private let lockURL: URL?
+    private var afterLock: (@Sendable (pid_t, URL) throws -> Data)?
+    private let onFirstWrite: @Sendable () -> Void
+    let mustFinishAfterFirstWrite: Bool
+    private(set) var deferredError: Error?
+    private(set) var didSendRequest = false
     private var closed = false
     private(set) var completed = false
 
@@ -30,6 +57,10 @@ final class GitInputChannel {
         pending = input.request
         remainingBudget = TextLimits.bytes - input.request.count
         afterHeader = input.afterHeader
+        mustFinishAfterFirstWrite = input.mustFinishAfterFirstWrite
+        lockURL = input.lockURL
+        afterLock = input.afterLock
+        onFirstWrite = input.onFirstWrite
         var pair = [Int32](repeating: -1, count: 2)
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw Self.systemError() }
         writer = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
@@ -49,6 +80,31 @@ final class GitInputChannel {
     var writerFD: Int32 { writer.fileDescriptor }
     var pollFD: Int32? { !closed && offset < pending.count ? writerFD : nil }
     var awaitingHeader: Bool { afterHeader != nil }
+    var awaitingLock: Bool { afterLock != nil }
+    var waitingLockURL: URL? { lockURL }
+
+    func prepareAfterLock(processID: pid_t) {
+        guard let lockURL, let afterLock else { return }
+        do {
+            let request = try afterLock(processID, lockURL)
+            guard request.count <= TextLimits.bytes else { throw WorkspaceFailure.tooLarge }
+            pending = request
+            self.afterLock = nil
+            offset = 0
+        } catch {
+            abort(error)
+        }
+    }
+
+    func abort(_ error: Error) {
+        guard !closed, deferredError == nil else { return }
+        deferredError = error
+        afterLock = nil
+        afterHeader = nil
+        // update-index rejects this malformed NUL record before it changes or installs the index.
+        pending = Data([0])
+        offset = 0
+    }
 
     func advance(stdout: Data, maySend: @Sendable () -> Bool = { true }) throws {
         guard !closed else { return }
@@ -81,6 +137,10 @@ final class GitInputChannel {
                 return
             }
             offset += sent
+            if !didSendRequest {
+                didSendRequest = true
+                onFirstWrite()
+            }
         }
         if offset == pending.count && afterHeader == nil {
             // Signal EOF even if another concurrent spawn briefly inherited a descriptor.
