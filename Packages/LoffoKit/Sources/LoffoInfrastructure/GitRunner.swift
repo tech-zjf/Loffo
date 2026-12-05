@@ -55,20 +55,71 @@ public final class GitRunner: Sendable {
     }
 
     func indexStamp(at url: URL) async throws -> StagingSnapshot.IndexStamp? {
-        return try await work.run {
-            var info = stat()
-            guard stat(url.path, &info) == 0 else {
-                if errno == ENOENT { return nil }
-                throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+        try await work.run { try Self.fileStamp(at: url, resolvingSymbolicLinks: true) }
+    }
+
+    private static func fileStamp(at url: URL, resolvingSymbolicLinks: Bool) throws
+        -> StagingSnapshot.IndexStamp?
+    {
+        var info = stat()
+        let result = resolvingSymbolicLinks ? stat(url.path, &info) : lstat(url.path, &info)
+        guard result == 0 else {
+            if errno == ENOENT { return nil }
+            throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+        }
+        return StagingSnapshot.IndexStamp(
+            identity: WorkspaceRootIdentity(device: UInt64(info.st_dev), inode: info.st_ino),
+            bytes: info.st_size,
+            modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
+            changedSeconds: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
+    }
+
+    /// Runs an index-only mutation from a pinned git directory. The callback is invoked only after
+    /// this Git process is verified as the writer of `index.lock`; it must revalidate the confirmed
+    /// preimage and return the complete NUL-terminated `--index-info` record.
+    func updatePinnedIndex(
+        in repository: PinnedGitRepositoryDirectories,
+        expectedIndexStamp: StagingSnapshot.IndexStamp?,
+        onFirstWrite: @escaping @Sendable () -> Void = {},
+        recordAfterLock: @escaping @Sendable (pid_t, URL) throws -> Data
+    ) async throws -> CommandOutput {
+        try Task.checkCancellation()
+        let environment = processEnvironment.merging([
+            "GIT_DIR": ".",
+            "GIT_COMMON_DIR": repository.commonDirectory.aliasURL.path,
+            "GIT_INDEX_FILE": repository.gitDirectory.aliasURL.appendingPathComponent("index").path,
+        ]) { _, value in value }
+        let executable = try await resolvedExecutable(environment: environment)
+        let timeoutNanoseconds = timeoutNanoseconds
+        return try await work.runFinishingCancellable { isCancelled in
+            _ = repository.worktree.identity
+            let gitDirectory = repository.gitDirectory
+            let indexURL = gitDirectory.aliasURL.appendingPathComponent("index")
+            guard try Self.fileStamp(at: indexURL, resolvingSymbolicLinks: false) == expectedIndexStamp else {
+                throw WorkspaceFailure.stagingChanged
             }
-            guard info.st_mode & S_IFMT == S_IFREG else {
-                throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+            let lockURL = gitDirectory.aliasURL.appendingPathComponent("index.lock")
+            let input = GitProcessInput(
+                waitingForLockAt: lockURL, onFirstWrite: onFirstWrite
+            ) { processID, lockedPath in
+                guard GitIndexLockOwnership.inspect(processID: processID, lockURL: lockedPath) == .owned
+                else {
+                    throw WorkspaceFailure.unavailable("Git index lock ownership could not be verified.")
+                }
+                guard try Self.fileStamp(at: indexURL, resolvingSymbolicLinks: false) == expectedIndexStamp
+                else {
+                    throw WorkspaceFailure.stagingChanged
+                }
+                return try recordAfterLock(processID, lockedPath)
             }
-            return StagingSnapshot.IndexStamp(
-                identity: WorkspaceRootIdentity(device: UInt64(info.st_dev), inode: info.st_ino),
-                bytes: info.st_size,
-                modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
-                changedSeconds: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
+            return try IsolatedGitProcess.run(
+                executable: executable, root: gitDirectory.aliasURL,
+                arguments: Self.baseArguments + ["update-index", "-z", "--index-info"],
+                environment: environment, limit: 64 * 1_024, input: input,
+                timeoutNanoseconds: timeoutNanoseconds, isCancelled: isCancelled)
         }
     }
 

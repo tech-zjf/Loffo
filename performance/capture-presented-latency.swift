@@ -194,7 +194,11 @@ final class EventContext {
 
     func record(event: CGEvent) {
         lock.lock()
-        let destination = PresentedLatencyInput.isMeasuredTrigger(event, keyCode: keyCode) ? state : nil
+        let measuredTrigger = PresentedLatencyInput.isMeasuredTrigger(
+            keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+            flags: event.flags,
+            sourceUserData: event.getIntegerValueField(.eventSourceUserData))
+        let destination = measuredTrigger && keyCode == 125 ? state : nil
         lock.unlock()
         destination?.recordKey(at: event.timestamp)
     }
