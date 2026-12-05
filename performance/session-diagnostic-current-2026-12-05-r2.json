@@ -1,0 +1,10 @@
+{
+  "sampledAt": "2026-12-05T02:09:00+08:00",
+  "probe": "performance/window-state.swift --session-details",
+  "consoleAvailable": false,
+  "consoleSessionOnConsole": null,
+  "mainDisplayAwake": false,
+  "screenLocked": null,
+  "sessionDictionaryAvailable": false,
+  "observation": "No usable console desktop; main display asleep and lock state unknown. Per user instruction, no unlock, display wake, application launch, display selection, or external display interaction was attempted."
+}

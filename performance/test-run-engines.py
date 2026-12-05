@@ -2,11 +2,12 @@
 """Protect the engine benchmark's transitive source provenance."""
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from reading_fixture import clean_environment
 
@@ -53,6 +54,34 @@ class SourceProvenanceTests(unittest.TestCase):
                 both = RUN_ENGINES.source_provenance()
                 self.assertEqual(both["inputsSHA256"][SOURCE], hashlib.sha256(source.read_bytes()).hexdigest())
                 self.assertEqual(both["sourceOverridesUTF8"], {driver_path: driver.read_text(), SOURCE: source.read_text()})
+
+
+class PrefixMeasurementTests(unittest.TestCase):
+    def test_keeps_three_independent_process_distributions(self):
+        responses = []
+        for process in range(3):
+            responses.append(json.dumps({
+                "bytesPerSide": 610090,
+                "samplesNanoseconds": {
+                    "early": [1_000_000 + process * 100_000 + index for index in range(6)],
+                    "late": [2_000_000 + process * 100_000 + index for index in range(6)],
+                },
+            }))
+        command = [Path("prefix-driver")]
+        with patch.object(RUN_ENGINES.subprocess, "check_output", side_effect=responses) as run:
+            result = RUN_ENGINES.measure_prefix_processes(command)
+
+        self.assertEqual(run.call_args_list, [call(command), call(command), call(command)])
+        self.assertEqual(len(result["samplesNanoseconds"]["early"]), 3)
+        self.assertTrue(all(len(samples) == 6 for samples in result["samplesNanoseconds"]["early"]))
+        self.assertAlmostEqual(result["medianOfProcessMediansMs"]["early"], 1.1000025)
+        self.assertAlmostEqual(result["medianOfProcessMediansMs"]["late"], 2.1000025)
+
+    def test_rejects_incomplete_prefix_distribution(self):
+        response = json.dumps({"bytesPerSide": 610090, "samplesNanoseconds": {"early": [], "late": []}})
+        with patch.object(RUN_ENGINES.subprocess, "check_output", return_value=response):
+            with self.assertRaisesRegex(ValueError, "Expected six validated prefix timings"):
+                RUN_ENGINES.measure_prefix_processes([Path("prefix-driver")])
 
 
 if __name__ == "__main__":

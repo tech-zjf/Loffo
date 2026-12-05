@@ -9,6 +9,18 @@ struct ChangedFileRows: RandomAccessCollection {
     var endIndex: Int { files.endIndex }
 
     subscript(index: Int) -> (index: Int, file: ProjectFile) { (index, files[index]) }
+
+    func matchingIndex(_ index: Int?, path: String?) -> Int? {
+        guard let index, let path, indices.contains(index), files[index].path == path else { return nil }
+        return index
+    }
+}
+
+enum ChangedFileFocus {
+    static func neighborIndex(current: Int, step: Int, count: Int) -> Int? {
+        let next = current + step
+        return (0..<count).contains(next) ? next : nil
+    }
 }
 
 struct ChangedFileSidebarRow<ID: Hashable>: View {
@@ -21,6 +33,7 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     let changeKind: FileChangeKind?
     let isSelected: Bool
     let isReviewed: Bool
+    var focusChanged: () -> Void = {}
     let action: () -> Void
 
     private var accessibilityValue: String {
@@ -33,6 +46,7 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     var body: some View {
         Button {
             focus.wrappedValue = id
+            focusChanged()
             action()
         } label: {
             rowContents
@@ -69,7 +83,11 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             if !showing, focus.wrappedValue == nil { focus.wrappedValue = id }
         }
         .onChange(of: focus.wrappedValue == id) { _, hasFocus in
-            if !hasFocus { showsPath = false }
+            if hasFocus {
+                focusChanged()
+            } else {
+                showsPath = false
+            }
         }
         .accessibilityAction(named: Text(L10n.text("Show full path"))) { showsPath = true }
         .modifier(DelayedPathTooltip(text: path, isPinned: $showsPath))

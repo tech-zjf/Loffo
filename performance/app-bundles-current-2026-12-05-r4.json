@@ -1,0 +1,35 @@
+[
+  {
+    "app": "Loffo",
+    "version": "0.1.0",
+    "build": "2",
+    "mainExecutableArchitectures": [
+      "arm64"
+    ],
+    "mainExecutableSHA256": "5cdb2a40c1bc3a32a7dbc56fff9003b4c1c19ea7dfca574870b4cb6d86795be5",
+    "regularFiles": 31,
+    "bytes": 22380101
+  },
+  {
+    "app": "Visual Studio Code",
+    "version": "1.148.0",
+    "build": "1.148.0",
+    "mainExecutableArchitectures": [
+      "arm64"
+    ],
+    "mainExecutableSHA256": "38af459b440e3e57b983affc83ae48ced6fe820f642f771cf885ca5bee68a5c0",
+    "regularFiles": 3457,
+    "bytes": 1049031485
+  },
+  {
+    "app": "Zed",
+    "version": "1.30.2",
+    "build": "20261125.161922",
+    "mainExecutableArchitectures": [
+      "arm64"
+    ],
+    "mainExecutableSHA256": "b16ca761572461f665b8544ff9f0005edfd378d19949c5a84188759511a1b9a7",
+    "regularFiles": 8,
+    "bytes": 184277038
+  }
+]

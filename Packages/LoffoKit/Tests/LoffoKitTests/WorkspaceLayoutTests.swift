@@ -64,6 +64,32 @@ import Testing
     #expect(minimum.width == SidebarResize.minimumWidth && !minimum.isCollapsed)
 }
 
+@Test func changedFileFocusMovesByIndexAcrossLargeListsAndRapidRepeats() throws {
+    let count = 10_000
+    let rowLocalIndex = 120
+    var logicalFocusIndex = rowLocalIndex
+    for _ in 0..<5_000 {
+        logicalFocusIndex = try #require(
+            ChangedFileFocus.neighborIndex(current: logicalFocusIndex, step: 1, count: count))
+    }
+
+    #expect(
+        logicalFocusIndex == 5_120, "Fast repeats must advance from logical focus, even if row focus lags")
+    #expect(ChangedFileFocus.neighborIndex(current: 0, step: -1, count: count) == nil)
+    #expect(ChangedFileFocus.neighborIndex(current: 9_999, step: 1, count: count) == nil)
+}
+
+@Test func changedFileRowsAcceptPendingIndexOnlyForItsPath() throws {
+    let first = ProjectFile(path: "src/first.swift", changeKind: .modified)
+    let second = ProjectFile(path: "src/second.swift", changeKind: .modified)
+    let rows = ChangedFileRows(files: [first, second])
+
+    #expect(rows.matchingIndex(1, path: second.path) == 1)
+    #expect(rows.matchingIndex(1, path: first.path) == nil)
+    #expect(rows.matchingIndex(2, path: second.path) == nil)
+    #expect(rows.matchingIndex(nil, path: second.path) == nil)
+}
+
 @Test @MainActor func horizontallyScrollingMarkdownTableKeepsEveryRowInItsViewport() async throws {
     _ = NSApplication.shared
     func cells(_ values: [String]) -> [[MarkdownInline]] {

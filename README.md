@@ -5,7 +5,7 @@
   <p>macOS 14+ target · <a href="#performance-in-numbers">Performance measurements</a> · <a href="#try-it">Build from source</a> · <a href="LICENSE">MIT</a></p>
 </div>
 
-Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. There is no signed and notarized public release yet, so the current path is to build from source.
+Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. Current distribution packaging targets Apple silicon (arm64). arm64 and x86_64 Release binaries both cross-compile with a macOS 14 deployment target, but the minimum OS and Intel hardware have not been runtime-tested, so compatibility on either remains unverified. There is no signed and notarized public release yet, so the current path is to build from source.
 
 Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edits arrive from disk. When a change catches your eye, open its diff against Git HEAD and step through it before you stage anything in your editor. Loffo reads local folders and Git repositories without an account.
 
@@ -74,13 +74,13 @@ In Loffo’s **Open Folder** dialog, press **⇧⌘G**, paste the printed folder
 
 ## Performance in numbers
 
-On the same Apple M5 Mac, the three arm64 app bundles contained the following **regular-file bytes** on 4 December 2026. Loffo is local Release candidate build 2 with an ad-hoc signature; it is not a signed or notarized download. VS Code and Zed are the installed editor distributions. Bundle size does not measure runtime resource use.
+On the same Apple M5 Mac, the three arm64 app bundles contained the following **regular-file bytes** on 5 December 2026. Loffo is an ad-hoc local Release candidate with main executable SHA-256 `5cdb2a40c1bc3a32a7dbc56fff9003b4c1c19ea7dfca574870b4cb6d86795be5`; it is not a signed or notarized download. VS Code and Zed are the installed editor distributions. Bundle size does not measure runtime resource use. [Exact counts and executable hashes](performance/app-bundles-current-2026-12-05-r4.json)
 
 | Installed app | Bundle size | How much smaller Loffo is |
 | --- | ---: | ---: |
-| **Loffo 0.1.0** | **21.22 MiB** | — |
-| VS Code 1.148.0 | 1,000.43 MiB | 97.88% |
-| Zed 1.30.2 | 175.74 MiB | 87.93% |
+| **Loffo 0.1.0** | **21.34 MiB** | — |
+| VS Code 1.148.0 | 1,000.43 MiB | 97.87% |
+| Zed 1.30.2 | 175.74 MiB | 87.86% |
 
 We timed two operations on a **20,000-line TypeScript file** with 100 edited lines. Each row compares the Loffo implementation immediately before and after its optimization.
 

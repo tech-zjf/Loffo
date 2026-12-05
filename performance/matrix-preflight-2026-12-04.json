@@ -1,0 +1,55 @@
+{
+  "sampledAt": "2026-12-04T04:36:53+00:00",
+  "candidate": {
+    "path": "/private/tmp/loffo-performance-final-20261204/app/Loffo.app",
+    "architecture": "arm64",
+    "signature": "ad-hoc; trust not evaluated",
+    "binarySHA256": "748c913d5a1a649cfa3d2e5e3123f32c991befc5c282fdf02a7e40232f35f15e"
+  },
+  "fixtureRoot": "/private/tmp/loffo-performance-final-20261204/results/fixtures",
+  "fixtureCount": 5,
+  "fixtureChecks": [
+    {
+      "brand": "Lof00",
+      "tracked": 10000,
+      "changed": 100,
+      "bytes": 1120000,
+      "lines": 20000
+    },
+    {
+      "brand": "Lof01",
+      "tracked": 10000,
+      "changed": 100,
+      "bytes": 1120000,
+      "lines": 20000
+    },
+    {
+      "brand": "Lof02",
+      "tracked": 10000,
+      "changed": 100,
+      "bytes": 1120000,
+      "lines": 20000
+    },
+    {
+      "brand": "Lof03",
+      "tracked": 10000,
+      "changed": 100,
+      "bytes": 1120000,
+      "lines": 20000
+    },
+    {
+      "brand": "Lof04",
+      "tracked": 10000,
+      "changed": 100,
+      "bytes": 1120000,
+      "lines": 20000
+    }
+  ],
+  "matrixPath": "/private/tmp/loffo-performance-final-20261204/results/matrix.json",
+  "validGroups": 0,
+  "missingRounds": 27,
+  "complete": false,
+  "preflightResult": "Foreground console unavailable; collection stopped before recording display/session metadata or launching an app.",
+  "sessionDiagnostic": "session-diagnostic-current-2026-12-04.json",
+  "resourceSamples": 0
+}

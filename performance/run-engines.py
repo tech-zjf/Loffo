@@ -96,6 +96,30 @@ def checked_run(command, counts, sample_key, sample_count):
     return samples
 
 
+def measure_prefix_processes(command, process_count=3):
+    """Keep six validated early/late samples from each independent process."""
+    process_samples = {"early": [], "late": []}
+    for _ in range(process_count):
+        result = json.loads(subprocess.check_output(command))
+        if result.get("bytesPerSide") != 610090 or set(result.get("samplesNanoseconds", {})) != {
+            "early", "late"
+        }:
+            raise ValueError("Unexpected long common-prefix fixture or distribution")
+        for kind in process_samples:
+            samples = result["samplesNanoseconds"][kind]
+            if len(samples) != 6 or not all(type(value) is int and value > 0 for value in samples):
+                raise ValueError(f"Expected six validated prefix timings for {kind}")
+            process_samples[kind].append(samples)
+    return {
+        "bytesPerSide": 610090,
+        "samplesNanoseconds": process_samples,
+        "medianOfProcessMediansMs": {
+            kind: median(median(samples) for samples in runs) / 1e6
+            for kind, runs in process_samples.items()
+        },
+    }
+
+
 def measure(args, work):
     env = clean_environment()
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
@@ -127,12 +151,7 @@ def measure(args, work):
         runs["compareLines"].append(checked_run(
             [work / "diff", base, current], diff_counts,
             "comparisonNanoseconds", len(expected_diff["after"][0])))
-    prefix = json.loads(subprocess.check_output([work / "prefix"]))
-    if prefix["bytesPerSide"] != 610090 or set(prefix["samplesNanoseconds"]) != {"early", "late"}:
-        raise ValueError("Unexpected long common-prefix fixture or distribution")
-    for samples in prefix["samplesNanoseconds"].values():
-        if len(samples) != 6 or not all(type(n) is int and n > 0 for n in samples):
-            raise ValueError("Expected six validated prefix timings per distribution")
+    prefix = measure_prefix_processes([work / "prefix"])
     if source_provenance() != source or measurement_environment() != environment:
         raise ValueError("Source or measurement environment changed during the run")
     return {"source": source, "environment": environment, "longCommonPrefix": prefix,
