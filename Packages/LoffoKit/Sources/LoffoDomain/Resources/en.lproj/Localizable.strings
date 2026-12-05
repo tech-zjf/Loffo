@@ -4,6 +4,7 @@
 "A parent folder changed during media access." = "A parent folder changed during media access.";
 "A parent folder is a symbolic link or is no longer a directory." = "A parent folder is a symbolic link or is no longer a directory.";
 "A readable HEAD is required to list changes." = "A readable HEAD is required to list changes.";
+"Another process owns the Git index lock." = "Another process owns the Git index lock.";
 "CRLF/CR comparison is not yet validated. Use Files to read this document." = "CRLF/CR comparison is not yet validated. Use Files to read this document.";
 "Changed files could not be listed." = "Changed files could not be listed.";
 "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable." = "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.";
@@ -12,6 +13,7 @@
 "Files with unresolved conflicts cannot be staged here." = "Files with unresolved conflicts cannot be staged here.";
 "Git configuration changed during the scan. Reload to retry." = "Git configuration changed during the scan. Reload to retry.";
 "Git exceeded the prototype's time or output budget." = "Git exceeded the prototype's time or output budget.";
+"Git index lock ownership could not be verified." = "Git index lock ownership could not be verified.";
 "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O)." = "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O).";
 "Git left output pipes open after process-group cleanup." = "Git left output pipes open after process-group cleanup.";
 "Git metadata location is unavailable." = "Git metadata location is unavailable.";
@@ -106,5 +108,3 @@
 "Untracked files could not be listed." = "Untracked files could not be listed.";
 "Video preview is unavailable." = "Video preview is unavailable.";
 
-"Another process owns the Git index lock." = "Another process owns the Git index lock.";
-"Git index lock ownership could not be verified." = "Git index lock ownership could not be verified.";
