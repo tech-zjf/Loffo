@@ -144,6 +144,8 @@ func postCommandKey(_ keyCode: UInt16) {
     else { return }
     down.flags = .maskCommand
     up.flags = .maskCommand
+    down.setIntegerValueField(.eventSourceUserData, value: PresentedLatencyInput.automatedEventSourceUserData)
+    up.setIntegerValueField(.eventSourceUserData, value: PresentedLatencyInput.automatedEventSourceUserData)
     down.post(tap: .cghidEventTap)
     up.post(tap: .cghidEventTap)
 }
@@ -192,9 +194,7 @@ final class EventContext {
 
     func record(event: CGEvent) {
         lock.lock()
-        let destination =
-            event.getIntegerValueField(.keyboardEventKeycode) == keyCode
-                && event.flags.contains(.maskCommand) ? state : nil
+        let destination = PresentedLatencyInput.isMeasuredTrigger(event, keyCode: keyCode) ? state : nil
         lock.unlock()
         destination?.recordKey(at: event.timestamp)
     }

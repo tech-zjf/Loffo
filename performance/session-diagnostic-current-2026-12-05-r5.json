@@ -1,0 +1,12 @@
+{
+  "sampledAt": "2026-12-05T05:43:45Z",
+  "probe": "/private/tmp/loffo-window-probe-current --session-details",
+  "consoleAvailable": false,
+  "consoleSessionOnConsole": null,
+  "mainDisplayAwake": false,
+  "screenLocked": null,
+  "sessionDictionaryAvailable": false,
+  "displayGeometry": "not queried",
+  "actions": [],
+  "formalTrialsStarted": 0
+}

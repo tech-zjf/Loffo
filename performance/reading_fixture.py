@@ -61,6 +61,43 @@ def clean_environment():
     return env
 
 
+def resolve_benchmark_display(probe, requested_id=None):
+    """Pin a trial to one awake display before an editor process is launched."""
+    try:
+        raw = subprocess.check_output([str(probe), "--display-geometry"], text=True, timeout=5)
+        displays = json.loads(raw)
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 2:
+            raise ValueError("The console session is unavailable or locked; no trial was started") from error
+        raise ValueError("Window probe could not verify available displays") from error
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        raise ValueError("Window probe could not verify available displays") from error
+    if not isinstance(displays, list):
+        raise ValueError("Window probe returned invalid display geometry")
+
+    awake = [item for item in displays if isinstance(item, dict)
+             and type(item.get("id")) is int and item["id"] > 0 and item.get("awake") is True]
+    if requested_id is None:
+        if len(awake) != 1:
+            available = [item["id"] for item in awake]
+            raise ValueError(f"Select a display with --display-id. Awake display IDs: {available}")
+        selected = awake[0]
+    else:
+        matches = [item for item in awake if item["id"] == requested_id]
+        if len(matches) != 1:
+            available = [item["id"] for item in awake]
+            raise ValueError(f"Requested display {requested_id} is unavailable or asleep. Awake display IDs: {available}")
+        selected = matches[0]
+
+    visible = selected.get("visibleFrame")
+    if (not isinstance(visible, list) or len(visible) != 4
+            or not all(type(value) in (int, float) for value in visible)
+            or not all(math.isfinite(value) for value in visible)
+            or visible[2] <= 0 or visible[3] <= 0):
+        raise ValueError(f"Display {selected['id']} has no usable visible frame")
+    return selected["id"]
+
+
 def verify_bundle_integrity(app, env=None):
     """Verify the local app seal without treating certificate trust as a performance prerequisite."""
     verifier = Path(__file__).resolve().with_name("verify-bundle-integrity.swift")

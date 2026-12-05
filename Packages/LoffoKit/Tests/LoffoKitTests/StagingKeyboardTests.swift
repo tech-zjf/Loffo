@@ -2,6 +2,7 @@ import AppKit
 import LoffoDesignSystem
 import LoffoDiff
 import LoffoInfrastructure
+import LoffoProcessing
 import LoffoSyntax
 import SwiftUI
 import Testing
@@ -21,6 +22,8 @@ import Testing
 @MainActor private struct StagingKeyboardFixture {
     let git: GitFixture
     let model: WorkspaceModel
+    let processingAdmission = WorkAdmission(maximumJobs: 1, maximumBytes: 32 * 1_024 * 1_024)
+    let quickOpenAdmissionBytes = 32 * 1_024 * 1_024
     let partial = "RepositoryChangesCoordinatorSession.swift"
     let others = (0..<32).map { String(format: "RepositoryHistory%02dCoordinatorSession.swift", $0) }
 
@@ -38,7 +41,7 @@ import Testing
         }
         model = WorkspaceModel(
             workspace: LocalWorkspace(gitExecutable: git.git), syntax: TreeSyntax(), diff: LineDiff(),
-            observer: FileWatchHub())
+            observer: FileWatchHub(), processingAdmission: processingAdmission)
     }
 
     func open() async throws {
@@ -182,6 +185,11 @@ import Testing
     try await inspectPath(fixture.others[25])
     let path = try #require(fixture.others.last)
     let last = try #require(stage.rows.searchResult(path, group: .untracked))
+    // Hold the shared projection budget so neither the index nor a broad-prefix search can finish
+    // between Return and the exact-path replacement. This keeps the pending-submission race under
+    // test without making its outcome depend on machine load or earlier suite activity.
+    let quickOpenGate = try await fixture.processingAdmission.acquire(
+        bytes: fixture.quickOpenAdmissionBytes)
     let shortcut = try #require(
         NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [.command],
@@ -197,7 +205,9 @@ import Testing
     editor.insertText("RepositoryHistory", replacementRange: NSRange(location: 0, length: 0))
     try key("\r", 36)
     editor.insertText(path, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+    try await waitForStaging("Exact Quick Open query") { editor.string == path }
     try key("\r", 36)
+    await quickOpenGate.release()
     try await waitForStaging("Return selects the requested Staging row") { stage.selection == last }
     try await waitForStaging("Selected Quick Open result loads its comparison") {
         stage.presentation?.text.contains("let value = 31") == true

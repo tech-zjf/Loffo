@@ -15,14 +15,25 @@ final class BaselineLease: Sendable {
 
 struct BaselineSnapshot: Sendable {
     let content: SnapshotText
+    private let retainedLease: RetainedByteLease?
     var text: String { content.text }
     let label: String
     let revision: String?
     var estimatedBytes: Int { content.text.utf8.count + 256 }
 
+    init(
+        content: SnapshotText, label: String, revision: String?,
+        retainedLease: RetainedByteLease? = nil
+    ) {
+        self.content = content
+        self.label = label
+        self.revision = revision
+        self.retainedLease = retainedLease
+    }
+
     /// Validate a provider's pinned baseline once, before publishing it to a window.
     static func capture(
-        _ input: ComparisonInput, work: ProjectionWork
+        _ input: ComparisonInput, work: ProjectionWork, retainedBytes: RetainedByteLedger
     ) async throws -> Self {
         guard input.before.utf8.count <= TextLimits.bytes else { throw WorkspaceFailure.tooLarge }
         try input.baseline.validateComparisonLineEndings()
@@ -40,6 +51,10 @@ struct BaselineSnapshot: Sendable {
                 }
             }
         }
-        return Self(content: input.baseline, label: input.label, revision: input.revision)
+        let estimatedBytes = input.baseline.text.utf8.count + 256
+        let retainedLease = try await retainedBytes.retain(bytes: estimatedBytes, category: .baseline)
+        return Self(
+            content: input.baseline, label: input.label, revision: input.revision,
+            retainedLease: retainedLease)
     }
 }

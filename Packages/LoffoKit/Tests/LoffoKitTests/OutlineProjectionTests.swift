@@ -42,11 +42,13 @@ import Testing
     await cache.discardAll()
     await admissionPermit.release()
     #expect(try await pending.value.symbols.count == 256)
-    #expect(await cache.diagnosticCachedBytes == 0)
+    #expect(await cache.cachedEstimatedBytes == 0)
 
     _ = try await cache.outline(for: presentation, path: "outline.swift")
     #expect(await cache.diagnosticBuildCount == 2)
     #expect(await cache.diagnosticEntryCount == 1)
+    #expect(await cache.cachedEstimatedBytes > 0)
+    #expect(await cache.cachedEntryCount == 1)
 }
 
 @Test func outlineProjectionReturnsEmptyForFilesWithoutRecognizedDeclarations() async throws {

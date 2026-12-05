@@ -10,7 +10,35 @@ struct PresentedLatencyStateTests {
         rejectsOverlappingInputsAndUnmatchedInput()
         rejectsAmbiguousWindowFrames()
         validatesDisplayRefreshCadence()
-        print("presented latency state: 8 cases passed")
+        excludesAutomatedNavigationEventsFromMeasurements()
+        print("presented latency state: 9 cases passed")
+    }
+
+    static func excludesAutomatedNavigationEventsFromMeasurements() {
+        let marker = PresentedLatencyInput.automatedEventSourceUserData
+        expect(
+            PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 125, flags: .maskCommand, sourceUserData: 0))
+        expect(
+            !PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 125, flags: .maskCommand, sourceUserData: marker))
+        expect(
+            !PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 126, flags: .maskCommand, sourceUserData: 0))
+        expect(
+            !PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 125, flags: [], sourceUserData: 0))
+
+        guard let automated = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: true),
+            let user = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: true)
+        else {
+            fatalError("Unable to construct trigger events for marker regression")
+        }
+        automated.flags = .maskCommand
+        automated.setIntegerValueField(.eventSourceUserData, value: marker)
+        user.flags = .maskCommand
+        expect(!PresentedLatencyInput.isMeasuredTrigger(automated, keyCode: 125))
+        expect(PresentedLatencyInput.isMeasuredTrigger(user, keyCode: 125))
     }
 
     static func validatesDisplayRefreshCadence() {

@@ -140,6 +140,7 @@ public enum ChangesIndicator: Equatable {
     private let diff: any DiffComputing
     private let fileLoadSession: WorkspaceFileLoadSession
     private let baselineAdmission: WorkAdmission
+    private let retainedBytes: RetainedByteLedger
     let staging: StagingSession
     private var stagingObservation: AnyCancellable?
     private let projectionWork: ProjectionWork
@@ -189,6 +190,7 @@ public enum ChangesIndicator: Equatable {
         videoPreviewProvider: (any VideoPreviewProviding)? = nil,
         appReadAdmission: WorkAdmission = WorkAdmission(maximumJobs: 4, maximumBytes: 4),
         baselineAdmission: WorkAdmission = WorkAdmission(maximumJobs: 8, maximumBytes: 64 * 1_024 * 1_024),
+        retainedBytes: RetainedByteLedger = RetainedByteLedger(),
         processingAdmission: WorkAdmission = WorkAdmission(),
         navigationIndices: NavigationIndexStore? = nil,
         editorContentIndexCache: EditorContentIndexCache? = nil,
@@ -210,6 +212,7 @@ public enum ChangesIndicator: Equatable {
         self.fileLoadSession = WorkspaceFileLoadSession(
             workspace: workspace, videoProvider: videoPreviewProvider, appAdmission: appReadAdmission)
         self.baselineAdmission = baselineAdmission
+        self.retainedBytes = retainedBytes
         self.thumbnailDisplay = thumbnailDisplay ?? ThumbnailDisplayStore(admission: processingAdmission)
         self.processingAdmission = processingAdmission
         self.navigationIndices = navigationIndices ?? NavigationIndexStore(admission: processingAdmission)
@@ -1014,7 +1017,8 @@ public enum ChangesIndicator: Equatable {
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }
-                    base = try await BaselineSnapshot.capture(input, work: projectionWork)
+                    base = try await BaselineSnapshot.capture(
+                        input, work: projectionWork, retainedBytes: retainedBytes)
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }

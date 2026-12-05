@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 from reading_fixture import (activate_window, await_report, clean_environment, document_evidence,
-                             measurement_environment, native_verification_args, read_fixtures, settle,
+                             measurement_environment, native_verification_args, read_fixtures,
+                             resolve_benchmark_display, settle,
                              verify_bundle_integrity)
 
 
@@ -39,7 +40,12 @@ def main():
         parser.error('--five-window-cell requires exactly one project window')
     if args.allow_document_cohort and len(args.additional_project) != 4:
         parser.error('--allow-document-cohort requires exactly five project windows')
+    requested_display_id = args.display_id
     probe = args.window_probe.resolve(strict=True)
+    try:
+        args.display_id = resolve_benchmark_display(probe, args.display_id)
+    except ValueError as error:
+        parser.error(str(error))
     app = args.app.resolve(strict=True)
     executable = app / 'Contents/MacOS/Loffo'
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
@@ -56,7 +62,8 @@ def main():
                    version=info['CFBundleShortVersionString'],
                    binarySHA256=hashlib.sha256(executable.read_bytes()).hexdigest(),
                    codeIntegrity=code_integrity,
-                   requestedDisplayID=args.display_id, activation='not requested')
+                   requestedDisplayID=requested_display_id, selectedDisplayID=args.display_id,
+                   activation='not requested')
     layout = ['--benchmark-display', str(args.display_id)] if args.display_id else []
     if args.five_window_cell:
         layout.append('--benchmark-five-window-cell')
@@ -69,7 +76,7 @@ def main():
             raise ValueError('The console is unavailable or the main display is asleep')
         with (output / 'app.log').open('w') as log, subprocess.Popen(
             [executable, '-ApplePersistenceIgnoreState', 'YES', *[arg for p in projects for arg in ('--benchmark-project', p)],
-             *verification,
+             *verification, '--benchmark-activate',
              '--file', 'reading.ts', '--benchmark-arrange', '--benchmark-report', native_path, *layout],
             stdout=log, stderr=log, env=env) as process:
             try:

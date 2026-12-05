@@ -23,9 +23,9 @@ import Testing
 }
 
 @Test @MainActor func sidebarVisibilityHonorsReducedMotionWithoutChangingNormalTransitions() {
-    let reduced = WorkspaceView.sidebarVisibilityTransaction(reduceMotion: true)
+    let reduced = PaneResize.visibilityTransaction(reduceMotion: true)
     #expect(reduced.animation == nil && reduced.disablesAnimations)
-    let standard = WorkspaceView.sidebarVisibilityTransaction(reduceMotion: false)
+    let standard = PaneResize.visibilityTransaction(reduceMotion: false)
     #expect(standard.animation == .easeInOut(duration: 0.2) && !standard.disablesAnimations)
 }
 

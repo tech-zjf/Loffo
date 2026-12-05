@@ -575,14 +575,27 @@ private actor SlowFirstDiff: DiffComputing {
     let decoded = try TextLimits.decodeSnapshot(Data("valid\n".utf8), indexed: false)
     let input = ComparisonInput(baseline: decoded, after: "changed", label: "HEAD", revision: nil)
     let oneByteBudget = ProjectionWork(admission: WorkAdmission(maximumJobs: 1, maximumBytes: 1))
-    let existing = try await BaselineSnapshot.capture(input, work: oneByteBudget)
-    #expect(existing.content.id == decoded.id)
+    let retainedBytes = RetainedByteLedger(maximumEstimatedBytes: decoded.text.utf8.count + 256)
+    var existing: BaselineSnapshot? = try await BaselineSnapshot.capture(
+        input, work: oneByteBudget, retainedBytes: retainedBytes)
+    #expect(existing?.content.id == decoded.id)
+    #expect(await retainedBytes.estimatedBytes(in: .baseline) == decoded.text.utf8.count + 256)
+
+    do {
+        _ = try await BaselineSnapshot.capture(input, work: oneByteBudget, retainedBytes: retainedBytes)
+        Issue.record("Expected the shared retained-text ledger to reject another active baseline")
+    } catch let failure as WorkspaceFailure {
+        #expect(failure.localizedDescription.contains("memory budget is full"))
+    }
+    existing = nil
+    #expect(await retainedBytes.reservationCount(in: .baseline) == 0)
 
     let limited = ComparisonInput(
         before: String(repeating: "\u{2028}", count: TextLimits.lines),
         after: "", label: "custom")
     do {
-        _ = try await BaselineSnapshot.capture(limited, work: ProjectionWork(admission: WorkAdmission()))
+        _ = try await BaselineSnapshot.capture(
+            limited, work: ProjectionWork(admission: WorkAdmission()), retainedBytes: retainedBytes)
         Issue.record("Expected the provider baseline to exceed the supported line count")
     } catch WorkspaceFailure.unsupportedComparison(let detail) {
         #expect(detail.contains("30,000"))
@@ -5394,20 +5407,30 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.setGitLogPresented(true)
-    for _ in 0..<1_000 where model.repositoryHistory.count != 30 && model.repositoryHistoryError == nil {
+    for _ in 0..<1_000
+    where
+        (model.repositoryHistory.count != 30 || model.repositoryHistoryIsLoading)
+        && model.repositoryHistoryError == nil
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.repositoryHistory.count == 30)
     #expect(model.repositoryHistory.first?.subject == "commit 41")
     #expect(model.repositoryHistoryHasMore)
+    #expect(!model.repositoryHistoryIsLoading)
 
     model.loadMoreRepositoryHistory()
-    for _ in 0..<1_000 where model.repositoryHistory.count != 42 && model.repositoryHistoryError == nil {
+    for _ in 0..<1_000
+    where
+        (model.repositoryHistory.count != 42 || model.repositoryHistoryIsLoading)
+        && model.repositoryHistoryError == nil
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.repositoryHistory.count == 42)
     #expect(model.repositoryHistory.last?.subject == "commit 0")
     #expect(!model.repositoryHistoryHasMore)
+    #expect(!model.repositoryHistoryIsLoading)
     #expect(model.repositoryHistoryError == nil)
 }
 

@@ -18,6 +18,7 @@ public struct WorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var model: WorkspaceModel
     private let markdown: (any MarkdownPreviewing)?
+    private let markdownSyntax: (any SyntaxProviding)?
     @AppStorage("Loffo.diffDisplayMode.sideBySide") private var usesSideBySideDiff = false
     @State private var showsMarkdownPreview = false
     @State private var isWindowVisible = true
@@ -39,10 +40,14 @@ public struct WorkspaceView: View {
     @State private var isFileNameHovered = false
     @StateObject private var copyPathFeedback = CopyPathFeedback()
     @FocusState private var copyPathFocused: Bool
-    public init(model: WorkspaceModel, markdown: (any MarkdownPreviewing)? = nil) {
+    public init(
+        model: WorkspaceModel, markdown: (any MarkdownPreviewing)? = nil,
+        markdownSyntax: (any SyntaxProviding)? = nil
+    ) {
         self.model = model
         self.editorThemes = model.editorThemes
         self.markdown = markdown
+        self.markdownSyntax = markdownSyntax
     }
 
     private var editorCornerRadius: CGFloat {
@@ -156,20 +161,14 @@ public struct WorkspaceView: View {
         if !collapse { model.setDiff(diff) }
     }
 
-    static func sidebarVisibilityTransaction(reduceMotion: Bool) -> Transaction {
-        var transaction = Transaction(animation: reduceMotion ? nil : .easeInOut(duration: 0.2))
-        transaction.disablesAnimations = reduceMotion
-        return transaction
-    }
-
     private func setSidebarCollapsed(_ collapsed: Bool) {
         guard collapsed != isSidebarCollapsed else { return }
-        withTransaction(Self.sidebarVisibilityTransaction(reduceMotion: reduceMotion)) {
+        withTransaction(PaneResize.visibilityTransaction(reduceMotion: reduceMotion)) {
             isSidebarCollapsed = collapsed
         }
     }
 
-    private func applySidebarResize(_ resolution: SidebarResizeResolution) {
+    private func applySidebarResize(_ resolution: PaneResizeResolution) {
         setSidebarCollapsed(resolution.isCollapsed)
         if !resolution.isCollapsed { sidebarWidth = resolution.width }
     }
@@ -524,6 +523,7 @@ public struct WorkspaceView: View {
                 } else if canPreviewMarkdown, let markdown {
                     MarkdownDocumentSurface(
                         presentation: presentation, parser: markdown, isPreviewing: $showsMarkdownPreview,
+                        syntax: markdownSyntax,
                         isWindowVisible: isWindowVisible, navigationID: model.navigation?.id
                     ) { session in
                         VStack(spacing: 0) {

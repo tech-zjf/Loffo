@@ -42,6 +42,7 @@ import SwiftUI
     let editorContentIndexCache: EditorContentIndexCache
     let thumbnailDisplay: ThumbnailDisplayStore
     let outlineProjectionCache: OutlineProjectionCache
+    let retainedByteLedger = RetainedByteLedger(maximumEstimatedBytes: 32 * 1_024 * 1_024)
     let previews = PreviewCache(maximumEntries: 32, maximumBytes: 32 * 1_024 * 1_024)
     private var memoryPressure: (any DispatchSourceMemoryPressure)?
     var benchmarkWindowsOpened = false
@@ -66,7 +67,7 @@ import SwiftUI
             ]
         workspace = LocalWorkspace(
             gitCandidates: candidates.map { URL(fileURLWithPath: $0) },
-            previewAdmission: previewAdmission)
+            previewAdmission: previewAdmission, retainedBytes: retainedByteLedger)
         videoPreview = WorkspaceVideoPreviewProvider(workspace: workspace)
         editorThemes = EditorThemeSettings(workspace: workspace, admission: admission)
         let pressure = DispatchSource.makeMemoryPressureSource(
@@ -88,7 +89,8 @@ import SwiftUI
     }
 
     fileprivate func cycleResources() async -> [String: Int] {
-        [
+        let retained = await retainedByteLedger.metrics
+        return [
             "fileSubscriptions": watcher.subscriptionCount,
             "repositorySubscriptions": watcher.repositorySubscriptionCount,
             "processingJobs": await processingAdmission.activeJobs,
@@ -96,8 +98,24 @@ import SwiftUI
             "processingBytes": await processingAdmission.admittedBytes,
             "readJobs": await readAdmission.activeJobs,
             "baselineJobs": await baselineAdmission.activeJobs,
+            "baselineBytes": await baselineAdmission.admittedBytes,
+            "previewCacheBytes": previews.bytes,
+            "revisionCacheBytes": previews.cachedRevisionBytes,
+            "imagePreviewBytes": previews.imageBytes,
+            "pdfPreviewBytes": previews.pdfBytes,
+            "activeThumbnailBytes": thumbnailDisplay.decodedBytes,
+            "activeThumbnailEntries": thumbnailDisplay.entryCount,
+            "thumbnailResidentBytes": await thumbnailResidentAdmission.admittedBytes,
+            "thumbnailResidentLeases": await thumbnailResidentAdmission.activeJobs,
             "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
             "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
+            "outlineProjectionBytes": await outlineProjectionCache.cachedEstimatedBytes,
+            "outlineProjectionEntries": await outlineProjectionCache.cachedEntryCount,
+            "retainedSnapshotBytes": retained.snapshotBytes,
+            "retainedSnapshotLeases": retained.snapshotReservations,
+            "retainedBaselineBytes": retained.baselineBytes,
+            "retainedBaselineLeases": retained.baselineReservations,
+            "retainedTextBytes": retained.estimatedBytes,
         ]
     }
 
@@ -110,6 +128,7 @@ import SwiftUI
             let admittedJobs = await processingAdmission.activeJobs
             let admittedBytes = await processingAdmission.admittedBytes
             let queuedJobs = await processingAdmission.queuedJobs
+            let retained = await retainedByteLedger.metrics
             return [
                 "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes
                     + previews.cachedRevisionBytes,
@@ -121,9 +140,16 @@ import SwiftUI
                 "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
                 "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
                 "activeEditorIndexBuilds": await editorContentIndexCache.activeBuildCount,
+                "outlineProjectionBytes": await outlineProjectionCache.cachedEstimatedBytes,
+                "outlineProjectionEntries": await outlineProjectionCache.cachedEntryCount,
                 "processingActiveJobs": admittedJobs, "processingAdmittedBytes": admittedBytes,
                 "processingQueuedJobs": queuedJobs,
                 "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
+                "retainedSnapshotBytes": retained.snapshotBytes,
+                "retainedSnapshotLeases": retained.snapshotReservations,
+                "retainedBaselineBytes": retained.baselineBytes,
+                "retainedBaselineLeases": retained.baselineReservations,
+                "retainedTextBytes": retained.estimatedBytes,
                 "syntaxProjectionBytes": syntaxBytes, "syntaxProjectionEntries": syntaxEntries,
             ]
         }
@@ -176,6 +202,7 @@ private struct WindowRoot: View {
                 observer: services.watcher, previews: services.previews,
                 videoPreviewProvider: services.videoPreview,
                 appReadAdmission: services.readAdmission, baselineAdmission: services.baselineAdmission,
+                retainedBytes: services.retainedByteLedger,
                 processingAdmission: services.processingAdmission,
                 navigationIndices: services.navigationIndices,
                 editorContentIndexCache: services.editorContentIndexCache,
@@ -183,7 +210,7 @@ private struct WindowRoot: View {
                 thumbnailDisplay: services.thumbnailDisplay, editorThemes: services.editorThemes))
     }
     var body: some View {
-        WorkspaceView(model: model, markdown: services.markdown).background {
+        WorkspaceView(model: model, markdown: services.markdown, markdownSyntax: services.syntax).background {
             if BenchmarkProbe.enabled { BenchmarkWindowBinding(model: model) }
         }.task { [services] in
             let args = ProcessInfo.processInfo.arguments
@@ -237,7 +264,9 @@ private struct WindowRoot: View {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        if !BenchmarkProbe.enabled { NSApp.activate(ignoringOtherApps: true) }
+        if !BenchmarkProbe.enabled || BenchmarkProbe.activatesForMeasurement {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         #if DEBUG
             SmokeCapture.scheduleIfRequested()
         #endif
