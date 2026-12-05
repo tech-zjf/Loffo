@@ -363,6 +363,14 @@ Lease destruction now releases the shared ledger reservation synchronously throu
 - No GUI was launched. The console session was unavailable and the internal display asleep at the last read-only probe. The current-source Loffo/VS Code/Zed single-window and five-window CPU, physical-memory and presented-latency matrix remains **0/27 valid groups**. Visual, VoiceOver, RTL, Reduce Motion, minimum macOS/Intel and G1–G4 acceptance remain open. No 60% advantage is claimed.
 
 
+## 2026-12-05 · Latest-main integration gate
+
+- Merged the fetched `origin/main` into the local task branch, preserving the current Markdown/workspace work and integrating the newer pinned-Git index preimage validation. Added its preflight-race regression and regenerated the String Catalog export after resolving the wording conflict. The Git Graph tab hit-area refinement was already present in the integrated tree, so its cherry-pick was empty and was skipped.
+- The integrated `scripts/check.sh` passed: 515 Swift tests in 218.037 seconds; formatting, 9 module boundaries, dependency/localization checks, performance-tool regressions and Debug build passed; Debug bundle-integrity passed 2/2. One conditional environment probe was skipped.
+- A disposable ad-hoc arm64 Release from this integrated tree passed strict staging verification and bundle-integrity 2/2. It contains 31 regular files / 22,798,882 bytes; executable SHA-256 `87f0120ea8bb55a5d9d9322c5f2eca9b65a1100141077c0776080e16d00c4e6c`. This is a local integrity result, not Developer ID signing, notarization or a downloadable release.
+- Read-only CUA reports the Mac locked, with automatic unlock paused after physical input. Following the user's direction, no unlock, display wake, app launch or external-display interaction was attempted. The current-source competitor matrix remains **0/27 valid groups**; real-app visuals, VoiceOver, full keyboard/RTL/Reduce Motion, minimum macOS/Intel and G1–G4 remain unverified. No 60% runtime advantage is claimed.
+
+
 ## 2026-12-05 · 最新完整门禁与 Release 候选复核
 
 - `scripts/check.sh` 本轮退出 0：严格 Swift 格式、9 个模块导入边界、依赖/本地化与性能工具回归通过；1 项可选环境探针按条件跳过；499 项 Swift 测试通过（测试运行器报告 205.945 秒），Debug App 构建和签名通过，bundle-integrity 2/2 通过。分页专项此前曾在一次完整套件运行中报告 3 个断言失败，但独立复跑 10/10 通过，本次全量套件中的 `changesPanelLoadsNextRepositoryHistoryPage` 也通过（5.891 秒）；现有证据未能复现故障，未据此改写分页实现。
