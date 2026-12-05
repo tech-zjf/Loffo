@@ -149,9 +149,12 @@ import Testing
         .trimmingCharacters(in: .whitespacesAndNewlines)
     let pinnedRepository = PinnedGitRepositoryDirectories(
         worktree: linkedPin, gitDirectory: gitPin, commonDirectory: commonPin)
-    let write = try await GitRunner(executable: original.git).updatePinnedIndex(in: pinnedRepository) {
-        _, _ in Data("100644 \(originalObject) 0\tpinned-copy.txt\0".utf8)
-    }
+    let runner = GitRunner(executable: original.git)
+    let indexURL = gitPin.aliasURL.appendingPathComponent("index")
+    let expectedIndexStamp = try await runner.indexStamp(at: indexURL)
+    let write = try await runner.updatePinnedIndex(
+        in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
+    ) { _, _ in Data("100644 \(originalObject) 0\tpinned-copy.txt\0".utf8) }
     let originalLinkedIndex = try gitOutput(
         replacement.git, currentDirectory: root,
         environment: ["GIT_INDEX_FILE": gitPin.aliasURL.appendingPathComponent("index").path],
@@ -197,7 +200,11 @@ import Testing
 
     let row = Data("100644 \(object) 0\tpinned-after-lock.txt\0".utf8)
     let runner = GitRunner(executable: original.git)
-    let output = try await runner.updatePinnedIndex(in: pinnedRepository) { processID, lockURL in
+    let expectedIndexStamp = try await runner.indexStamp(
+        at: gitDirectory.appendingPathComponent("index"))
+    let output = try await runner.updatePinnedIndex(
+        in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
+    ) { processID, lockURL in
         guard GitIndexLockOwnership.inspect(processID: processID, lockURL: lockURL) == .owned else {
             throw WorkspaceFailure.unavailable("The test Git process did not own its index lock.")
         }
@@ -218,6 +225,52 @@ import Testing
     #expect(!FileManager.default.fileExists(atPath: pin.aliasURL.appendingPathComponent("index.lock").path))
 }
 
+@Test func gitRunnerRejectsIndexChangeBetweenPreflightAndLockAndPreservesExternalEntry() async throws {
+    let fixture = try GitFixture()
+    try Data("committed\n".utf8).write(to: fixture.folder.url.appendingPathComponent("target.txt"))
+    try fixture.run(["add", "target.txt"])
+    try fixture.run(["commit", "-m", "initial"])
+    try Data("external\n".utf8).write(to: fixture.folder.url.appendingPathComponent("external.txt"))
+
+    let gitDirectory = fixture.folder.url.appendingPathComponent(".git", isDirectory: true)
+    let indexURL = gitDirectory.appendingPathComponent("index")
+    let repository = try pinRepository(
+        worktree: fixture.folder.url, gitDirectory: gitDirectory, commonDirectory: gitDirectory)
+    let wrapper = fixture.folder.url.appendingPathComponent("git-with-external-index-update")
+    let realGit = fixture.git.path.replacingOccurrences(of: "'", with: "'\\''")
+    let worktree = fixture.folder.url.path.replacingOccurrences(of: "'", with: "'\\''")
+    let script = """
+        #!/bin/sh
+        for argument in "$@"; do
+          if [ "$argument" = "update-index" ]; then
+            env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_WORK_TREE \
+              '\(realGit)' -C '\(worktree)' add -- external.txt || exit $?
+            break
+          fi
+        done
+        exec '\(realGit)' "$@"
+        """
+    try Data(script.utf8).write(to: wrapper)
+    guard chmod(wrapper.path, 0o755) == 0 else {
+        throw WorkspaceFailure.unavailable("The Git transaction test wrapper could not be prepared.")
+    }
+
+    let runner = GitRunner(executable: wrapper)
+    let expectedIndexStamp = try await runner.indexStamp(at: indexURL)
+    let proposed = Data(
+        "100644 0000000000000000000000000000000000000000 0\tnew.txt\0".utf8)
+    await #expect(throws: WorkspaceFailure.self) {
+        _ = try await runner.updatePinnedIndex(
+            in: repository, expectedIndexStamp: expectedIndexStamp
+        ) { _, _ in proposed }
+    }
+
+    let entries = String(decoding: try fixture.runCapture(["ls-files", "--stage"]), as: UTF8.self)
+    #expect(entries.contains("external.txt"))
+    #expect(!entries.contains("new.txt"))
+    #expect(!FileManager.default.fileExists(atPath: indexURL.appendingPathExtension("lock").path))
+}
+
 @Test func gitRunnerLeavesAnotherProcessesIndexLockUntouched() async throws {
     let fixture = try GitFixture()
     try Data("committed\n".utf8).write(to: fixture.folder.url.appendingPathComponent("target.txt"))
@@ -228,15 +281,17 @@ import Testing
         worktree: fixture.folder.url, gitDirectory: gitDirectory, commonDirectory: gitDirectory)
     let indexPath = gitDirectory.appendingPathComponent("index")
     let originalIndex = try Data(contentsOf: indexPath)
+    let runner = GitRunner(executable: fixture.git)
+    let expectedIndexStamp = try await runner.indexStamp(at: indexPath)
     let lockURL = gitDirectory.appendingPathComponent("index.lock")
     let externalLock = Data("external lock owner".utf8)
     try externalLock.write(to: lockURL, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: lockURL) }
 
     await #expect(throws: WorkspaceFailure.self) {
-        _ = try await GitRunner(executable: fixture.git).updatePinnedIndex(in: pinnedRepository) { _, _ in
-            Data("100644 0000000000000000000000000000000000000000 0\tnew.txt\0".utf8)
-        }
+        _ = try await runner.updatePinnedIndex(
+            in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
+        ) { _, _ in Data("100644 0000000000000000000000000000000000000000 0\tnew.txt\0".utf8) }
     }
 
     #expect(try Data(contentsOf: lockURL) == externalLock)
@@ -255,11 +310,13 @@ import Testing
         worktree: fixture.folder.url, gitDirectory: gitDirectory, commonDirectory: gitDirectory)
     let indexPath = gitDirectory.appendingPathComponent("index")
     let originalIndex = try Data(contentsOf: indexPath)
+    let runner = GitRunner(executable: fixture.git)
+    let expectedIndexStamp = try await runner.indexStamp(at: indexPath)
 
     await #expect(throws: WorkspaceFailure.self) {
-        _ = try await GitRunner(executable: fixture.git).updatePinnedIndex(in: pinnedRepository) { _, _ in
-            throw WorkspaceFailure.stagingChanged
-        }
+        _ = try await runner.updatePinnedIndex(
+            in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
+        ) { _, _ in throw WorkspaceFailure.stagingChanged }
     }
 
     #expect(!FileManager.default.fileExists(atPath: pin.aliasURL.appendingPathComponent("index.lock").path))
@@ -279,9 +336,13 @@ import Testing
     let indexPath = gitDirectory.appendingPathComponent("index")
     let originalIndex = try Data(contentsOf: indexPath)
     let gitExecutable = fixture.git
+    let runner = GitRunner(executable: gitExecutable)
+    let expectedIndexStamp = try await runner.indexStamp(at: indexPath)
     let startedPreparing = AsyncTestSignal()
     let update = Task {
-        try await GitRunner(executable: gitExecutable).updatePinnedIndex(in: pinnedRepository) { _, _ in
+        try await runner.updatePinnedIndex(
+            in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
+        ) { _, _ in
             Task { await startedPreparing.signal() }
             Thread.sleep(forTimeInterval: 0.2)
             return Data("100644 0000000000000000000000000000000000000000 0\tnew.txt\0".utf8)
@@ -313,10 +374,14 @@ import Testing
     }
     let record = batch
     let gitExecutable = fixture.git
+    let runner = GitRunner(executable: gitExecutable)
+    let expectedIndexStamp = try await runner.indexStamp(
+        at: repository.gitDirectory.aliasURL.appendingPathComponent("index"))
     let firstWrite = AsyncTestSignal()
     let update = Task {
-        try await GitRunner(executable: gitExecutable).updatePinnedIndex(
+        try await runner.updatePinnedIndex(
             in: repository,
+            expectedIndexStamp: expectedIndexStamp,
             onFirstWrite: { Task { await firstWrite.signal() } },
             recordAfterLock: { _, _ in record })
     }
