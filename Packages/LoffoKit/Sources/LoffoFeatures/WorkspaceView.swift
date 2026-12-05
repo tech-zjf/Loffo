@@ -991,7 +991,7 @@ private struct BrandMark: View {
     }
 }
 
-struct DelayedPathTooltip: ViewModifier {
+struct PathTooltip: ViewModifier {
     let text: String
     @Binding var isPinned: Bool
 
@@ -999,71 +999,33 @@ struct DelayedPathTooltip: ViewModifier {
         self.text = text
         _isPinned = isPinned
     }
-    @State private var isHovering = false
-    @State private var isHoveringTooltip = false
-    @State private var isVisible = false
-    @State private var showTask: Task<Void, Never>?
-    @State private var dismissTask: Task<Void, Never>?
+    @State private var isSmokePresented = false
 
     func body(content: Content) -> some View {
         content
-            .onHover { hovering in
-                isHovering = hovering
-                showTask?.cancel()
-                dismissTask?.cancel()
-                guard hovering else {
-                    scheduleDismiss()
-                    return
-                }
-                guard !isVisible else { return }
-                showTask = Task { @MainActor in
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    guard !Task.isCancelled, isHovering else { return }
-                    isVisible = true
-                }
-            }
+            .help(text)
             .loffoPopover(
                 isPresented: presentation, arrowEdge: .trailing, accessibilityTitle: text,
                 cornerRadius: 7
             ) {
                 PathTooltipCard(text: text)
-                    .onHover { hovering in
-                        isHoveringTooltip = hovering
-                        dismissTask?.cancel()
-                        if !hovering { scheduleDismiss() }
-                    }
-            }
-            .onChange(of: isVisible) {
-                if !isVisible { isHoveringTooltip = false }
             }
             .onAppear {
                 #if DEBUG
                     if ProcessInfo.processInfo.environment["LOFFO_SMOKE_TOOLTIP"] == text {
-                        isVisible = true
+                        isSmokePresented = true
                     }
                 #endif
-            }
-            .onDisappear {
-                showTask?.cancel()
-                dismissTask?.cancel()
             }
     }
 
     private var presentation: Binding<Bool> {
         Binding(
-            get: { isVisible || isPinned },
+            get: { isSmokePresented || isPinned },
             set: { visible in
-                isVisible = visible
+                isSmokePresented = visible
                 if !visible { isPinned = false }
             })
-    }
-
-    private func scheduleDismiss() {
-        dismissTask?.cancel()
-        dismissTask = Task { @MainActor in
-            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            if !isHovering && !isHoveringTooltip { isVisible = false }
-        }
     }
 }
 

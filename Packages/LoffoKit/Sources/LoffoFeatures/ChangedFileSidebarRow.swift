@@ -90,7 +90,7 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             }
         }
         .accessibilityAction(named: Text(L10n.text("Show full path"))) { showsPath = true }
-        .modifier(DelayedPathTooltip(text: path, isPinned: $showsPath))
+        .modifier(PathTooltip(text: path, isPinned: $showsPath))
         .accessibilityLabel(accessibilityName ?? path)
         .accessibilityValue(accessibilityValue)
     }

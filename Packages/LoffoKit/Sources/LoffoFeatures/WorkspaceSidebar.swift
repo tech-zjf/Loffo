@@ -366,7 +366,7 @@ struct WorkspaceSidebar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).modifier(DelayedPathTooltip(text: path))
+        .buttonStyle(.plain).modifier(PathTooltip(text: path))
         .focusable(true)
         .focused($focusedFileTreeRow, equals: row.id)
         .focusEffectDisabled()
