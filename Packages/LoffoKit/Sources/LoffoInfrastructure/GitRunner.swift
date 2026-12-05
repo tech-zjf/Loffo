@@ -55,21 +55,26 @@ public final class GitRunner: Sendable {
     }
 
     func indexStamp(at url: URL) async throws -> StagingSnapshot.IndexStamp? {
-        return try await work.run {
-            var info = stat()
-            guard stat(url.path, &info) == 0 else {
-                if errno == ENOENT { return nil }
-                throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
-            }
-            guard info.st_mode & S_IFMT == S_IFREG else {
-                throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
-            }
-            return StagingSnapshot.IndexStamp(
-                identity: WorkspaceRootIdentity(device: UInt64(info.st_dev), inode: info.st_ino),
-                bytes: info.st_size,
-                modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
-                changedSeconds: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
+        try await work.run { try Self.fileStamp(at: url, resolvingSymbolicLinks: true) }
+    }
+
+    private static func fileStamp(at url: URL, resolvingSymbolicLinks: Bool) throws
+        -> StagingSnapshot.IndexStamp?
+    {
+        var info = stat()
+        let result = resolvingSymbolicLinks ? stat(url.path, &info) : lstat(url.path, &info)
+        guard result == 0 else {
+            if errno == ENOENT { return nil }
+            throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
         }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw WorkspaceFailure.unavailable("Git metadata location is unavailable.")
+        }
+        return StagingSnapshot.IndexStamp(
+            identity: WorkspaceRootIdentity(device: UInt64(info.st_dev), inode: info.st_ino),
+            bytes: info.st_size,
+            modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
+            changedSeconds: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
     }
 
     /// Runs an index-only mutation from a pinned git directory. The callback is invoked only after
@@ -77,6 +82,7 @@ public final class GitRunner: Sendable {
     /// preimage and return the complete NUL-terminated `--index-info` record.
     func updatePinnedIndex(
         in repository: PinnedGitRepositoryDirectories,
+        expectedIndexStamp: StagingSnapshot.IndexStamp?,
         onFirstWrite: @escaping @Sendable () -> Void = {},
         recordAfterLock: @escaping @Sendable (pid_t, URL) throws -> Data
     ) async throws -> CommandOutput {
@@ -91,6 +97,10 @@ public final class GitRunner: Sendable {
         return try await work.runFinishingCancellable { isCancelled in
             _ = repository.worktree.identity
             let gitDirectory = repository.gitDirectory
+            let indexURL = gitDirectory.aliasURL.appendingPathComponent("index")
+            guard try Self.fileStamp(at: indexURL, resolvingSymbolicLinks: false) == expectedIndexStamp else {
+                throw WorkspaceFailure.stagingChanged
+            }
             let lockURL = gitDirectory.aliasURL.appendingPathComponent("index.lock")
             let input = GitProcessInput(
                 waitingForLockAt: lockURL, onFirstWrite: onFirstWrite
@@ -98,6 +108,10 @@ public final class GitRunner: Sendable {
                 guard GitIndexLockOwnership.inspect(processID: processID, lockURL: lockedPath) == .owned
                 else {
                     throw WorkspaceFailure.unavailable("Git index lock ownership could not be verified.")
+                }
+                guard try Self.fileStamp(at: indexURL, resolvingSymbolicLinks: false) == expectedIndexStamp
+                else {
+                    throw WorkspaceFailure.stagingChanged
                 }
                 return try recordAfterLock(processID, lockedPath)
             }

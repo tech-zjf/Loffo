@@ -202,7 +202,10 @@ import Testing
     let scroller = try #require(scroll.verticalScroller as? LoffoScroller)
     #expect(scroller.isEnabled && scroller.alphaValue == 1)
 
-    try await Task.sleep(for: .milliseconds(1_150))
+    let fadeDeadline = ContinuousClock.now + .seconds(3)
+    while scroller.alphaValue != 0, ContinuousClock.now < fadeDeadline {
+        try await Task.sleep(for: .milliseconds(25))
+    }
 
     #expect(scroller.alphaValue == 0)
     #expect(!scroller.isHidden, "The native hit lane must remain available after the initial fade")
