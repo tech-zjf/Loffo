@@ -64,17 +64,21 @@ public actor LocalWorkspace: WorkspaceReading {
     public init(
         gitExecutable: URL?,
         previewAdmission: WorkAdmission = WorkAdmission(
-            maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
+            maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes),
+        retainedBytes: RetainedByteLedger = RetainedByteLedger()
     ) {
-        documents = DocumentStore(io: BoundedIO())
+        documents = DocumentStore(io: BoundedIO(), retainedBytes: retainedBytes)
         self.previewAdmission = previewAdmission
         git = gitExecutable.map(GitRunner.init)
         environmentOverride = nil
         revalidationDelayNanoseconds = 10_000_000
     }
 
-    public init(gitCandidates: [URL], previewAdmission: WorkAdmission) {
-        documents = DocumentStore(io: BoundedIO())
+    public init(
+        gitCandidates: [URL], previewAdmission: WorkAdmission,
+        retainedBytes: RetainedByteLedger = RetainedByteLedger()
+    ) {
+        documents = DocumentStore(io: BoundedIO(), retainedBytes: retainedBytes)
         self.previewAdmission = previewAdmission
         git = gitCandidates.isEmpty ? nil : GitRunner(candidates: gitCandidates)
         environmentOverride = nil
@@ -85,9 +89,10 @@ public actor LocalWorkspace: WorkspaceReading {
         gitTimeoutNanoseconds: UInt64 = IsolatedGitProcess.defaultTimeoutNanoseconds,
         revalidationDelayNanoseconds: UInt64 = 10_000_000,
         previewAdmission: WorkAdmission = WorkAdmission(
-            maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes)
+            maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes),
+        retainedBytes: RetainedByteLedger = RetainedByteLedger()
     ) {
-        documents = DocumentStore(io: BoundedIO())
+        documents = DocumentStore(io: BoundedIO(), retainedBytes: retainedBytes)
         self.previewAdmission = previewAdmission
         git = gitExecutable.map {
             GitRunner(executable: $0, environment: environment, timeoutNanoseconds: gitTimeoutNanoseconds)

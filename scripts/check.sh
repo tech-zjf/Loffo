@@ -20,6 +20,7 @@ python3 -B performance/test-reading-sampler.py
 python3 -B performance/test-reading-idle-summary.py
 python3 -B performance/test-active-trace.py
 python3 -B performance/test-run-engines.py
+python3 -B performance/test-retained-window-resources.py
 python3 -B performance/test-presented-latency.py
 # Keep time-sensitive cancellation and publication tests isolated from unrelated test workers.
 swift test --package-path Packages/LoffoKit --scratch-path "$test_scratch" \

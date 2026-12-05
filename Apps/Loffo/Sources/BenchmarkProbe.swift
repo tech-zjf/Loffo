@@ -41,6 +41,9 @@ import SwiftUI
         return arguments[i + 1]
     }()
     static var enabled: Bool { destination != nil }
+    static var activatesForMeasurement: Bool {
+        enabled && arguments.contains("--benchmark-activate")
+    }
     private static let destination: URL? = {
         guard let index = arguments.firstIndex(of: "--benchmark-report"), arguments.count > index + 1,
             arguments[index + 1].hasPrefix("/")
@@ -476,7 +479,12 @@ import SwiftUI
                 if let size = editor.enclosingScrollView?.contentView.bounds.size {
                     reading["editorViewports"] = [[size.width, size.height]]
                 }
-                let bounds = editor.visibleRect
+                let bounds: NSRect
+                if let clipView = editor.enclosingScrollView?.contentView {
+                    bounds = editor.convert(clipView.bounds, from: clipView)
+                } else {
+                    bounds = editor.visibleRect
+                }
                 let point = NSPoint(
                     x: max(editor.textContainerOrigin.x + 2, bounds.minX + 2),
                     y: bounds.minY + 10)

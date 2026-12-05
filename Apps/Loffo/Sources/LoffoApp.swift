@@ -42,6 +42,7 @@ import SwiftUI
     let editorContentIndexCache: EditorContentIndexCache
     let thumbnailDisplay: ThumbnailDisplayStore
     let outlineProjectionCache: OutlineProjectionCache
+    let retainedByteLedger = RetainedByteLedger(maximumEstimatedBytes: 32 * 1_024 * 1_024)
     let previews = PreviewCache(maximumEntries: 32, maximumBytes: 32 * 1_024 * 1_024)
     private var memoryPressure: (any DispatchSourceMemoryPressure)?
     var benchmarkWindowsOpened = false
@@ -66,7 +67,7 @@ import SwiftUI
             ]
         workspace = LocalWorkspace(
             gitCandidates: candidates.map { URL(fileURLWithPath: $0) },
-            previewAdmission: previewAdmission)
+            previewAdmission: previewAdmission, retainedBytes: retainedByteLedger)
         videoPreview = WorkspaceVideoPreviewProvider(workspace: workspace)
         editorThemes = EditorThemeSettings(workspace: workspace, admission: admission)
         let pressure = DispatchSource.makeMemoryPressureSource(
@@ -96,8 +97,21 @@ import SwiftUI
             "processingBytes": await processingAdmission.admittedBytes,
             "readJobs": await readAdmission.activeJobs,
             "baselineJobs": await baselineAdmission.activeJobs,
+            "baselineBytes": await baselineAdmission.admittedBytes,
+            "previewCacheBytes": previews.bytes,
+            "revisionCacheBytes": previews.cachedRevisionBytes,
+            "imagePreviewBytes": previews.imageBytes,
+            "pdfPreviewBytes": previews.pdfBytes,
+            "activeThumbnailBytes": thumbnailDisplay.decodedBytes,
+            "activeThumbnailEntries": thumbnailDisplay.entryCount,
+            "thumbnailResidentBytes": await thumbnailResidentAdmission.admittedBytes,
+            "thumbnailResidentLeases": await thumbnailResidentAdmission.activeJobs,
             "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
             "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
+            "outlineProjectionBytes": await outlineProjectionCache.cachedEstimatedBytes,
+            "outlineProjectionEntries": await outlineProjectionCache.cachedEntryCount,
+            "retainedSnapshotBytes": await retainedByteLedger.estimatedBytes,
+            "retainedSnapshotLeases": await retainedByteLedger.reservationCount,
         ]
     }
 
@@ -110,6 +124,8 @@ import SwiftUI
             let admittedJobs = await processingAdmission.activeJobs
             let admittedBytes = await processingAdmission.admittedBytes
             let queuedJobs = await processingAdmission.queuedJobs
+            let retainedSnapshotBytes = await retainedByteLedger.estimatedBytes
+            let retainedSnapshotLeases = await retainedByteLedger.reservationCount
             return [
                 "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes
                     + previews.cachedRevisionBytes,
@@ -121,9 +137,13 @@ import SwiftUI
                 "editorIndexBytes": await editorContentIndexCache.cachedEstimatedBytes,
                 "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
                 "activeEditorIndexBuilds": await editorContentIndexCache.activeBuildCount,
+                "outlineProjectionBytes": await outlineProjectionCache.cachedEstimatedBytes,
+                "outlineProjectionEntries": await outlineProjectionCache.cachedEntryCount,
                 "processingActiveJobs": admittedJobs, "processingAdmittedBytes": admittedBytes,
                 "processingQueuedJobs": queuedJobs,
                 "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
+                "retainedSnapshotBytes": retainedSnapshotBytes,
+                "retainedSnapshotLeases": retainedSnapshotLeases,
                 "syntaxProjectionBytes": syntaxBytes, "syntaxProjectionEntries": syntaxEntries,
             ]
         }
@@ -237,7 +257,9 @@ private struct WindowRoot: View {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        if !BenchmarkProbe.enabled { NSApp.activate(ignoringOtherApps: true) }
+        if !BenchmarkProbe.enabled || BenchmarkProbe.activatesForMeasurement {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         #if DEBUG
             SmokeCapture.scheduleIfRequested()
         #endif

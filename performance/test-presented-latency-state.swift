@@ -10,7 +10,24 @@ struct PresentedLatencyStateTests {
         rejectsOverlappingInputsAndUnmatchedInput()
         rejectsAmbiguousWindowFrames()
         validatesDisplayRefreshCadence()
-        print("presented latency state: 8 cases passed")
+        excludesAutomatedNavigationEventsFromMeasurements()
+        print("presented latency state: 9 cases passed")
+    }
+
+    static func excludesAutomatedNavigationEventsFromMeasurements() {
+        let marker = PresentedLatencyInput.automatedEventSourceUserData
+        expect(
+            PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 125, flags: .maskCommand, sourceUserData: 0))
+        expect(
+            !PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 125, flags: .maskCommand, sourceUserData: marker))
+        expect(
+            !PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 126, flags: .maskCommand, sourceUserData: 0))
+        expect(
+            !PresentedLatencyInput.isMeasuredTrigger(
+                keyCode: 125, flags: [], sourceUserData: 0))
     }
 
     static func validatesDisplayRefreshCadence() {

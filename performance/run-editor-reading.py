@@ -11,7 +11,8 @@ import sys
 import tempfile
 import time
 
-from reading_fixture import activate_window, clean_environment, document_evidence, measurement_environment, read_fixtures, settle
+from reading_fixture import (activate_window, clean_environment, document_evidence, measurement_environment,
+                             read_fixtures, resolve_benchmark_display, settle)
 
 APPS = {
     "zed": Path("/Applications/Zed.app/Contents/MacOS/zed"),
@@ -169,7 +170,12 @@ def main():
         parser.error("Pass --additional-project exactly four times for a five-window trial")
     if args.allow_document_cohort and len(args.additional_project) != 4:
         parser.error("--allow-document-cohort requires exactly five project windows")
+    requested_display_id = args.display_id
     probe = args.window_probe.resolve(strict=True)
+    try:
+        args.display_id = resolve_benchmark_display(probe, args.display_id)
+    except ValueError as error:
+        parser.error(str(error))
     if subprocess.check_output([probe, "--session"], text=True).strip() != "available":
         raise SystemExit("Skipped: the console is unavailable or the display is asleep")
     exe = APPS[args.editor]
@@ -193,7 +199,8 @@ def main():
                   configDirectory=str(config_directory) if config_directory else None,
                   fixtures=fixtures, environment=environment, status="incomplete",
                   version=info.get("CFBundleShortVersionString"), binarySHA256=hashlib.sha256(exe.read_bytes()).hexdigest(),
-                  requestedDisplayID=args.display_id, activation="not requested", fixtureRechecked=False,
+                  requestedDisplayID=requested_display_id, selectedDisplayID=args.display_id,
+                  activation="not requested", fixtureRechecked=False,
                   windowLaunches=[dict(project=str(project), document=str(project / "reading.ts"),
                                        status="pending") for project in projects],
                   cacheCondition="fresh application process and isolated profile; OS file cache unchanged")

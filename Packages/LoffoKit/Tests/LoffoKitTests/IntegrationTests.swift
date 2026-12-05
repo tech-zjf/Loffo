@@ -5394,20 +5394,30 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.setGitLogPresented(true)
-    for _ in 0..<1_000 where model.repositoryHistory.count != 30 && model.repositoryHistoryError == nil {
+    for _ in 0..<1_000
+    where
+        (model.repositoryHistory.count != 30 || model.repositoryHistoryIsLoading)
+        && model.repositoryHistoryError == nil
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.repositoryHistory.count == 30)
     #expect(model.repositoryHistory.first?.subject == "commit 41")
     #expect(model.repositoryHistoryHasMore)
+    #expect(!model.repositoryHistoryIsLoading)
 
     model.loadMoreRepositoryHistory()
-    for _ in 0..<1_000 where model.repositoryHistory.count != 42 && model.repositoryHistoryError == nil {
+    for _ in 0..<1_000
+    where
+        (model.repositoryHistory.count != 42 || model.repositoryHistoryIsLoading)
+        && model.repositoryHistoryError == nil
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.repositoryHistory.count == 42)
     #expect(model.repositoryHistory.last?.subject == "commit 0")
     #expect(!model.repositoryHistoryHasMore)
+    #expect(!model.repositoryHistoryIsLoading)
     #expect(model.repositoryHistoryError == nil)
 }
 
