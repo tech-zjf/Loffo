@@ -51,6 +51,16 @@
         }
       }
     },
+    "Another process owns the Git index lock.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another process owns the Git index lock."
+          }
+        }
+      }
+    },
     "CRLF/CR comparison is not yet validated. Use Files to read this document.": {
       "localizations": {
         "en": {
@@ -127,6 +137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Git exceeded the prototype's time or output budget."
+          }
+        }
+      }
+    },
+    "Git index lock ownership could not be verified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git index lock ownership could not be verified."
           }
         }
       }
