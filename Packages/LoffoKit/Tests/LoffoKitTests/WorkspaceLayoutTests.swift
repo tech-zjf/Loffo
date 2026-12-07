@@ -48,6 +48,20 @@ import Testing
     #expect(atThreshold.width == 0 && atThreshold.isCollapsed)
 }
 
+@Test func paneResizeTreatsFractionalDragRoundingAtTheCollapseBoundaryConsistently() {
+    let minimumWidth: CGFloat = 280
+    let startWidth: CGFloat = 546.500_000_000_000_1
+    let justBeforeBoundary = PaneResize.resolve(
+        startWidth: startWidth, translation: -286.25,
+        minimumWidth: minimumWidth, maximumWidth: 800)
+    let atBoundary = PaneResize.resolve(
+        startWidth: startWidth, translation: -286.499_5,
+        minimumWidth: minimumWidth, maximumWidth: 800)
+
+    #expect(!justBeforeBoundary.isCollapsed)
+    #expect(atBoundary.isCollapsed)
+}
+
 @Test func sidebarResizeAccessibilityAdjustmentsRespectWidthBounds() {
     let increased = SidebarResize.adjust(
         startWidth: 300, direction: .increase, maximumWidth: 440)
@@ -1114,19 +1128,23 @@ private struct LayoutWorkspace: TestWorkspaceReading {
     window.contentView = host
     window.orderBack(nil)
     defer { window.close() }
-    func findText() -> NSTextView? {
-        viewDescendants(host).compactMap { $0 as? NSTextView }.first
+    func findText(matching contents: String) -> NSTextView? {
+        viewDescendants(host).compactMap { $0 as? NSTextView }.first { $0.string == contents }
     }
-    for _ in 0..<200 where findText()?.string != original { try await Task.sleep(for: .milliseconds(5)) }
-    let text = try #require(findText())
+    for _ in 0..<200 where findText(matching: original) == nil {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let text = try #require(findText(matching: original))
     let scroll = try #require(text.enclosingScrollView)
     let originalSelection = (original as NSString).range(of: "value-55")
     text.setSelectedRange(originalSelection)
     window.makeFirstResponder(text)
     EditorSurface.scrollDocument(in: scroll, to: CGPoint(x: 0, y: 900))
     host.rootView = document(true)
-    for _ in 0..<200 where findText() != nil { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(findText() == nil)
+    for _ in 0..<200 where findText(matching: original) != nil {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(findText(matching: original) == nil)
     presentation = CodePresentation(text: updated)
     host.rootView = document(false)
     let expectedSelection = (updated as NSString).range(of: "value-55")
@@ -1137,10 +1155,10 @@ private struct LayoutWorkspace: TestWorkspaceReading {
             && text.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line
             && window.firstResponder === text
     }
-    for _ in 0..<200 where !restoredStateIsReady(findText()) {
+    for _ in 0..<200 where !restoredStateIsReady(findText(matching: updated)) {
         try await Task.sleep(for: .milliseconds(5))
     }
-    let restored = try #require(findText())
+    let restored = try #require(findText(matching: updated))
     #expect(restored.selectedRange() == expectedSelection)
     #expect(restored.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line)
     #expect(window.firstResponder === restored)

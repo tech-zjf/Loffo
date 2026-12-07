@@ -9,12 +9,15 @@ struct PaneResizeResolution: Equatable {
 /// 20 pt of pointer travel closes the pane. Window resizing alone never triggers collapse.
 enum PaneResize {
     static let collapseDragThreshold: CGFloat = 20
+    /// AppKit drag coordinates can land fractionally around the exact threshold after layout.
+    static let collapseBoundaryTolerance: CGFloat = 0.001
 
     static func resolve(
         startWidth: CGFloat, translation: CGFloat, minimumWidth: CGFloat, maximumWidth: CGFloat
     ) -> PaneResizeResolution {
         let targetWidth = startWidth + translation
-        guard targetWidth > minimumWidth - collapseDragThreshold else {
+        let collapseBoundary = minimumWidth - collapseDragThreshold + collapseBoundaryTolerance
+        guard targetWidth > collapseBoundary else {
             return PaneResizeResolution(width: 0, isCollapsed: true)
         }
         return PaneResizeResolution(
