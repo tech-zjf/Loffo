@@ -374,7 +374,7 @@ private actor MarkdownFenceSyntax: TestSyntaxProviding {
     try await settle()
     #expect(state.isPreviewing)
     #expect(editor.enclosingScrollView?.frame.width == available - 320 - sourceChrome)
-    handle.mouseDragged(with: try event(.leftMouseDragged, delta: stop + 20))
+    handle.mouseDragged(with: try event(.leftMouseDragged, delta: stop + 24))
     try await settle()
     #expect(!state.isPreviewing)
     #expect(divider() == nil)
