@@ -80,6 +80,7 @@
 "The opened folder is no longer available." = "The opened folder is no longer available.";
 "The repository branch cannot be read." = "The repository branch cannot be read.";
 "The retained text memory budget is full. Close an unused document and try again." = "The retained text memory budget is full. Close an unused document and try again.";
+"The selected Git reference is no longer available." = "The selected Git reference is no longer available.";
 "The shared processing budget is full. Retry after other work finishes." = "The shared processing budget is full. Retry after other work finishes.";
 "The staging comparison changed. Refresh Changes and select the file again." = "The staging comparison changed. Refresh Changes and select the file again.";
 "The video file changed during preview." = "The video file changed during preview.";

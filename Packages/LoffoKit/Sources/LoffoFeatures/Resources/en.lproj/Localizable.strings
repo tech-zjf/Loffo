@@ -12,6 +12,7 @@
 "Before" = "Before";
 "Before %@" = "Before %@";
 "Before: no final newline" = "Before: no final newline";
+"Branches:" = "Branches:";
 "Caution" = "Caution";
 "Changes" = "Changes";
 "Changes unavailable" = "Changes unavailable";
@@ -131,8 +132,10 @@
 "Select a file" = "Select a file";
 "Select a source file to view its outline." = "Select a source file to view its outline.";
 "Selected" = "Selected";
+"Show All" = "Show All";
 "Show Full File" = "Show Full File";
 "Show Markdown preview" = "Show Markdown preview";
+"Show Remote Branches" = "Show Remote Branches";
 "Show full path" = "Show full path";
 "Showing a partial outline." = "Showing a partial outline.";
 "Showing only the first frame." = "Showing only the first frame.";

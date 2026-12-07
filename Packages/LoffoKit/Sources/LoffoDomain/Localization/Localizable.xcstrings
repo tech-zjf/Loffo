@@ -1091,6 +1091,16 @@
         }
       }
     },
+    "The selected Git reference is no longer available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected Git reference is no longer available."
+          }
+        }
+      }
+    },
     "The retained text memory budget is full. Close an unused document and try again.": {
       "localizations": {
         "en": {

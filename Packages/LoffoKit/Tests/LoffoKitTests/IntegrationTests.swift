@@ -5235,6 +5235,55 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     }
 }
 
+@Test func repositoryHistoryFiltersBranchAndRemoteReferencesWithoutReusingPageTokens() async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("history.swift")
+    try "base\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "base"])
+    let main = String(
+        decoding: try fixture.runCapture(["branch", "--show-current"]), as: UTF8.self
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+
+    try fixture.run(["switch", "-c", "feature"])
+    try "feature\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "feature commit"])
+    try fixture.run(["update-ref", "refs/remotes/origin/feature", "HEAD"])
+
+    try fixture.run(["switch", "--detach", main])
+    try "remote only\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "remote-only commit"])
+    try fixture.run(["update-ref", "refs/remotes/origin/remote-only", "HEAD"])
+    try fixture.run(["switch", main])
+    try "main\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "history.swift"])
+    try fixture.run(["commit", "-qm", "main commit"])
+
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let all = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
+    #expect(
+        Set(all.commits.map(\.subject)) == ["base", "feature commit", "remote-only commit", "main commit"])
+
+    let feature = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30,
+        filter: RepositoryHistoryFilter(referenceName: "refs/heads/feature"))
+    #expect(Set(feature.commits.map(\.subject)) == ["base", "feature commit"])
+
+    let remoteHidden = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30,
+        filter: RepositoryHistoryFilter(showsRemoteBranches: false))
+    #expect(Set(remoteHidden.commits.map(\.subject)) == ["base", "feature commit", "main commit"])
+
+    await #expect(throws: WorkspaceFailure.self) {
+        try await workspace.repositoryHistory(
+            in: fixture.folder.url, revision: all.revision, offset: all.nextOffset, limit: 30,
+            filter: RepositoryHistoryFilter(referenceName: "refs/heads/feature"))
+    }
+}
+
 @Test func repositoryHistoryBoundsLocalReferenceSnapshots() async throws {
     let fixture = try GitFixture()
     let file = fixture.folder.url.appendingPathComponent("history.swift")
@@ -5389,6 +5438,45 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(!model.isGitLogPresented)
     #expect(model.repositoryHistory.isEmpty)
     #expect(model.showsDiff)
+}
+
+@Test @MainActor func repositoryGraphFilterResetsHistoryAndGraphProjection() async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("sample.swift")
+    try "base\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "base commit"])
+    try fixture.run(["branch", "feature"])
+    try "main\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "main commit"])
+    try fixture.run(["switch", "feature"])
+    try "feature\n".write(to: file, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "feature commit"])
+
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(),
+        diff: LineDiff(), observer: ActiveTestObserver())
+    defer { model.close() }
+    await model.open(fixture.folder.url)
+    model.setDiff(true)
+    for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
+    model.setGitLogPresented(true)
+    for _ in 0..<500 where model.repositoryHistory.count != 3 || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(Set(model.repositoryHistory.map(\.subject)) == ["base commit", "main commit", "feature commit"])
+
+    model.setRepositoryHistoryFilter(
+        RepositoryHistoryFilter(referenceName: "refs/heads/feature"))
+    for _ in 0..<500 where model.repositoryHistory.count != 2 || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.repositoryHistoryFilter.referenceName == "refs/heads/feature")
+    #expect(Set(model.repositoryHistory.map(\.subject)) == ["base commit", "feature commit"])
+    #expect(Set(model.graphLayout.rows.keys) == Set(model.repositoryHistory.map(\.id)))
+    #expect(model.repositoryHistoryError == nil)
 }
 
 @Test @MainActor func changesPanelLoadsNextRepositoryHistoryPage() async throws {

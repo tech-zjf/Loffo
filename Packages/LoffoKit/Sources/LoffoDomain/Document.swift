@@ -429,6 +429,21 @@ public protocol WorkspaceHistoryReading: Sendable {
     func repositoryHistory(
         in root: URL, revision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage
+    func repositoryHistory(
+        in root: URL, revision: String?, offset: Int, limit: Int, filter: RepositoryHistoryFilter
+    ) async throws -> RepositoryHistoryPage
+}
+
+extension WorkspaceHistoryReading {
+    /// Providers without reference filtering may serve the default graph but must reject active filters.
+    public func repositoryHistory(
+        in root: URL, revision: String?, offset: Int, limit: Int, filter: RepositoryHistoryFilter
+    ) async throws -> RepositoryHistoryPage {
+        guard filter == RepositoryHistoryFilter() else {
+            throw WorkspaceFailure.unavailable("Repository history is unavailable.")
+        }
+        return try await repositoryHistory(in: root, revision: revision, offset: offset, limit: limit)
+    }
 }
 
 /// Reads the comparison baseline and verifies its policy and revision before use.

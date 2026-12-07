@@ -44,6 +44,7 @@ public enum ChangesIndicator: Equatable {
     @Published private(set) var repositoryHistoryHeadReference: String?
     @Published private(set) var repositoryReferences: [RepositoryReference] = []
     @Published private(set) var repositoryReferencesAreLimited = false
+    @Published private(set) var repositoryHistoryFilter = RepositoryHistoryFilter()
     var repositoryHistoryHead: String? { repositoryHistorySession.headCommit }
     private var repositoryHistoryObservation: AnyCancellable?
     private var isFileHistoryPresented = false
@@ -246,6 +247,7 @@ public enum ChangesIndicator: Equatable {
             self.repositoryHistoryHeadReference = repositoryHistorySession.headReference
             self.repositoryReferences = repositoryHistorySession.references
             self.repositoryReferencesAreLimited = repositoryHistorySession.referencesAreLimited
+            self.repositoryHistoryFilter = repositoryHistorySession.filter
         }
         self.repositoryChangesObservation = repositoryChangesSession.didUpdate.sink {
             [weak self, weak repositoryChangesSession] in
@@ -628,6 +630,11 @@ public enum ChangesIndicator: Equatable {
 
     public func loadMoreRepositoryHistory() {
         loadRepositoryHistory(reset: false)
+    }
+
+    func setRepositoryHistoryFilter(_ filter: RepositoryHistoryFilter) {
+        repositoryHistorySession.setFilter(filter)
+        loadRepositoryHistory(reset: true)
     }
 
     private func resetRepositoryHistory() {

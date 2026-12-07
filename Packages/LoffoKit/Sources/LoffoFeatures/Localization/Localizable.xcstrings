@@ -111,6 +111,16 @@
         }
       }
     },
+    "Branches:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Branches:"
+          }
+        }
+      }
+    },
     "Before": {
       "localizations": {
         "en": {
@@ -1262,12 +1272,32 @@
         }
       }
     },
+    "Show All": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All"
+          }
+        }
+      }
+    },
     "Show Markdown preview": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Show Markdown preview"
+          }
+        }
+      }
+    },
+    "Show Remote Branches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Remote Branches"
           }
         }
       }
