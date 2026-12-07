@@ -25,6 +25,7 @@ import Testing
     let processingAdmission = WorkAdmission(maximumJobs: 1, maximumBytes: 32 * 1_024 * 1_024)
     let quickOpenAdmissionBytes = 32 * 1_024 * 1_024
     let partial = "RepositoryChangesCoordinatorSession.swift"
+    let stagedOnly = "RepositoryStagedOnly.swift"
     let others = (0..<32).map { String(format: "RepositoryHistory%02dCoordinatorSession.swift", $0) }
 
     init() throws {
@@ -33,6 +34,9 @@ import Testing
         try Data("let base = 0\n".utf8).write(to: file)
         try git.run(["add", "--", partial])
         try git.run(["commit", "-m", "baseline"])
+        try Data("let staged = true\n".utf8).write(
+            to: git.folder.url.appendingPathComponent(stagedOnly))
+        try git.run(["add", "--", stagedOnly])
         try Data("let staged = 1\n".utf8).write(to: file)
         try git.run(["add", "--", partial])
         try Data("let working = 2\n".utf8).write(to: file)
@@ -53,6 +57,47 @@ import Testing
             model.staging.selection?.group == .staged && model.staging.presentation?.diff != nil
         }
     }
+}
+
+@Test @MainActor func stagingChangesListUsesOnePathAndKeepsSelectionAcrossComparisonScopes() async throws {
+    let fixture = try StagingKeyboardFixture()
+    let model = fixture.model
+    defer { model.close() }
+    try await fixture.open()
+
+    let stage = model.staging
+    #expect(
+        stage.rows.files.enumerated().allSatisfy {
+            stage.rows.filePositions[$0.element.id] == $0.offset
+        })
+    let rows = stage.rows.files.filter { $0.path == fixture.partial }
+    let row = try #require(rows.first)
+    #expect(rows.count == 1)
+    #expect(row.rowsByGroup[.staged] != nil)
+    #expect(row.rowsByGroup[.unstaged] != nil)
+    #expect(row.statusLabel == "S+U")
+    let untracked = try #require(stage.rows.files.first { $0.rowsByGroup[.untracked] != nil })
+    #expect(untracked.statusLabel.isEmpty)
+
+    let stagedOnlyRow = try #require(stage.rows.searchResult(fixture.stagedOnly, group: .staged))
+    stage.select(stagedOnlyRow)
+    try await waitForStaging("Staged-only file is selected before changing scope") {
+        stage.selection == stagedOnlyRow && stage.presentation?.diff != nil
+    }
+    model.setComparisonScope(.unstaged)
+    try await waitForStaging("Scope change selects the nearest file available in that scope") {
+        stage.selection?.group == .unstaged
+            && stage.rows.files.filter { $0.path == fixture.partial }.count == 1
+            && stage.presentation?.text.contains("let working = 2") == true
+    }
+    model.setComparisonScope(.staged)
+    try await waitForStaging("HEAD to index comparison keeps the same selected path") {
+        stage.selection?.group == .staged
+            && stage.rows.files.filter { $0.path == fixture.partial }.count == 1
+            && stage.presentation?.text.contains("let staged = 1") == true
+    }
+    model.setComparisonScope(nil)
+    #expect(!stage.active)
 }
 
 @Test @MainActor func stagingRetainsChoiceDuringRefreshAndFindsTheNeighborOfARemovedFile() async throws {
@@ -117,7 +162,7 @@ import Testing
         })
     let clip = sidebar.contentView
     let start = clip.convert(
-        CGPoint(x: 60, y: clip.bounds.minY + 4 + 30 + LoffoMetrics.changesRow / 2), to: nil)
+        CGPoint(x: 60, y: clip.bounds.minY + 4 + LoffoMetrics.changesRow / 2), to: nil)
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         let event = try #require(
             NSEvent.mouseEvent(
@@ -148,25 +193,18 @@ import Testing
         }
     }
     try await inspectPath(fixture.partial)
-    try key("\u{F701}", 125)
-    try await Task.sleep(for: .milliseconds(100))
-    try await inspectPath(fixture.partial)
-    #expect(stage.selection?.group == .staged)
-    try key("\r", 36)
-    try await waitForStaging("Return opens the unstaged version of the same path") {
-        stage.selection?.group == .unstaged
-            && descendants(host).compactMap { $0 as? NSTextView }.contains {
-                $0.accessibilityLabel() == "Unstaged, \(fixture.partial)"
-                    && $0.string.contains("let staged = 1") && $0.string.contains("let working = 2")
-            }
+    model.setComparisonScope(.unstaged)
+    try await waitForStaging("Switch to the working-tree version of the same file") {
+        stage.selection?.path == Data(fixture.partial.utf8)
+            && stage.selection?.group == .unstaged
+            && stage.presentation?.text.contains("let working = 2") == true
     }
-    try key("\u{F700}", 126)
-    try await Task.sleep(for: .milliseconds(100))
-    try key("\r", 36)
-    try await waitForStaging("Return to the staged version") {
+    try await inspectPath(fixture.partial)
+    model.setComparisonScope(.staged)
+    try await waitForStaging("Switch back to the HEAD-to-index version") {
         stage.selection?.group == .staged && stage.presentation?.text.contains("let base = 0") == true
     }
-    for _ in 0..<26 {
+    for _ in 0..<25 {
         try key("\u{F701}", 125)
         try await Task.sleep(for: .milliseconds(25))
     }

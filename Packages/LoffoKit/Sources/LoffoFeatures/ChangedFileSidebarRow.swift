@@ -31,6 +31,8 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     let focus: FocusState<ID?>.Binding
     let moveFocus: (Int) -> Void
     let changeKind: FileChangeKind?
+    var statusLabel: String? = nil
+    var statusDescription: String? = nil
     let isSelected: Bool
     let isReviewed: Bool
     var focusChanged: () -> Void = {}
@@ -40,21 +42,22 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
         let selection = L10n.text(isSelected ? "Selected" : "Not selected")
         let change = L10n.text(changeKind?.accessibilityLabel ?? "Modified")
         let review = isReviewed ? ", " + L10n.text("Reviewed") : ""
-        return "\(selection), \(change)\(review)"
+        let status = statusDescription.map { ", " + $0 } ?? ""
+        return "\(selection), \(change)\(status)\(review)"
     }
 
     var body: some View {
         Button {
+            action()
             focus.wrappedValue = id
             focusChanged()
-            action()
         } label: {
             rowContents
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
         .focusable(true)
         .focused(focus, equals: id)
+        .focusEffectDisabled()
         .onKeyPress(.upArrow) {
             moveFocus(-1)
             return .handled
@@ -90,7 +93,7 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             }
         }
         .accessibilityAction(named: Text(L10n.text("Show full path"))) { showsPath = true }
-        .modifier(DelayedPathTooltip(text: path, isPinned: $showsPath))
+        .modifier(PathTooltip(text: path, isPinned: $showsPath))
         .accessibilityLabel(accessibilityName ?? path)
         .accessibilityValue(accessibilityValue)
     }
@@ -100,6 +103,13 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             fileIcon
             ChangedFileTitle(path: path).frame(maxWidth: .infinity, alignment: .leading)
             if isReviewed { reviewMarker }
+            if let statusLabel, !statusLabel.isEmpty {
+                Text(statusLabel)
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(LoffoPalette.secondary)
+                    .help(statusDescription ?? statusLabel)
+                    .accessibilityHidden(true)
+            }
             changeMarker
         }
         .padding(.horizontal, 8)
@@ -119,7 +129,9 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     }
 
     private var selectionBackground: Color {
-        isSelected ? LoffoPalette.selection : .clear
+        if isSelected { return LoffoPalette.selection }
+        if focus.wrappedValue == id { return LoffoPalette.sidebarKeyboardFocus }
+        return .clear
     }
 
     private var changeMarker: some View {

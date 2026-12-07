@@ -21,11 +21,42 @@ struct StagingRow: Identifiable, Sendable {
     var accessibilityName: String { "\(L10n.text(id.group.rawValue)), \(path)" }
 }
 
+struct StagingFileRow: Identifiable, Sendable {
+    let id: Data
+    let path: String
+    let kind: FileChangeKind
+    let rowsByGroup: [StagingGroup: StagingRow.ID]
+
+    var statusLabel: String {
+        if rowsByGroup[.conflicts] != nil || rowsByGroup[.untracked] != nil { return "" }
+        return switch (rowsByGroup[.staged] != nil, rowsByGroup[.unstaged] != nil) {
+        case (true, true): "S+U"
+        case (true, false): "S"
+        case (false, true): "U"
+        case (false, false): ""
+        }
+    }
+
+    var statusDescription: String {
+        if rowsByGroup[.conflicts] != nil { return L10n.text("Conflicts") }
+        if rowsByGroup[.untracked] != nil { return L10n.text("Untracked") }
+        let states = [
+            rowsByGroup[.staged] == nil ? nil : L10n.text("Staged"),
+            rowsByGroup[.unstaged] == nil ? nil : L10n.text("Unstaged"),
+        ].compactMap { $0 }
+        return states.joined(separator: ", ")
+    }
+
+    var accessibilityName: String { "\(statusDescription), \(path)" }
+}
+
 struct StagingRows: Sendable {
     var sections: [StagingGroup: [StagingRow]] = [:]
     var ordered: [StagingRow.ID] = []
     var positions: [StagingRow.ID: Int] = [:]
     var byID: [StagingRow.ID: StagingRow] = [:]
+    var files: [StagingFileRow] = []
+    var filePositions: [Data: Int] = [:]
     var filtered = false
     var searchableFiles = FileListing(files: [], isLimited: false, usesGitIgnore: true)
     private var prefix = Data()
@@ -40,21 +71,21 @@ struct StagingRows: Sendable {
 
     /// Preserve the path across section moves. If it vanished, open the next file in that
     /// section, or its last remaining predecessor. Raw Git bytes also distinguish equivalent Unicode.
-    func selection(afterReplacing previous: StagingRow.ID?) -> StagingRow.ID? {
-        guard let previous else { return ordered.first }
+    func selection(
+        afterReplacing previous: StagingRow.ID?, preferredGroup: StagingGroup? = nil
+    ) -> StagingRow.ID? {
+        guard let previous else {
+            return preferredGroup.flatMap { sections[$0]?.first?.id } ?? ordered.first
+        }
+        if let preferredGroup, let section = sections[preferredGroup], !section.isEmpty {
+            if let samePath = byID[.init(group: preferredGroup, path: previous.path)] {
+                return samePath.id
+            }
+            return nearest(in: section, to: previous.path)
+        }
         if let samePath = preferredRow(path: previous.path, group: previous.group) { return samePath }
         if let section = sections[previous.group], !section.isEmpty {
-            var lower = 0
-            var upper = section.count
-            while lower < upper {
-                let middle = lower + (upper - lower) / 2
-                if section[middle].id.path.lexicographicallyPrecedes(previous.path) {
-                    lower = middle + 1
-                } else {
-                    upper = middle
-                }
-            }
-            return section[min(lower, section.count - 1)].id
+            return nearest(in: section, to: previous.path)
         }
         let groups = StagingGroup.allCases
         if let index = groups.firstIndex(of: previous.group) {
@@ -63,6 +94,38 @@ struct StagingRows: Sendable {
             }
         }
         return ordered.last
+    }
+
+    private func nearest(in section: [StagingRow], to path: Data) -> StagingRow.ID {
+        var lower = 0
+        var upper = section.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if section[middle].id.path.lexicographicallyPrecedes(path) {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        return section[min(lower, section.count - 1)].id
+    }
+
+    /// Preserve the focused path as the unified list moves between comparison scopes.
+    func file(afterReplacing previous: Data?) -> StagingFileRow? {
+        guard let previous else { return files.first }
+        guard !files.isEmpty else { return nil }
+        var lower = 0
+        var upper = files.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if files[middle].id.lexicographicallyPrecedes(previous) {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        if lower < files.count, files[lower].id == previous { return files[lower] }
+        return files[min(lower, files.count - 1)]
     }
 
     func searchResult(_ path: String, group: StagingGroup?) -> StagingRow.ID? {
@@ -105,6 +168,22 @@ struct StagingRows: Sendable {
                 positions[row.id] = ordered.count
                 ordered.append(row.id)
             }
+        }
+        var rowsByPath: [Data: [StagingGroup: StagingRow]] = [:]
+        for row in byID.values {
+            rowsByPath[row.id.path, default: [:]][row.id.group] = row
+        }
+        files.reserveCapacity(rowsByPath.count)
+        for path in rowsByPath.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
+            guard let rows = rowsByPath[path],
+                let primary = [StagingGroup.conflicts, .untracked, .unstaged, .staged]
+                    .compactMap({ rows[$0] }).first
+            else { continue }
+            let rowIDs = rows.mapValues(\.id)
+            let file = StagingFileRow(
+                id: path, path: primary.path, kind: primary.kind, rowsByGroup: rowIDs)
+            filePositions[path] = files.count
+            files.append(file)
         }
         searchableFiles = FileListing(files: searchFiles, isLimited: filtered, usesGitIgnore: true)
     }

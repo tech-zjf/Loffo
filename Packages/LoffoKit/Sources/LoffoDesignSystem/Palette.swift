@@ -9,6 +9,7 @@ public enum LoffoPalette {
     public static let comparisonSurface = Color.white
     public static let accent = Color(red: 1.0, green: 0.38, blue: 0.06)
     public static let selection = ReadingRGB.selection.color
+    public static let sidebarKeyboardFocus = Color(red: 0.93, green: 0.935, blue: 0.945)
     public static let text = Color(red: 0.08, green: 0.08, blue: 0.10)
     public static let secondary = Color(red: 0.42, green: 0.41, blue: 0.43)
     public static let border = Color(red: 0.91, green: 0.90, blue: 0.91)

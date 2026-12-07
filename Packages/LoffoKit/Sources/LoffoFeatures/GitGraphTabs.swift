@@ -55,7 +55,7 @@ struct GitGraphTabs: View {
                     in: RoundedRectangle(cornerRadius: 6))
             }
             .accessibilityAddTraits(documentSelected ? [.isSelected] : [])
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 Button {
                     model.setGitLogPresented(true)
                 } label: {
@@ -63,23 +63,34 @@ struct GitGraphTabs: View {
                         CommitGraphIcon(multicolor: true).frame(width: 15, height: 15)
                         Text(L10n.text("Git Graph"))
                     }
-                    .padding(.leading, 10).padding(.trailing, 4)
-                    .frame(height: 32)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 8)
+                    .frame(height: 32, alignment: .leading)
                     .foregroundStyle(model.isGitLogPresented ? LoffoPalette.text : LoffoPalette.secondary)
-                    .background(
-                        model.isGitLogPresented ? LoffoPalette.selection : .clear,
-                        in: RoundedRectangle(cornerRadius: 6))
                 }
                 .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
+                .buttonStyle(.plain)
                 Button {
                     model.setGitLogPresented(false)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(LoffoPalette.secondary)
-                        .frame(width: 22, height: 26)
-                }.accessibilityLabel(L10n.text("Close Git Graph")).help(L10n.text("Close Git Graph"))
+                        .frame(width: 24, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.text("Close Git Graph"))
+                .help(L10n.text("Close Git Graph"))
             }
+            .padding(.trailing, 2)
+            .frame(minWidth: 124, minHeight: 32, alignment: .leading)
+            .frame(height: 32)
+            .background(
+                model.isGitLogPresented ? LoffoPalette.selection : .clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6))
             Spacer(minLength: 0)
         }.font(.system(size: 11)).buttonStyle(.plain)
             .background(LoffoPalette.sidebarSurface)

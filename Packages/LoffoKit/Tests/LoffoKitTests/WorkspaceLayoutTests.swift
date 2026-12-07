@@ -23,9 +23,9 @@ import Testing
 }
 
 @Test @MainActor func sidebarVisibilityHonorsReducedMotionWithoutChangingNormalTransitions() {
-    let reduced = WorkspaceView.sidebarVisibilityTransaction(reduceMotion: true)
+    let reduced = PaneResize.visibilityTransaction(reduceMotion: true)
     #expect(reduced.animation == nil && reduced.disablesAnimations)
-    let standard = WorkspaceView.sidebarVisibilityTransaction(reduceMotion: false)
+    let standard = PaneResize.visibilityTransaction(reduceMotion: false)
     #expect(standard.animation == .easeInOut(duration: 0.2) && !standard.disablesAnimations)
 }
 
@@ -46,6 +46,20 @@ import Testing
     #expect(atMinimum.width == minimum && !atMinimum.isCollapsed)
     #expect(beforeThreshold.width == minimum && !beforeThreshold.isCollapsed)
     #expect(atThreshold.width == 0 && atThreshold.isCollapsed)
+}
+
+@Test func paneResizeTreatsFractionalDragRoundingAtTheCollapseBoundaryConsistently() {
+    let minimumWidth: CGFloat = 280
+    let startWidth: CGFloat = 546.500_000_000_000_1
+    let justBeforeBoundary = PaneResize.resolve(
+        startWidth: startWidth, translation: -286.25,
+        minimumWidth: minimumWidth, maximumWidth: 800)
+    let atBoundary = PaneResize.resolve(
+        startWidth: startWidth, translation: -286.499_5,
+        minimumWidth: minimumWidth, maximumWidth: 800)
+
+    #expect(!justBeforeBoundary.isCollapsed)
+    #expect(atBoundary.isCollapsed)
 }
 
 @Test func sidebarResizeAccessibilityAdjustmentsRespectWidthBounds() {
@@ -1114,24 +1128,108 @@ private struct LayoutWorkspace: TestWorkspaceReading {
     window.contentView = host
     window.orderBack(nil)
     defer { window.close() }
-    func findText() -> NSTextView? {
-        viewDescendants(host).compactMap { $0 as? NSTextView }.first
+    func findText(matching contents: String) -> NSTextView? {
+        viewDescendants(host).compactMap { $0 as? NSTextView }.first { $0.string == contents }
     }
-    for _ in 0..<200 where findText()?.string != original { try await Task.sleep(for: .milliseconds(5)) }
-    let text = try #require(findText())
+    for _ in 0..<200 where findText(matching: original) == nil {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let text = try #require(findText(matching: original))
     let scroll = try #require(text.enclosingScrollView)
     let originalSelection = (original as NSString).range(of: "value-55")
     text.setSelectedRange(originalSelection)
     window.makeFirstResponder(text)
     EditorSurface.scrollDocument(in: scroll, to: CGPoint(x: 0, y: 900))
     host.rootView = document(true)
-    for _ in 0..<200 where findText() != nil { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(findText() == nil)
+    for _ in 0..<200 where findText(matching: original) != nil {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(findText(matching: original) == nil)
     presentation = CodePresentation(text: updated)
     host.rootView = document(false)
-    for _ in 0..<200 where findText()?.string != updated { try await Task.sleep(for: .milliseconds(5)) }
-    let restored = try #require(findText())
-    #expect(restored.selectedRange() == (updated as NSString).range(of: "value-55"))
+    let expectedSelection = (updated as NSString).range(of: "value-55")
+    func restoredStateIsReady(_ text: NSTextView?) -> Bool {
+        guard let text else { return false }
+        return text.string == updated
+            && text.selectedRange() == expectedSelection
+            && text.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line
+            && window.firstResponder === text
+    }
+    for _ in 0..<200 where !restoredStateIsReady(findText(matching: updated)) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let restored = try #require(findText(matching: updated))
+    #expect(restored.selectedRange() == expectedSelection)
     #expect(restored.enclosingScrollView?.contentView.bounds.minY == 900 + LoffoMetrics.line)
     #expect(window.firstResponder === restored)
+}
+
+@Test @MainActor func fileTreeFocusStaysInsideIndentedRowWithoutBlueOutline() async throws {
+    if !NSApplication.shared.isRunning { NSApplication.shared.finishLaunching() }
+    let fixture = try TemporaryFolder()
+    let path = "Sources/Nested/Reader.swift"
+    let model = WorkspaceModel(
+        workspace: LayoutWorkspace(path: path), syntax: TreeSyntax(),
+        diff: LineDiff(), observer: FileWatchHub())
+    let host = NSHostingView(
+        rootView: WorkspaceSidebar(
+            model: model, filter: .constant(""), isCollapsed: false, openFile: { model.select($0) }
+        )
+        .environment(\.accessibilityEnabled, true))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: .aqua)
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    defer {
+        model.close()
+        window.close()
+    }
+    let queriedWindow = await Task.detached {
+        var windows: CFTypeRef?
+        return AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &windows) == .success
+    }.value
+    try #require(queriedWindow)
+    await model.open(fixture.url)
+    model.select(path)
+    for _ in 0..<200 where fileTreeButton(host, path: "Sources/Nested") == nil {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let row = try #require(fileTreeButton(host, path: "Sources/Nested"))
+    try #require(row.accessibilityPerformPress?() == true)
+    for _ in 0..<10 {
+        host.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+    let screenFrame = try #require(row.accessibilityFrame?())
+    let frame = host.convert(window.convertFromScreen(screenFrame), from: nil)
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+    func sample(_ point: CGPoint) throws -> NSColor {
+        try #require(bitmap.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?.usingColorSpace(.sRGB))
+    }
+    let focus = try sample(CGPoint(x: frame.maxX - 12, y: frame.midY))
+    let indentation = try sample(CGPoint(x: frame.minX + 8, y: frame.midY))
+    #expect(abs(focus.redComponent - 0.93) < 0.02)
+    #expect(indentation.redComponent > focus.redComponent + 0.02)
+    var bluePixels = 0
+    let region = frame.insetBy(dx: -4, dy: -4).intersection(host.bounds)
+    for y in Int(region.minY * scale)..<Int(region.maxY * scale) {
+        for x in Int(region.minX * scale)..<Int(region.maxX * scale) {
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.blueComponent > 0.85, color.redComponent < 0.75,
+                color.greenComponent > 0.5, color.blueComponent - color.redComponent > 0.18
+            {
+                bluePixels += 1
+            }
+        }
+    }
+    #expect(bluePixels == 0, "System focus outline must not cover the row or its indentation")
+    #expect(model.selected == path, "Moving directory focus must not change the selected document")
 }

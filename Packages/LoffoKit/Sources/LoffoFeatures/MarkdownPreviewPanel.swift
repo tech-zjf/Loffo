@@ -6,6 +6,7 @@ struct MarkdownPreviewPanel: View {
     let presentation: CodePresentation
     let parser: any MarkdownPreviewing
     let isWindowVisible: Bool
+    var syntax: (any SyntaxProviding)?
 
     private enum Result {
         case preview(MarkdownPreview)
@@ -27,32 +28,37 @@ struct MarkdownPreviewPanel: View {
             if let rendered, rendered.source == source {
                 switch rendered.result {
                 case .preview(let preview):
-                    LoffoScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(preview.rows.indices, id: \.self) { index in
-                                MarkdownPreviewRowView(
-                                    row: preview.rows[index],
-                                    previous: index > 0 ? preview.rows[index - 1] : nil,
-                                    next: index + 1 < preview.rows.count ? preview.rows[index + 1] : nil)
+                    GeometryReader { geometry in
+                        let layout = MarkdownPreviewLayout(width: geometry.size.width)
+                        LoffoScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(preview.rows.indices, id: \.self) { index in
+                                    MarkdownPreviewRowView(
+                                        row: preview.rows[index],
+                                        previous: index > 0 ? preview.rows[index - 1] : nil,
+                                        next: index + 1 < preview.rows.count ? preview.rows[index + 1] : nil,
+                                        syntax: syntax, isWindowVisible: isWindowVisible)
+                                }
                             }
+                            .padding(.horizontal, layout.horizontal)
+                            .padding(.top, layout.top)
+                            .padding(.bottom, layout.bottom)
+                            .frame(maxWidth: layout.maximumPaperWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: 640, alignment: .leading)
-                        .padding(.horizontal, MarkdownPreviewSpacing.pageHorizontal)
-                        .padding(.top, MarkdownPreviewSpacing.pageTop)
-                        .padding(.bottom, MarkdownPreviewSpacing.pageBottom)
-                        .frame(maxWidth: .infinity)
+                        .textSelection(.enabled)
+                        .environment(
+                            \.openURL,
+                            OpenURLAction { url in
+                                guard let scheme = url.scheme?.lowercased(),
+                                    ["http", "https"].contains(scheme),
+                                    let host = url.host, !host.isEmpty
+                                else { return .discarded }
+                                return .systemAction
+                            }
+                        )
+                        .accessibilityIdentifier("markdown-preview-content")
                     }
-                    .textSelection(.enabled)
-                    .environment(
-                        \.openURL,
-                        OpenURLAction { url in
-                            guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-                                let host = url.host, !host.isEmpty
-                            else { return .discarded }
-                            return .systemAction
-                        }
-                    )
-                    .accessibilityIdentifier("markdown-preview-content")
                 case .limited, .unavailable:
                     let title = L10n.text(
                         rendered.result.isLimited

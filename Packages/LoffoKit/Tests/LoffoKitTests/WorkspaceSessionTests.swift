@@ -153,6 +153,15 @@ private actor SessionWorkspace: TestWorkspaceReading {
     }
 }
 
+@Test func historyProvidersRejectReferenceFiltersWhenTheyDoNotImplementThem() async throws {
+    let workspace = SessionWorkspace()
+    await #expect(throws: WorkspaceFailure.self) {
+        try await workspace.repositoryHistory(
+            in: URL(fileURLWithPath: "/project"), revision: nil, offset: 0, limit: 30,
+            filter: RepositoryHistoryFilter(referenceName: "refs/heads/feature"))
+    }
+}
+
 @MainActor private final class WorkspaceSessionReferences {
     weak var fileHistory: FileHistorySession?
     weak var repositoryHistory: RepositoryHistorySession?

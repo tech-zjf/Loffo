@@ -44,6 +44,7 @@ public enum ChangesIndicator: Equatable {
     @Published private(set) var repositoryHistoryHeadReference: String?
     @Published private(set) var repositoryReferences: [RepositoryReference] = []
     @Published private(set) var repositoryReferencesAreLimited = false
+    @Published private(set) var repositoryHistoryFilter = RepositoryHistoryFilter()
     var repositoryHistoryHead: String? { repositoryHistorySession.headCommit }
     private var repositoryHistoryObservation: AnyCancellable?
     private var isFileHistoryPresented = false
@@ -127,8 +128,7 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var isPreparingSideBySide = false
     @Published public private(set) var sideBySidePreparationError: String?
     public private(set) var sideBySideEnabled = false
-    private var sideBySideWorker: Task<Void, Never>?
-    private var sideBySideRequest = UUID()
+    private let sideBySideSession: SideBySideProjectionSession
     private var openingTask: Task<Void, Never>?
     private var openingWorkspaceEpoch: UUID?
     private var openingNeedsRescan = false
@@ -140,6 +140,7 @@ public enum ChangesIndicator: Equatable {
     private let diff: any DiffComputing
     private let fileLoadSession: WorkspaceFileLoadSession
     private let baselineAdmission: WorkAdmission
+    private let retainedBytes: RetainedByteLedger
     let staging: StagingSession
     private var stagingObservation: AnyCancellable?
     private let projectionWork: ProjectionWork
@@ -189,6 +190,7 @@ public enum ChangesIndicator: Equatable {
         videoPreviewProvider: (any VideoPreviewProviding)? = nil,
         appReadAdmission: WorkAdmission = WorkAdmission(maximumJobs: 4, maximumBytes: 4),
         baselineAdmission: WorkAdmission = WorkAdmission(maximumJobs: 8, maximumBytes: 64 * 1_024 * 1_024),
+        retainedBytes: RetainedByteLedger = RetainedByteLedger(),
         processingAdmission: WorkAdmission = WorkAdmission(),
         navigationIndices: NavigationIndexStore? = nil,
         editorContentIndexCache: EditorContentIndexCache? = nil,
@@ -210,6 +212,7 @@ public enum ChangesIndicator: Equatable {
         self.fileLoadSession = WorkspaceFileLoadSession(
             workspace: workspace, videoProvider: videoPreviewProvider, appAdmission: appReadAdmission)
         self.baselineAdmission = baselineAdmission
+        self.retainedBytes = retainedBytes
         self.thumbnailDisplay = thumbnailDisplay ?? ThumbnailDisplayStore(admission: processingAdmission)
         self.processingAdmission = processingAdmission
         self.navigationIndices = navigationIndices ?? NavigationIndexStore(admission: processingAdmission)
@@ -219,6 +222,7 @@ public enum ChangesIndicator: Equatable {
         self.outlineProjectionCache = outlineProjectionCache
         let projectionWork = ProjectionWork(admission: processingAdmission)
         self.projectionWork = projectionWork
+        self.sideBySideSession = SideBySideProjectionSession(work: projectionWork)
         let fileHistorySession = FileHistorySession(workspace: workspace, previewCache: previews)
         self.fileHistorySession = fileHistorySession
         let repositoryHistorySession = RepositoryHistorySession(
@@ -243,6 +247,7 @@ public enum ChangesIndicator: Equatable {
             self.repositoryHistoryHeadReference = repositoryHistorySession.headReference
             self.repositoryReferences = repositoryHistorySession.references
             self.repositoryReferencesAreLimited = repositoryHistorySession.referencesAreLimited
+            self.repositoryHistoryFilter = repositoryHistorySession.filter
         }
         self.repositoryChangesObservation = repositoryChangesSession.didUpdate.sink {
             [weak self, weak repositoryChangesSession] in
@@ -459,9 +464,7 @@ public enum ChangesIndicator: Equatable {
             return
         }
         releaseVideoPreview()
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
+        sideBySideSession.cancel()
         isPreparingSideBySide = false
         sideBySidePreparationError = nil
         supersedeWorker()
@@ -629,6 +632,11 @@ public enum ChangesIndicator: Equatable {
         loadRepositoryHistory(reset: false)
     }
 
+    func setRepositoryHistoryFilter(_ filter: RepositoryHistoryFilter) {
+        repositoryHistorySession.setFilter(filter)
+        loadRepositoryHistory(reset: true)
+    }
+
     private func resetRepositoryHistory() {
         repositoryHistorySession.reset()
     }
@@ -681,27 +689,44 @@ public enum ChangesIndicator: Equatable {
         }
     #endif
 
-    public func setStagingPresented(_ enabled: Bool) {
-        guard enabled != staging.active, showsDiff else { return }
-        showDocumentTab()
-        if enabled, let previewWorkspace, staging.reader != nil {
-            supersedeWorker()
-            invalidateComparisonWork()
-            cancelRefinement()
-            isUpdating = false
-            staging.open(previewWorkspace)
-        } else {
-            staging.close()
-            refresh(immediate: true)
+    var comparisonScope: StagingGroup? {
+        guard staging.active else { return nil }
+        return staging.selection?.group ?? staging.preferredGroup ?? .staged
+    }
+
+    func setComparisonScope(_ group: StagingGroup?) {
+        guard showsDiff else { return }
+        if let group {
+            guard group == .staged || group == .unstaged,
+                let previewWorkspace, staging.reader != nil
+            else { return }
+            showDocumentTab()
+            if staging.active {
+                staging.setPreferredScope(
+                    group, path: staging.selection.flatMap { staging.rows.byID[$0]?.path } ?? selected)
+            } else {
+                supersedeWorker()
+                invalidateComparisonWork()
+                cancelRefinement()
+                isUpdating = false
+                staging.open(previewWorkspace, preferredPath: selected, preferredGroup: group)
+            }
+            return
         }
+        guard staging.active else { return }
+        showDocumentTab()
+        staging.close()
+        refresh(immediate: true)
+    }
+
+    public func setStagingPresented(_ enabled: Bool) {
+        setComparisonScope(enabled ? .staged : nil)
     }
 
     public func setDiff(_ enabled: Bool) {
         guard folderOpenError == nil, showsDiff != enabled else { return }
         supersedeWorker()
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
+        sideBySideSession.cancel()
         isPreparingSideBySide = false
         sideBySidePreparationError = nil
         if !enabled { staging.close() }
@@ -722,9 +747,7 @@ public enum ChangesIndicator: Equatable {
         guard sideBySideEnabled != enabled else { return }
         staging.setSplit(enabled)
         sideBySideEnabled = enabled
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
+        sideBySideSession.cancel()
         isPreparingSideBySide = false
         sideBySidePreparationError = nil
         guard let current = presentation, showsDiff else { return }
@@ -750,41 +773,25 @@ public enum ChangesIndicator: Equatable {
             let stamp = gate.accepted
         else { return }
         guard let cacheGeneration = previews.generation(for: previewWorkspace) else { return }
-        let request = sideBySideRequest
         let intent = gate.intent
         let generation = refreshGeneration
         let presentationID = current.id
-        let projectionWork = projectionWork
         isPreparingSideBySide = true
         sideBySidePreparationError = nil
-        sideBySideWorker = Task { [weak self] in
-            do {
-                let cost =
-                    8 * 1_024 * 1_024 + comparisonSyntax.inputBytes * 4
-                    + result.lines.count * 192 + comparisonSyntax.estimatedSpanBytes
-                let projection = try await projectionWork.run(bytes: cost) {
-                    try SideBySideProjection.cancellable(
-                        result: result, beforeSyntax: comparisonSyntax.before.spans,
-                        afterSyntax: comparisonSyntax.after.spans)
-                }
-                guard let self, !Task.isCancelled, self.sideBySideEnabled, self.showsDiff,
-                    self.sideBySideRequest == request, self.gate.intent == intent,
-                    self.refreshGeneration == generation, self.presentation?.id == presentationID
-                else { return }
+        sideBySideSession.prepare(result: result, syntax: comparisonSyntax) { [weak self] result in
+            guard let self, self.sideBySideEnabled, self.showsDiff,
+                self.gate.intent == intent, self.refreshGeneration == generation,
+                self.presentation?.id == presentationID
+            else { return }
+            switch result {
+            case .success(let projection):
                 self.presentation = current.withSideBySide(projection)
                 self.isPreparingSideBySide = false
-                self.sideBySideWorker = nil
                 self.cachePresentation(
                     path: selected, version: stamp.contentVersion, generation: cacheGeneration)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard let self, !Task.isCancelled, self.sideBySideRequest == request,
-                    self.gate.intent == intent, self.presentation?.id == presentationID
-                else { return }
+            case .failure(let message):
                 self.isPreparingSideBySide = false
-                self.sideBySideWorker = nil
-                self.sideBySidePreparationError = error.localizedDescription
+                self.sideBySidePreparationError = message
             }
         }
     }
@@ -814,9 +821,7 @@ public enum ChangesIndicator: Equatable {
             releaseVideoPreview()
             filePreview = .none
         }
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
+        sideBySideSession.cancel()
         isPreparingSideBySide =
             sideBySideEnabled && showsDiff
             && presentation?.diff != nil && presentation?.sideBySide == nil
@@ -983,7 +988,9 @@ public enum ChangesIndicator: Equatable {
                     confirmComparison(
                         path: selected, head: revision, content: snapshot.version, generation: generation)
                     publishValidatedRefinement(path: selected, cacheGeneration: cacheGeneration)
-                    if isPreparingSideBySide, sideBySideWorker == nil { prepareSideBySideProjection() }
+                    if isPreparingSideBySide, !sideBySideSession.isRunning {
+                        prepareSideBySideProjection()
+                    }
                     return
                 }
                 cancelRefinement()
@@ -1014,7 +1021,8 @@ public enum ChangesIndicator: Equatable {
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }
-                    base = try await BaselineSnapshot.capture(input, work: projectionWork)
+                    base = try await BaselineSnapshot.capture(
+                        input, work: projectionWork, retainedBytes: retainedBytes)
                     guard gate.intent == intent, refreshGeneration == generation,
                         comparisonValidation == validation
                     else { return }
@@ -1265,9 +1273,7 @@ public enum ChangesIndicator: Equatable {
                 gate.accept(.init(intent: stamp.intent, contentVersion: stamp.contentVersion, refinement: 1))
             else { return }
         }
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
+        sideBySideSession.cancel()
         presentation = result.presentation
         isPreparingSideBySide = sideBySideEnabled
         cachePresentation(path: path, version: stamp.contentVersion, generation: cacheGeneration)
@@ -1817,9 +1823,7 @@ public enum ChangesIndicator: Equatable {
         openingTask = nil
         monitoringRetry?.cancel()
         monitoringRetry = nil
-        sideBySideWorker?.cancel()
-        sideBySideWorker = nil
-        sideBySideRequest = UUID()
+        sideBySideSession.cancel()
         isPreparingSideBySide = false
         sideBySidePreparationError = nil
         comparisonWorker?.cancel()

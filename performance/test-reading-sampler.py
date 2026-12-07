@@ -94,10 +94,11 @@ class ReadingSamplerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     resolve_benchmark_display("window-probe", 1)
 
-    def test_display_selection_reports_unavailable_console_without_starting_a_trial(self):
+    def test_display_selection_reports_unknown_console_state_without_claiming_screen_is_locked(self):
         failure = subprocess.CalledProcessError(2, ["window-probe", "--display-geometry"])
         with patch("reading_fixture.subprocess.check_output", side_effect=failure):
-            with self.assertRaisesRegex(ValueError, "console session is unavailable or locked"):
+            with self.assertRaisesRegex(ValueError,
+                                        "interactive console session; lock state is unknown and no trial was started"):
                 resolve_benchmark_display("window-probe", 1)
 
     def test_competitor_cli_refuses_ambiguous_display_before_creating_trial_or_launching(self):

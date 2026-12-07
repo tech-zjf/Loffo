@@ -51,16 +51,6 @@
         }
       }
     },
-    "Another process owns the Git index lock.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Another process owns the Git index lock."
-          }
-        }
-      }
-    },
     "CRLF/CR comparison is not yet validated. Use Files to read this document.": {
       "localizations": {
         "en": {
@@ -137,16 +127,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Git exceeded the prototype's time or output budget."
-          }
-        }
-      }
-    },
-    "Git index lock ownership could not be verified.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git index lock ownership could not be verified."
           }
         }
       }
@@ -1111,12 +1091,22 @@
         }
       }
     },
-    "The open-document memory budget is full. Close an unused document and try again.": {
+    "The selected Git reference is no longer available.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The open-document memory budget is full. Close an unused document and try again."
+            "value": "The selected Git reference is no longer available."
+          }
+        }
+      }
+    },
+    "The retained text memory budget is full. Close an unused document and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The retained text memory budget is full. Close an unused document and try again."
           }
         }
       }

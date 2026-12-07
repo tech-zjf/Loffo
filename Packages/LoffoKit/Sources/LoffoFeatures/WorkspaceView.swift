@@ -18,6 +18,7 @@ public struct WorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var model: WorkspaceModel
     private let markdown: (any MarkdownPreviewing)?
+    private let markdownSyntax: (any SyntaxProviding)?
     @AppStorage("Loffo.diffDisplayMode.sideBySide") private var usesSideBySideDiff = false
     @State private var showsMarkdownPreview = false
     @State private var isWindowVisible = true
@@ -39,10 +40,14 @@ public struct WorkspaceView: View {
     @State private var isFileNameHovered = false
     @StateObject private var copyPathFeedback = CopyPathFeedback()
     @FocusState private var copyPathFocused: Bool
-    public init(model: WorkspaceModel, markdown: (any MarkdownPreviewing)? = nil) {
+    public init(
+        model: WorkspaceModel, markdown: (any MarkdownPreviewing)? = nil,
+        markdownSyntax: (any SyntaxProviding)? = nil
+    ) {
         self.model = model
         self.editorThemes = model.editorThemes
         self.markdown = markdown
+        self.markdownSyntax = markdownSyntax
     }
 
     private var editorCornerRadius: CGFloat {
@@ -156,20 +161,14 @@ public struct WorkspaceView: View {
         if !collapse { model.setDiff(diff) }
     }
 
-    static func sidebarVisibilityTransaction(reduceMotion: Bool) -> Transaction {
-        var transaction = Transaction(animation: reduceMotion ? nil : .easeInOut(duration: 0.2))
-        transaction.disablesAnimations = reduceMotion
-        return transaction
-    }
-
     private func setSidebarCollapsed(_ collapsed: Bool) {
         guard collapsed != isSidebarCollapsed else { return }
-        withTransaction(Self.sidebarVisibilityTransaction(reduceMotion: reduceMotion)) {
+        withTransaction(PaneResize.visibilityTransaction(reduceMotion: reduceMotion)) {
             isSidebarCollapsed = collapsed
         }
     }
 
-    private func applySidebarResize(_ resolution: SidebarResizeResolution) {
+    private func applySidebarResize(_ resolution: PaneResizeResolution) {
         setSidebarCollapsed(resolution.isCollapsed)
         if !resolution.isCollapsed { sidebarWidth = resolution.width }
     }
@@ -524,6 +523,7 @@ public struct WorkspaceView: View {
                 } else if canPreviewMarkdown, let markdown {
                     MarkdownDocumentSurface(
                         presentation: presentation, parser: markdown, isPreviewing: $showsMarkdownPreview,
+                        syntax: markdownSyntax,
                         isWindowVisible: isWindowVisible, navigationID: model.navigation?.id
                     ) { session in
                         VStack(spacing: 0) {
@@ -991,7 +991,7 @@ private struct BrandMark: View {
     }
 }
 
-struct DelayedPathTooltip: ViewModifier {
+struct PathTooltip: ViewModifier {
     let text: String
     @Binding var isPinned: Bool
 
@@ -999,71 +999,33 @@ struct DelayedPathTooltip: ViewModifier {
         self.text = text
         _isPinned = isPinned
     }
-    @State private var isHovering = false
-    @State private var isHoveringTooltip = false
-    @State private var isVisible = false
-    @State private var showTask: Task<Void, Never>?
-    @State private var dismissTask: Task<Void, Never>?
+    @State private var isSmokePresented = false
 
     func body(content: Content) -> some View {
         content
-            .onHover { hovering in
-                isHovering = hovering
-                showTask?.cancel()
-                dismissTask?.cancel()
-                guard hovering else {
-                    scheduleDismiss()
-                    return
-                }
-                guard !isVisible else { return }
-                showTask = Task { @MainActor in
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    guard !Task.isCancelled, isHovering else { return }
-                    isVisible = true
-                }
-            }
+            .help(text)
             .loffoPopover(
                 isPresented: presentation, arrowEdge: .trailing, accessibilityTitle: text,
                 cornerRadius: 7
             ) {
                 PathTooltipCard(text: text)
-                    .onHover { hovering in
-                        isHoveringTooltip = hovering
-                        dismissTask?.cancel()
-                        if !hovering { scheduleDismiss() }
-                    }
-            }
-            .onChange(of: isVisible) {
-                if !isVisible { isHoveringTooltip = false }
             }
             .onAppear {
                 #if DEBUG
                     if ProcessInfo.processInfo.environment["LOFFO_SMOKE_TOOLTIP"] == text {
-                        isVisible = true
+                        isSmokePresented = true
                     }
                 #endif
-            }
-            .onDisappear {
-                showTask?.cancel()
-                dismissTask?.cancel()
             }
     }
 
     private var presentation: Binding<Bool> {
         Binding(
-            get: { isVisible || isPinned },
+            get: { isSmokePresented || isPinned },
             set: { visible in
-                isVisible = visible
+                isSmokePresented = visible
                 if !visible { isPinned = false }
             })
-    }
-
-    private func scheduleDismiss() {
-        dismissTask?.cancel()
-        dismissTask = Task { @MainActor in
-            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            if !isHovering && !isHoveringTooltip { isVisible = false }
-        }
     }
 }
 

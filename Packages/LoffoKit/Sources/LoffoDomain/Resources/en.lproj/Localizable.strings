@@ -75,11 +75,12 @@
 "The media read lease has been closed." = "The media read lease has been closed.";
 "The media reader requested an oversized byte range." = "The media reader requested an oversized byte range.";
 "The media reader requested bytes past the end of the file." = "The media reader requested bytes past the end of the file.";
-"The open-document memory budget is full. Close an unused document and try again." = "The open-document memory budget is full. Close an unused document and try again.";
 "The opened folder changed after it was selected." = "The opened folder changed after it was selected.";
 "The opened folder changed while it was being opened." = "The opened folder changed while it was being opened.";
 "The opened folder is no longer available." = "The opened folder is no longer available.";
 "The repository branch cannot be read." = "The repository branch cannot be read.";
+"The retained text memory budget is full. Close an unused document and try again." = "The retained text memory budget is full. Close an unused document and try again.";
+"The selected Git reference is no longer available." = "The selected Git reference is no longer available.";
 "The shared processing budget is full. Retry after other work finishes." = "The shared processing budget is full. Retry after other work finishes.";
 "The staging comparison changed. Refresh Changes and select the file again." = "The staging comparison changed. Refresh Changes and select the file again.";
 "The video file changed during preview." = "The video file changed during preview.";

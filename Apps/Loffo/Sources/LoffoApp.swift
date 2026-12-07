@@ -89,7 +89,8 @@ import SwiftUI
     }
 
     fileprivate func cycleResources() async -> [String: Int] {
-        [
+        let retained = await retainedByteLedger.metrics
+        return [
             "fileSubscriptions": watcher.subscriptionCount,
             "repositorySubscriptions": watcher.repositorySubscriptionCount,
             "processingJobs": await processingAdmission.activeJobs,
@@ -110,8 +111,11 @@ import SwiftUI
             "editorIndexEntries": await editorContentIndexCache.cachedEntryCount,
             "outlineProjectionBytes": await outlineProjectionCache.cachedEstimatedBytes,
             "outlineProjectionEntries": await outlineProjectionCache.cachedEntryCount,
-            "retainedSnapshotBytes": await retainedByteLedger.estimatedBytes,
-            "retainedSnapshotLeases": await retainedByteLedger.reservationCount,
+            "retainedSnapshotBytes": retained.snapshotBytes,
+            "retainedSnapshotLeases": retained.snapshotReservations,
+            "retainedBaselineBytes": retained.baselineBytes,
+            "retainedBaselineLeases": retained.baselineReservations,
+            "retainedTextBytes": retained.estimatedBytes,
         ]
     }
 
@@ -124,8 +128,7 @@ import SwiftUI
             let admittedJobs = await processingAdmission.activeJobs
             let admittedBytes = await processingAdmission.admittedBytes
             let queuedJobs = await processingAdmission.queuedJobs
-            let retainedSnapshotBytes = await retainedByteLedger.estimatedBytes
-            let retainedSnapshotLeases = await retainedByteLedger.reservationCount
+            let retained = await retainedByteLedger.metrics
             return [
                 "previewBytes": previews.bytes + previews.imageBytes + previews.pdfBytes
                     + previews.cachedRevisionBytes,
@@ -142,8 +145,11 @@ import SwiftUI
                 "processingActiveJobs": admittedJobs, "processingAdmittedBytes": admittedBytes,
                 "processingQueuedJobs": queuedJobs,
                 "snapshotBytes": snapshotBytes, "syntaxTree": treeCount,
-                "retainedSnapshotBytes": retainedSnapshotBytes,
-                "retainedSnapshotLeases": retainedSnapshotLeases,
+                "retainedSnapshotBytes": retained.snapshotBytes,
+                "retainedSnapshotLeases": retained.snapshotReservations,
+                "retainedBaselineBytes": retained.baselineBytes,
+                "retainedBaselineLeases": retained.baselineReservations,
+                "retainedTextBytes": retained.estimatedBytes,
                 "syntaxProjectionBytes": syntaxBytes, "syntaxProjectionEntries": syntaxEntries,
             ]
         }
@@ -196,6 +202,7 @@ private struct WindowRoot: View {
                 observer: services.watcher, previews: services.previews,
                 videoPreviewProvider: services.videoPreview,
                 appReadAdmission: services.readAdmission, baselineAdmission: services.baselineAdmission,
+                retainedBytes: services.retainedByteLedger,
                 processingAdmission: services.processingAdmission,
                 navigationIndices: services.navigationIndices,
                 editorContentIndexCache: services.editorContentIndexCache,
@@ -203,7 +210,7 @@ private struct WindowRoot: View {
                 thumbnailDisplay: services.thumbnailDisplay, editorThemes: services.editorThemes))
     }
     var body: some View {
-        WorkspaceView(model: model, markdown: services.markdown).background {
+        WorkspaceView(model: model, markdown: services.markdown, markdownSyntax: services.syntax).background {
             if BenchmarkProbe.enabled { BenchmarkWindowBinding(model: model) }
         }.task { [services] in
             let args = ProcessInfo.processInfo.arguments

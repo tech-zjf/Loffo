@@ -123,6 +123,43 @@ public final class GitRunner: Sendable {
         }
     }
 
+    /// Runs an index-only mutation from a pinned git directory. The callback is invoked only after
+    /// this Git process is verified as the writer of `index.lock`; it must revalidate the confirmed
+    /// preimage and return the complete NUL-terminated `--index-info` record.
+    func updatePinnedIndex(
+        in repository: PinnedGitRepositoryDirectories,
+        onFirstWrite: @escaping @Sendable () -> Void = {},
+        recordAfterLock: @escaping @Sendable (pid_t, URL) throws -> Data
+    ) async throws -> CommandOutput {
+        try Task.checkCancellation()
+        let environment = processEnvironment.merging([
+            "GIT_DIR": ".",
+            "GIT_COMMON_DIR": repository.commonDirectory.aliasURL.path,
+            "GIT_INDEX_FILE": repository.gitDirectory.aliasURL.appendingPathComponent("index").path,
+        ]) { _, value in value }
+        let executable = try await resolvedExecutable(environment: environment)
+        let timeoutNanoseconds = timeoutNanoseconds
+        return try await work.runFinishingCancellable { isCancelled in
+            _ = repository.worktree.identity
+            let gitDirectory = repository.gitDirectory
+            let lockURL = gitDirectory.aliasURL.appendingPathComponent("index.lock")
+            let input = GitProcessInput(
+                waitingForLockAt: lockURL, onFirstWrite: onFirstWrite
+            ) { processID, lockedPath in
+                guard GitIndexLockOwnership.inspect(processID: processID, lockURL: lockedPath) == .owned
+                else {
+                    throw WorkspaceFailure.unavailable("Git index lock ownership could not be verified.")
+                }
+                return try recordAfterLock(processID, lockedPath)
+            }
+            return try IsolatedGitProcess.run(
+                executable: executable, root: gitDirectory.aliasURL,
+                arguments: Self.baseArguments + ["update-index", "-z", "--index-info"],
+                environment: environment, limit: 64 * 1_024, input: input,
+                timeoutNanoseconds: timeoutNanoseconds, isCancelled: isCancelled)
+        }
+    }
+
     enum ChangeScope {
         case readable, filtered
 

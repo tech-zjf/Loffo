@@ -12,6 +12,8 @@
 "Before" = "Before";
 "Before %@" = "Before %@";
 "Before: no final newline" = "Before: no final newline";
+"Branches:" = "Branches:";
+"Caution" = "Caution";
 "Changes" = "Changes";
 "Changes unavailable" = "Changes unavailable";
 "Checking for changes" = "Checking for changes";
@@ -26,9 +28,12 @@
 "Compare files to HEAD" = "Compare files to HEAD";
 "Compare revisions" = "Compare revisions";
 "Comparison unavailable" = "Comparison unavailable";
+"Completed task" = "Completed task";
 "Conflicted" = "Conflicted";
 "Conflicts" = "Conflicts";
 "Copied" = "Copied";
+"Copy" = "Copy";
+"Copy code" = "Copy code";
 "Copy commit ID" = "Copy commit ID";
 "Copy path" = "Copy path";
 "Could not import theme" = "Could not import theme";
@@ -59,6 +64,8 @@
 "Image preview" = "Image preview";
 "Image preview unavailable" = "Image preview unavailable";
 "Import Editor Theme…" = "Import Editor Theme…";
+"Important" = "Important";
+"Incomplete task" = "Incomplete task";
 "Index → Working Tree" = "Index → Working Tree";
 "Initial → Working tree" = "Initial → Working tree";
 "Large rewrite · coarse comparison" = "Large rewrite · coarse comparison";
@@ -88,6 +95,7 @@
 "No reviewable changes" = "No reviewable changes";
 "Not reviewed" = "Not reviewed";
 "Not selected" = "Not selected";
+"Note" = "Note";
 "OK" = "OK";
 "Only commits reachable from the first %ld references are included." = "Only commits reachable from the first %ld references are included.";
 "Only the latest %ld commits are shown." = "Only the latest %ld commits are shown.";
@@ -102,6 +110,7 @@
 "PDF preview unavailable" = "PDF preview unavailable";
 "Paths with Git filters are excluded from Changes." = "Paths with Git filters are excluded from Changes.";
 "Pause video" = "Pause video";
+"Plain text" = "Plain text";
 "Play video" = "Play video";
 "Preparing Markdown preview…" = "Preparing Markdown preview…";
 "Preparing side-by-side diff…" = "Preparing side-by-side diff…";
@@ -112,6 +121,7 @@
 "Reload Changes" = "Reload Changes";
 "Reload File and Baseline" = "Reload File and Baseline";
 "Renamed" = "Renamed";
+"Resize Markdown preview" = "Resize Markdown preview";
 "Resize changes panel" = "Resize changes panel";
 "Resize sidebar" = "Resize sidebar";
 "Review" = "Review";
@@ -122,8 +132,10 @@
 "Select a file" = "Select a file";
 "Select a source file to view its outline." = "Select a source file to view its outline.";
 "Selected" = "Selected";
+"Show All" = "Show All";
 "Show Full File" = "Show Full File";
 "Show Markdown preview" = "Show Markdown preview";
+"Show Remote Branches" = "Show Remote Branches";
 "Show full path" = "Show full path";
 "Showing a partial outline." = "Showing a partial outline.";
 "Showing only the first frame." = "Showing only the first frame.";
@@ -148,6 +160,7 @@
 "The original Markdown source is still available." = "The original Markdown source is still available.";
 "The outline could not be prepared." = "The outline could not be prepared.";
 "The side-by-side diff could not be prepared." = "The side-by-side diff could not be prepared.";
+"Tip" = "Tip";
 "Toggle diff layout" = "Toggle diff layout";
 "Toggle sidebar" = "Toggle sidebar";
 "Try Again" = "Try Again";
@@ -160,6 +173,7 @@
 "Use Default Syntax Theme" = "Use Default Syntax Theme";
 "Video preview" = "Video preview";
 "Video preview unavailable" = "Video preview unavailable";
+"Warning" = "Warning";
 "Watching files" = "Watching files";
 "Workspace" = "Workspace";
 "Your code, in focus." = "Your code, in focus.";

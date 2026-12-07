@@ -27,7 +27,8 @@ import Testing
     let heading = MarkdownBlock.heading(
         level: 1, content: [.init(text: "Hello "), .init(text: "世界", styles: [.emphasis, .strong])])
     let nested = MarkdownBlock.list(
-        ordered: false, items: [.init(ordinal: nil, blocks: [.paragraph([.init(text: "[x] Done")])])])
+        ordered: false,
+        items: [.init(ordinal: nil, blocks: [.paragraph([.init(text: "Done")])], taskChecked: true)])
     let ordered = MarkdownBlock.list(
         ordered: true,
         items: [.init(ordinal: 3, blocks: [.paragraph([.init(text: "Nested")]), nested])])
@@ -41,7 +42,7 @@ import Testing
     #expect(preview.blocks.last == .thematicBreak)
     #expect(
         preview.rows.map(\.nesting) == [[], [], [.quote], [.quote, .list], [.quote, .list, .list], [], []])
-    #expect(preview.rows.map(\.marker) == [nil, nil, nil, .number(3), .bullet, nil, nil])
+    #expect(preview.rows.map(\.marker) == [nil, nil, nil, .number(3), .task(checked: true), nil, nil])
 
     guard case .paragraph(let runs) = preview.blocks.dropFirst().first else {
         Issue.record("Expected a paragraph following the heading")
@@ -141,13 +142,17 @@ import Testing
     #expect(
         preview.rows.first
             == .init(
-                block: .paragraph([.init(text: "First")]), nesting: [.list], marker: .bullet))
+                block: .paragraph([.init(text: "First")]), nesting: [.list], marker: .bullet,
+                containerIDs: [1]))
     let continuation = preview.rows.dropFirst().first
-    #expect(continuation == .init(block: .paragraph([.init(text: "Continuation")]), nesting: [.list]))
+    #expect(
+        continuation
+            == .init(block: .paragraph([.init(text: "Continuation")]), nesting: [.list], containerIDs: [1]))
     #expect(
         preview.rows.last
             == .init(
-                block: .paragraph([.init(text: "Item 5999")]), nesting: [.list], marker: .bullet))
+                block: .paragraph([.init(text: "Item 5999")]), nesting: [.list], marker: .bullet,
+                containerIDs: [1]))
 }
 
 @Test func markdownPreviewCancelsQueuedWorkAndReleasesAdmission() async throws {
@@ -176,4 +181,81 @@ import Testing
     for path in ["README", "docs/README.md/image.png", "notes.txt", "Markdown.swift"] {
         #expect(!MarkdownPreview.supports(path: path))
     }
+}
+
+@Test func markdownPreviewRecognizesOnlyLiteralTaskAndCalloutMarkers() async throws {
+    let preview = try await MarkdownPreviewParser().parse(
+        #"""
+        - [x] **Done**
+        - [ ] Pending
+        - \[x] Literal
+        - &#91;x] Entity
+        - `[x]` Code
+
+        > [!NOTE]
+        > Hello **world**
+
+        > \[!NOTE]
+        > Literal
+
+        > [!TIP] Not a standalone marker
+
+        ```md
+        - [x] Code block
+        > [!WARNING]
+        ```
+        """#)
+    #expect(
+        preview.rows.prefix(5).map(\.marker) == [
+            .task(checked: true), .task(checked: false), .bullet, .bullet, .bullet,
+        ])
+    #expect(
+        preview.rows.filter {
+            if case .calloutTitle = $0.block { return true }
+            return false
+        }.count == 1)
+    #expect(
+        preview.blocks.contains {
+            if case .callout(.note, _) = $0 { return true }
+            return false
+        })
+    #expect(
+        preview.rows.contains { row in
+            if case .paragraph(let runs) = row.block {
+                return runs.contains(.init(text: "world", styles: .strong))
+            }
+            return false
+        })
+    #expect(preview.blocks.last == .codeBlock(language: "md", text: "- [x] Code block\n> [!WARNING]\n"))
+}
+
+@Test func markdownPreviewKeepsAdjacentContainerIdentityAndOrderedTasks() async throws {
+    let preview = try await MarkdownPreviewParser().parse(
+        """
+        7. [x] Completed
+        8. [ ] Pending
+
+        > [!NOTE]
+        > First
+
+        <!-- separator -->
+
+        > [!NOTE]
+        > Second
+        >
+        > - Nested content
+        """)
+    #expect(preview.rows[0].marker == .task(checked: true))
+    #expect(preview.rows[1].marker == .task(checked: false))
+    let notes = preview.rows.filter { $0.nesting.contains(.callout(.note)) }
+    #expect(notes.count == 5)
+    #expect(notes[0].containerIDs == notes[1].containerIDs)
+    #expect(notes[0].containerIDs != notes[2].containerIDs)
+    #expect(notes[2].containerIDs == notes[3].containerIDs)
+    #expect(notes[4].containerIDs.first == notes[2].containerIDs.first)
+}
+
+@Test func markdownPreviewTaskMarkersAcceptTabsButDoNotConsumeLiteralBrackets() async throws {
+    let preview = try await MarkdownPreviewParser().parse("- [x]\tChecked\n- [ ]\tPending\n- [x]Literal\n")
+    #expect(preview.rows.map(\.marker) == [.task(checked: true), .task(checked: false), .bullet])
 }

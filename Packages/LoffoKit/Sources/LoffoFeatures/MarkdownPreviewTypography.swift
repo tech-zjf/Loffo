@@ -1,123 +1,162 @@
+import AppKit
 import LoffoDomain
+import LoffoEditorUI
 import SwiftUI
 
+/// Values from designs/prototypes/markdown-preview-white-v1.html. CSS pixels map to macOS points;
+/// backing pixels are supplied by the window's scale, not multiplied into these design values.
 enum MarkdownPreviewPalette {
-    static let paper = Color(red: 0.996, green: 0.992, blue: 0.984)
-    static let ink = Color(red: 0.16, green: 0.14, blue: 0.13)
-    static let muted = Color(red: 0.36, green: 0.33, blue: 0.30)
-    static let accent = Color(red: 0.57, green: 0.23, blue: 0.12)
-    static let rule = Color(red: 0.88, green: 0.84, blue: 0.80)
-    static let quoteFill = Color(red: 0.98, green: 0.96, blue: 0.93)
-    static let quoteRail = Color(red: 0.77, green: 0.53, blue: 0.39)
-    static let codeInk = Color(red: 0.38, green: 0.25, blue: 0.23)
-    static let inlineCodeFill = Color(red: 0.95, green: 0.91, blue: 0.86)
-    static let codeFill = Color(red: 0.964, green: 0.947, blue: 0.923)
-    static let tableHeader = Color(red: 0.95, green: 0.92, blue: 0.88)
-    static let tableStripe = Color(red: 0.987, green: 0.976, blue: 0.960)
+    static let paper = color(0xFFFFFF)
+    static let ink = color(0x222329)
+    static let heading = color(0x202127)
+    static let muted = color(0x646770)
+    static let accent = color(0xB94309)
+    static let rule = color(0xE9E9ED)
+    static let quoteRail = color(0xD9DBE1)
+    static let codeInk = color(0x424654)
+    static let inlineCodeFill = color(0xF3F3F6)
+    static let codeFill = color(0xF8F8FA)
+    static let codeHeader = color(0xF4F4F7)
+    static let codeBorder = color(0xE7E7EC)
+    static let tableHeader = color(0xF6F6F8)
+    static let tableStripe = color(0xFCFCFD)
+
+    static func native(_ hex: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 255) / 255,
+            green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+
+    static func color(_ hex: UInt32) -> Color { Color(nsColor: native(hex)) }
 }
 
-enum MarkdownPreviewSpacing {
-    static let pageHorizontal: CGFloat = 24
-    static let pageTop: CGFloat = 24
-    static let pageBottom: CGFloat = 32
-    static let bodyLine: CGFloat = 3.5
-    static let listLine: CGFloat = 2
-    static let quoteLine: CGFloat = 4
-    static let headingLine: CGFloat = 2
-    static let codeLine: CGFloat = 2.5
-    static let paragraph: CGFloat = 10
-    static let headingAfterHeading: CGFloat = 9
-    static let headingContent: CGFloat = 7
-    static let headingBefore: CGFloat = 20
-    static let compactHeadingBefore: CGFloat = 14
-    static let listItem: CGFloat = 2
-    static let listContinuation: CGFloat = 3
-    static let structuredBlock: CGFloat = 12
-    static let thematicBreak: CGFloat = 14
+struct MarkdownPreviewLayout: Equatable {
+    let width: CGFloat
+    var horizontal: CGFloat { width <= 530 ? 30 : 54 }
+    var top: CGFloat { 48 }
+    var bottom: CGFloat { 92 }
+    var maximumPaperWidth: CGFloat { 818 }
+    var bodySize: CGFloat { 15 }
 }
 
-struct MarkdownPreviewTypography {
-    let font: Font
-    let inlineCode: Font
-    let lineSpacing: CGFloat
-    let tracking: CGFloat
+@MainActor struct MarkdownPreviewTypography {
+    let size: CGFloat
+    let lineHeight: CGFloat
+    var weight: NSFont.Weight = .regular
+    var tracking: CGFloat = 0
+    var monospaced = false
+    var color: UInt32 = 0x222329
+    var codeSize: CGFloat?
 
-    static let body = Self(
-        font: .system(size: 15, design: .serif), inlineCode: .system(size: 13, design: .monospaced),
-        lineSpacing: MarkdownPreviewSpacing.bodyLine, tracking: 0)
-    static let list = Self(
-        font: .system(size: 14, design: .serif), inlineCode: .system(size: 12.5, design: .monospaced),
-        lineSpacing: MarkdownPreviewSpacing.listLine, tracking: 0)
-    static let quote = Self(
-        font: .system(size: 14, design: .serif), inlineCode: .system(size: 12.5, design: .monospaced),
-        lineSpacing: MarkdownPreviewSpacing.quoteLine, tracking: 0)
+    static let body = Self(size: 15, lineHeight: 27)
+    static let list = body
+    static let quote = Self(size: 15, lineHeight: 27, color: 0x646975)
+    static let code = Self(size: 12, lineHeight: 22.2, monospaced: true, color: 0x424654)
+    static let callout = Self(size: 13, lineHeight: 23.4, color: 0x535D6C)
 
     static func heading(level: Int) -> Self {
-        let (size, tracking): (CGFloat, CGFloat) =
+        let size: CGFloat =
             switch level {
-            case 1: (29, -0.42)
-            case 2: (22, -0.18)
-            case 3: (18, 0)
-            case 4: (16, 0)
-            case 5: (14, 0)
-            default: (13, 0)
+            case 1: 34
+            case 2: 23
+            case 3: 19
+            case 4: 16
+            case 5: 14
+            default: 13
+            }
+        let tracking: CGFloat =
+            switch level {
+            case 1: -1.15
+            case 2: -0.55
+            case 3: -0.25
+            default: 0
             }
         return Self(
-            font: .system(size: size, weight: .semibold, design: level <= 2 ? .serif : .default),
-            inlineCode: .system(size: size * 0.86, weight: .medium, design: .monospaced),
-            lineSpacing: MarkdownPreviewSpacing.headingLine,
-            tracking: tracking)
+            size: size, lineHeight: size * 1.35, weight: level == 1 ? .bold : NSFont.Weight(0.35),
+            tracking: tracking, color: level == 6 ? 0x646770 : 0x202127)
     }
 
     static func table(heading: Bool) -> Self {
         Self(
-            font: .system(size: 13, weight: heading ? .semibold : .regular),
-            inlineCode: .system(size: 11.5, design: .monospaced), lineSpacing: 2,
-            tracking: heading ? 0.06 : 0)
+            size: 12, lineHeight: 19.8, weight: heading ? .semibold : .regular,
+            color: heading ? 0x626672 : 0x222329, codeSize: 11)
+    }
+
+    var font: NSFont {
+        monospaced
+            ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
+    }
+
+    func attributed(_ content: [MarkdownInline], alignment: NSTextAlignment = .left) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: "")
+        // AppKit aligns fixed-height fragments at the descender; CSS divides the extra leading.
+        // Move glyphs to the centered CSS baseline while keeping the line box unchanged.
+        let cssBaseline = (lineHeight - font.ascender + font.descender) / 2 + font.ascender
+        let baselineOffset = lineHeight + font.descender.rounded() - cssBaseline
+        for inline in content {
+            let styles = inline.styles
+            let code = styles.contains(.code)
+            let pointSize = code ? codeSize ?? size * 0.84 : size
+            let runWeight: NSFont.Weight = styles.contains(.strong) ? NSFont.Weight(0.35) : weight
+            var runFont =
+                code || monospaced
+                ? NSFont.monospacedSystemFont(ofSize: pointSize, weight: runWeight)
+                : NSFont.systemFont(ofSize: pointSize, weight: runWeight)
+            if styles.contains(.emphasis) || styles.contains(.imageAlternative) {
+                runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask)
+            }
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: runFont,
+                .foregroundColor: MarkdownPreviewPalette.native(code ? 0x515466 : color),
+                .kern: code ? 0 : tracking,
+                .baselineOffset: baselineOffset,
+            ]
+            if styles.contains(.strikethrough) {
+                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                attributes[.strikethroughColor] = MarkdownPreviewPalette.native(0xADB0B8)
+                attributes[.foregroundColor] = MarkdownPreviewPalette.native(0x858791)
+            }
+            if let url = inline.destination {
+                attributes[.link] = url
+                attributes[.foregroundColor] = MarkdownPreviewPalette.native(0xB94309)
+                attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                attributes[.underlineColor] = MarkdownPreviewPalette.native(0xE9B69D)
+            }
+            let run = NSAttributedString(string: inline.text, attributes: attributes)
+            result.append(
+                code
+                    ? InlineCodeDecoration.decorate(
+                        run, fontSize: pointSize, fill: MarkdownPreviewPalette.native(0xF3F3F6),
+                        border: MarkdownPreviewPalette.native(0xEAEAF0)) : run)
+        }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = lineHeight
+        paragraph.maximumLineHeight = lineHeight
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byWordWrapping
+        result.addAttribute(
+            .paragraphStyle, value: paragraph, range: NSRange(location: 0, length: result.length))
+        return result
     }
 }
 
 struct MarkdownInlineText: View {
     let content: [MarkdownInline]
     var typography = MarkdownPreviewTypography.body
-    var ink = MarkdownPreviewPalette.ink
+    var alignment: NSTextAlignment = .left
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Text(attributed)
-            .foregroundStyle(ink)
-            .lineSpacing(typography.lineSpacing)
-            .fixedSize(horizontal: false, vertical: true)
+        let baseline = firstBaseline
+        ReadOnlyRichText(
+            text: typography.attributed(content, alignment: alignment), openLink: { openURL($0) }
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .alignmentGuide(.firstTextBaseline) { _ in baseline }
     }
 
-    private var attributed: AttributedString {
-        var result = AttributedString()
-        for inline in content {
-            let styles = inline.styles
-            var run = AttributedString(inline.text)
-            var font = styles.contains(.code) ? typography.inlineCode : typography.font
-            if styles.contains(.strong) { font = font.bold() }
-            if styles.contains(.emphasis) || styles.contains(.imageAlternative) { font = font.italic() }
-            run.font = font
-            if styles.contains(.code) {
-                run.foregroundColor = MarkdownPreviewPalette.codeInk
-                run.backgroundColor = MarkdownPreviewPalette.inlineCodeFill
-            } else if typography.tracking != 0 {
-                run.tracking = typography.tracking
-            }
-            if styles.contains(.strikethrough) {
-                run.foregroundColor = MarkdownPreviewPalette.muted
-                run.strikethroughStyle = .single
-            }
-            if styles.contains(.imageAlternative) || styles.contains(.link) {
-                run.foregroundColor = MarkdownPreviewPalette.muted
-            }
-            if let url = inline.destination {
-                run.link = url
-                run.foregroundColor = MarkdownPreviewPalette.accent
-                run.underlineStyle = .single
-            }
-            result.append(run)
-        }
-        return result
+    private var firstBaseline: CGFloat {
+        let font = typography.font
+        return (typography.lineHeight - font.ascender + font.descender) / 2 + font.ascender
     }
 }

@@ -10,61 +10,152 @@ struct GitLogPanel: View {
         GeometryReader { geometry in
             let graphWidth = max(48, CGFloat(model.graphLayout.width) * 12 + 12)
             let tableWidth = max(geometry.size.width, graphWidth + 415)
-            let referencesByCommit = Dictionary(grouping: model.repositoryReferences, by: \.targetCommit)
-            LoffoScrollView(axes: [.vertical, .horizontal]) {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    Section {
-                        ForEach(model.repositoryHistory) { commit in
-                            let references = referencesByCommit[commit.id] ?? []
-                            HStack(spacing: 8) {
-                                if let row = model.graphLayout.rows[commit.id] {
-                                    GraphCell(row: row).frame(width: graphWidth)
-                                }
-                                if commit.id == model.repositoryHistoryHead {
-                                    GitReferenceBadge(title: "HEAD", tone: .head)
-                                }
-                                ForEach(references.prefix(3)) { reference in
-                                    GitReferenceBadge(
-                                        title: reference.shortName,
-                                        tone: reference.kind,
-                                        isCurrent: reference.name == model.repositoryHistoryHeadReference
+            let visibleReferences =
+                model.repositoryHistoryFilter.showsRemoteBranches
+                ? model.repositoryReferences
+                : model.repositoryReferences.filter { $0.kind != .remoteBranch }
+            let referencesByCommit = Dictionary(grouping: visibleReferences, by: \.targetCommit)
+            VStack(spacing: 0) {
+                branchControls
+                LoffoPalette.border.frame(height: 0.5)
+                LoffoScrollView(axes: [.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        Section {
+                            ForEach(model.repositoryHistory) { commit in
+                                let references = referencesByCommit[commit.id] ?? []
+                                HStack(spacing: 8) {
+                                    if let row = model.graphLayout.rows[commit.id] {
+                                        GraphCell(row: row).frame(width: graphWidth)
+                                    }
+                                    if commit.id == model.repositoryHistoryHead {
+                                        GitReferenceBadge(title: "HEAD", tone: .head)
+                                    }
+                                    ForEach(references.prefix(3)) { reference in
+                                        GitReferenceBadge(
+                                            title: reference.shortName,
+                                            tone: reference.kind,
+                                            isCurrent: reference.name == model.repositoryHistoryHeadReference
+                                        )
+                                        .help(reference.name)
+                                    }
+                                    if references.count > 3 {
+                                        GitReferenceBadge(title: "+\(references.count - 3)", tone: .more)
+                                            .help(references.dropFirst(3).map(\.name).joined(separator: "\n"))
+                                    }
+                                    Text(commit.subject).lineLimit(1).help(commit.subject)
+                                        .font(LoffoTypography.listRow)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(
+                                        commit.committedAt?.formatted(date: .abbreviated, time: .shortened)
+                                            ?? ""
                                     )
-                                    .help(reference.name)
-                                }
-                                if references.count > 3 {
-                                    GitReferenceBadge(title: "+\(references.count - 3)", tone: .more)
-                                        .help(references.dropFirst(3).map(\.name).joined(separator: "\n"))
-                                }
-                                Text(commit.subject).lineLimit(1).help(commit.subject)
-                                    .font(LoffoTypography.listRow)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(
-                                    commit.committedAt?.formatted(date: .abbreviated, time: .shortened) ?? ""
-                                )
-                                .monospacedDigit().lineLimit(1)
-                                .frame(width: 120, alignment: .leading)
-                                Text(commit.author).lineLimit(1).help(commit.author)
-                                    .frame(width: 84, alignment: .leading)
-                                Text(String(commit.id.prefix(8))).font(.system(size: 10, design: .monospaced))
-                                    .frame(width: 64, alignment: .leading)
-                            }.textSelection(.enabled).accessibilityElement(children: .combine)
-                                .padding(.horizontal, 10).frame(height: 26)
+                                    .monospacedDigit().lineLimit(1)
+                                    .frame(width: 120, alignment: .leading)
+                                    Text(commit.author).lineLimit(1).help(commit.author)
+                                        .frame(width: 84, alignment: .leading)
+                                    Text(String(commit.id.prefix(8)))
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .frame(width: 64, alignment: .leading)
+                                }.textSelection(.enabled).accessibilityElement(children: .combine)
+                                    .padding(.horizontal, 10).frame(height: 26)
+                            }
+                            footer.padding(.horizontal, 10)
+                        } header: {
+                            HStack(spacing: 8) {
+                                Text(L10n.text("Graph")).frame(width: graphWidth, alignment: .leading)
+                                Text(L10n.text("Description")).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(L10n.text("Date")).frame(width: 120, alignment: .leading)
+                                Text(L10n.text("Author")).frame(width: 84, alignment: .leading)
+                                Text(L10n.text("Commit")).frame(width: 64, alignment: .leading)
+                            }.padding(.horizontal, 10).frame(height: 28)
+                                .font(LoffoTypography.section).foregroundStyle(LoffoPalette.secondary)
+                                .background(LoffoPalette.canvas).overlay(alignment: .bottom) { Divider() }
                         }
-                        footer.padding(.horizontal, 10)
-                    } header: {
-                        HStack(spacing: 8) {
-                            Text(L10n.text("Graph")).frame(width: graphWidth, alignment: .leading)
-                            Text(L10n.text("Description")).frame(maxWidth: .infinity, alignment: .leading)
-                            Text(L10n.text("Date")).frame(width: 120, alignment: .leading)
-                            Text(L10n.text("Author")).frame(width: 84, alignment: .leading)
-                            Text(L10n.text("Commit")).frame(width: 64, alignment: .leading)
-                        }.padding(.horizontal, 10).frame(height: 28)
-                            .font(LoffoTypography.section).foregroundStyle(LoffoPalette.secondary)
-                            .background(LoffoPalette.canvas).overlay(alignment: .bottom) { Divider() }
-                    }
-                }.font(LoffoTypography.metadata).frame(width: tableWidth, alignment: .topLeading)
+                    }.font(LoffoTypography.metadata).frame(width: tableWidth, alignment: .topLeading)
+                }
             }
         }.background(LoffoPalette.canvas)
+    }
+
+    private var branchControls: some View {
+        let filter = model.repositoryHistoryFilter
+        let branchReferences = model.repositoryReferences
+            .filter { $0.kind != .tag && (filter.showsRemoteBranches || $0.kind != .remoteBranch) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let selectedReference = filter.referenceName.flatMap { name in
+            model.repositoryReferences.first(where: { $0.name == name })
+        }
+        return HStack(spacing: 10) {
+            Text(L10n.text("Branches:"))
+                .foregroundStyle(LoffoPalette.secondary)
+            Menu {
+                Button {
+                    model.setRepositoryHistoryFilter(
+                        RepositoryHistoryFilter(showsRemoteBranches: filter.showsRemoteBranches))
+                } label: {
+                    referenceMenuLabel("Show All", selected: filter.referenceName == nil)
+                }
+                if !branchReferences.isEmpty { Divider() }
+                ForEach(branchReferences) { reference in
+                    Button {
+                        model.setRepositoryHistoryFilter(
+                            RepositoryHistoryFilter(
+                                referenceName: reference.name,
+                                showsRemoteBranches: filter.showsRemoteBranches))
+                    } label: {
+                        referenceMenuLabel(
+                            reference.shortName, selected: filter.referenceName == reference.name)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(selectedReference?.shortName ?? L10n.text("Show All"))
+                        .lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                .font(LoffoTypography.metadata)
+                .foregroundStyle(LoffoPalette.text)
+                .padding(.horizontal, 9).frame(height: 25)
+                .background(LoffoPalette.surface, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(LoffoPalette.border, lineWidth: 0.5))
+                .frame(minWidth: 116, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(L10n.text("Branches:"))
+
+            Toggle(
+                isOn: Binding(
+                    get: { filter.showsRemoteBranches },
+                    set: { showsRemote in
+                        let selectedReference = filter.referenceName.flatMap { name in
+                            showsRemote || !name.hasPrefix("refs/remotes/") ? name : nil
+                        }
+                        model.setRepositoryHistoryFilter(
+                            RepositoryHistoryFilter(
+                                referenceName: selectedReference, showsRemoteBranches: showsRemote))
+                    }
+                )
+            ) {
+                Text(L10n.text("Show Remote Branches"))
+                    .foregroundStyle(LoffoPalette.text)
+            }
+            .toggleStyle(.checkbox)
+            .fixedSize()
+            Spacer(minLength: 0)
+        }
+        .font(LoffoTypography.metadata)
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(LoffoPalette.canvas)
+    }
+
+    private func referenceMenuLabel(_ title: String, selected: Bool) -> some View {
+        HStack {
+            Text(title)
+            if selected { Image(systemName: "checkmark") }
+        }
     }
 
     @ViewBuilder private var footer: some View {

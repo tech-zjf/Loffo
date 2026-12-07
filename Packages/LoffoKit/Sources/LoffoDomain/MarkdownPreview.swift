@@ -40,23 +40,29 @@ public struct MarkdownPreviewRow: Sendable, Equatable {
     public let block: MarkdownBlock
     public let nesting: [MarkdownPreviewNesting]
     public let marker: MarkdownListMarker?
+    /// Parser-owned container identities distinguish adjacent lists, quotes and callouts.
+    public let containerIDs: [Int]
 
     public init(
-        block: MarkdownBlock, nesting: [MarkdownPreviewNesting] = [], marker: MarkdownListMarker? = nil
+        block: MarkdownBlock, nesting: [MarkdownPreviewNesting] = [], marker: MarkdownListMarker? = nil,
+        containerIDs: [Int] = []
     ) {
         self.block = block
         self.nesting = nesting
         self.marker = marker
+        self.containerIDs = containerIDs
     }
 }
 
 public enum MarkdownPreviewNesting: Sendable, Equatable {
     case quote, list
+    case callout(MarkdownCalloutKind)
 }
 
 public enum MarkdownListMarker: Sendable, Equatable {
     case bullet
     case number(Int)
+    case task(checked: Bool)
 }
 
 public indirect enum MarkdownBlock: Sendable, Equatable {
@@ -64,6 +70,8 @@ public indirect enum MarkdownBlock: Sendable, Equatable {
     case heading(level: Int, content: [MarkdownInline])
     case codeBlock(language: String?, text: String)
     case quote([MarkdownBlock])
+    case callout(MarkdownCalloutKind, [MarkdownBlock])
+    case calloutTitle(MarkdownCalloutKind)
     case list(ordered: Bool, items: [MarkdownListItem])
     case thematicBreak
     case table(MarkdownTable)
@@ -72,10 +80,12 @@ public indirect enum MarkdownBlock: Sendable, Equatable {
 public struct MarkdownListItem: Sendable, Equatable {
     public let ordinal: Int?
     public let blocks: [MarkdownBlock]
+    public let taskChecked: Bool?
 
-    public init(ordinal: Int?, blocks: [MarkdownBlock]) {
+    public init(ordinal: Int?, blocks: [MarkdownBlock], taskChecked: Bool? = nil) {
         self.ordinal = ordinal
         self.blocks = blocks
+        self.taskChecked = taskChecked
     }
 }
 
@@ -123,4 +133,8 @@ public struct MarkdownInline: Sendable, Equatable {
         self.styles = styles
         self.destination = destination
     }
+}
+
+public enum MarkdownCalloutKind: String, Sendable, Equatable {
+    case note, tip, important, warning, caution
 }

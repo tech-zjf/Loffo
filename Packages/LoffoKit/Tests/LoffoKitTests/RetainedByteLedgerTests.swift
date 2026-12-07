@@ -3,6 +3,7 @@ import LoffoDomain
 import LoffoInfrastructure
 import LoffoProcessing
 import Testing
+
 @testable import LoffoDocument
 
 @Test func retainedByteLedgerRejectsOvercommitAndReleasesLeases() async throws {
@@ -56,6 +57,42 @@ import Testing
     for _ in 0..<100 where await ledger.reservationCount > 0 { await Task.yield() }
     #expect(await ledger.estimatedBytes == 0)
     #expect(await ledger.estimatedBytes(in: .snapshot) == 0)
+}
+
+@Test func retainedByteLedgerSeparatesSnapshotAndBaselineCategories() async throws {
+    let ledger = RetainedByteLedger(maximumEstimatedBytes: 64)
+    let snapshot = try await ledger.retain(bytes: 24, category: .snapshot)
+    let baseline = try await ledger.retain(bytes: 32, category: .baseline)
+
+    #expect(await ledger.estimatedBytes == 56)
+    #expect(await ledger.estimatedBytes(in: .snapshot) == 24)
+    #expect(await ledger.estimatedBytes(in: .baseline) == 32)
+    #expect(await ledger.reservationCount(in: .snapshot) == 1)
+    #expect(await ledger.reservationCount(in: .baseline) == 1)
+    let captured = await ledger.metrics
+    #expect(captured.estimatedBytes == 56)
+    #expect(captured.reservationCount == 2)
+    #expect(captured.snapshotBytes == 24)
+    #expect(captured.snapshotReservations == 1)
+    #expect(captured.baselineBytes == 32)
+    #expect(captured.baselineReservations == 1)
+
+    try await ledger.reconcile(baseline, to: 16)
+    #expect(await ledger.estimatedBytes == 40)
+    #expect(await ledger.estimatedBytes(in: .baseline) == 16)
+    #expect(await ledger.metrics.estimatedBytes == 40)
+    withExtendedLifetime((snapshot, baseline)) {}
+}
+
+@Test func retainedByteLedgerRejectsCrossLedgerLeaseReconciliation() async throws {
+    let firstLedger = RetainedByteLedger(maximumEstimatedBytes: 32)
+    let secondLedger = RetainedByteLedger(maximumEstimatedBytes: 32)
+    let lease = try await firstLedger.retain(bytes: 24, category: .baseline)
+
+    await #expect(throws: WorkspaceFailure.self) { try await secondLedger.reconcile(lease, to: 8) }
+    #expect(await firstLedger.estimatedBytes == 24)
+    #expect(await secondLedger.estimatedBytes == 0)
+    withExtendedLifetime(lease) {}
 }
 
 @Test func documentReadReservesSnapshotBudgetBeforeQueuedFileIO() async throws {

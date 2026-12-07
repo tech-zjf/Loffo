@@ -73,6 +73,18 @@ public enum RepositoryReferenceKind: String, Sendable {
     case tag
 }
 
+/// Controls which captured references contribute commits to the repository graph.
+public struct RepositoryHistoryFilter: Equatable, Sendable {
+    /// A fully qualified local reference name. `nil` includes the selected set of references.
+    public let referenceName: String?
+    public let showsRemoteBranches: Bool
+
+    public init(referenceName: String? = nil, showsRemoteBranches: Bool = true) {
+        self.referenceName = referenceName
+        self.showsRemoteBranches = showsRemoteBranches
+    }
+}
+
 /// A local Git ref resolved to the commit its graph row should decorate.
 public struct RepositoryReference: Identifiable, Sendable {
     public let name: String

@@ -210,12 +210,12 @@ import Testing
 @Test func incrementalExpansionMatchesFullTreeIncludingRememberedNestedFolders() throws {
     let nodes = try FileTreeNode.build(
         ["a/inner/last/z", "a/inner/s", "a/end", "b/inner/t", "b/u", "z"].map { ProjectFile(path: $0) })
-    var expanded: Set<Substring> = ["a/inner", "a/inner/last", "b"]
+    var expanded: ExpandedFileTreePaths = ["a/inner", "a/inner/last", "b"]
     var rows = FileTreeNode.visibleRows(nodes, expanded: expanded)
     let paths: [Substring] = ["a", "a/inner", "b", "a", "a", "a/inner", "a/inner/last", "b", "b/inner"]
     for path in paths {
         let index = try #require(rows.firstIndex { $0.id == path })
-        if !expanded.insert(path).inserted { expanded.remove(path) }
+        if !expanded.insert(path) { expanded.remove(path) }
         FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &rows)
         let full = FileTreeNode.visibleRows(nodes, expanded: expanded)
         #expect(rows.map(\.id) == full.map(\.id))
@@ -274,14 +274,30 @@ import Testing
     let second = "caf\u{e9}/\u{301}notes/本文.swift"
     let tree = try FileTreeNode.build([first, second].map { ProjectFile(path: $0) })
     let rows = FileTreeNode.visibleRows(tree, expanded: FileTreeNode.ancestors(of: second))
-    #expect(rows.map(\.depth) == [0, 1, 2, 2])
-    #expect(rows.map(\.isExpanded) == [true, true, false, false])
-    #expect(Array(rows[1].node.name.utf8) == Array("\u{301}notes".utf8))
-    #expect(Array(rows[1].id.utf8) == Array("cafe\u{301}/\u{301}notes".utf8))
+    #expect(rows.map(\.depth) == [0, 0, 1, 2])
+    #expect(rows.map(\.isExpanded) == [false, true, true, false])
+    #expect(Array(rows[2].node.name.utf8) == Array("\u{301}notes".utf8))
+    #expect(Array(rows[2].id.utf8) == Array("caf\u{e9}/\u{301}notes".utf8))
     let selected = try #require(rows.first { $0.id == second[...] })
     #expect(Array(selected.node.path.utf8) == Array(second.utf8))
     let matching = try FileTreeNode.filteredRows(tree, query: "notes/本文")
-    #expect(matching.map(\.id) == ["cafe\u{301}", "cafe\u{301}/\u{301}notes", second[...]])
+    #expect(
+        matching.map { Array($0.id.utf8) } == [
+            Array("caf\u{e9}".utf8), Array("caf\u{e9}/\u{301}notes".utf8), Array(second.utf8),
+        ])
+}
+
+@Test func treeExpansionDistinguishesCanonicallyEquivalentPathBytes() throws {
+    let decomposed = "cafe\u{301}/left/file.swift"
+    let composed = "caf\u{e9}/right/file.swift"
+    let tree = try FileTreeNode.build([decomposed, composed].map { ProjectFile(path: $0) })
+    let rows = FileTreeNode.visibleRows(tree, expanded: FileTreeNode.ancestors(of: composed))
+    let rowBytes = rows.map { Array($0.id.utf8) }
+
+    #expect(rowBytes.contains(Array("cafe\u{301}".utf8)))
+    #expect(rowBytes.contains(Array("caf\u{e9}".utf8)))
+    #expect(rowBytes.contains(Array("caf\u{e9}/right".utf8)))
+    #expect(!rowBytes.contains(Array("cafe\u{301}/left".utf8)))
 }
 
 @Test func treeAndSelectionUseTheSameNormalizedSeparators() throws {
@@ -312,11 +328,12 @@ import Testing
         ])
     #expect(matching.map(\.depth) == [0, 1, 2, 3, 4, 4, 3, 4, 2, 3, 1])
 
-    var expanded: Set<Substring> = ["src", "src/core", "src/core/internal"]
+    var expanded: ExpandedFileTreePaths = ["src", "src/core", "src/core/internal"]
     var visible = FileTreeNode.visibleRows(tree, expanded: expanded)
     let handlers: Substring = "src/core/internal/handlers"
     let index = try #require(visible.firstIndex { $0.id == handlers })
-    expanded.insert(handlers)
+    let didExpand = expanded.insert(handlers)
+    #expect(didExpand)
     FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &visible)
     #expect(visible[index + 1].id == "src/core/internal/handlers/action2.swift")
     #expect(visible.map(\.id) == FileTreeNode.visibleRows(tree, expanded: expanded).map(\.id))

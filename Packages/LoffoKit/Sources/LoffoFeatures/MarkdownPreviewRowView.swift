@@ -5,160 +5,286 @@ struct MarkdownPreviewRowView: View {
     let row: MarkdownPreviewRow
     let previous: MarkdownPreviewRow?
     let next: MarkdownPreviewRow?
+    var syntax: (any SyntaxProviding)?
+    var isWindowVisible = true
 
     var body: some View {
-        let firstQuote = row.nesting.firstIndex(of: .quote)
-        let lastList = row.nesting.lastIndex(of: .list)
-        let indent = min(17, 136 / CGFloat(max(1, row.nesting.count)))
+        let callout = row.nesting.compactMap { item -> MarkdownCalloutKind? in
+            if case .callout(let kind) = item { return kind }
+            return nil
+        }.last
+        let calloutIndex = row.nesting.lastIndex {
+            if case .callout = $0 { return true }
+            return false
+        }
+        let first = calloutIndex.map { !MarkdownRowContainers.shares(row, previous, at: $0) } ?? false
+        let last = calloutIndex.map { !MarkdownRowContainers.shares(row, next, at: $0) } ?? false
+        let quoteIndex = row.nesting.firstIndex(of: .quote)
+        let quoteTop: CGFloat =
+            quoteIndex.map { MarkdownRowContainers.shares(row, previous, at: $0) ? 0 : 2 } ?? 0
+        let quoteBottom: CGFloat =
+            quoteIndex.map { MarkdownRowContainers.shares(row, next, at: $0) ? 0 : 2 } ?? 0
+        let gap = MarkdownBlockSpacing.gap(before: row, after: previous)
+        let sharedContainer = MarkdownRowContainers.shares(row, previous, at: 0)
+        let calloutTop: CGFloat = {
+            guard callout != nil else { return 0 }
+            return first ? 15 : 5
+        }()
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             ForEach(row.nesting.indices, id: \.self) { index in
-                if index == lastList {
+                let nesting = row.nesting[index]
+                if nesting == .list && index == row.nesting.lastIndex(of: .list) {
                     marker
                 } else {
-                    Color.clear.frame(width: indent, height: 0).accessibilityHidden(true)
+                    Color.clear.frame(width: indent(at: index), height: 0).accessibilityHidden(true)
                 }
             }
             block
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, firstQuote == nil ? 0 : 12)
-                .padding(.top, firstQuote == nil ? 0 : quoteInset(beside: previous))
-                .padding(.bottom, firstQuote == nil ? 0 : quoteInset(beside: next))
+                .padding(.trailing, callout == nil ? 0 : 17)
         }
-        .background(alignment: .leading) {
-            if let firstQuote {
-                let widerMarker = (lastList ?? firstQuote) < firstQuote ? markerWidth - indent : 0
-                MarkdownPreviewPalette.quoteFill.padding(.leading, CGFloat(firstQuote) * indent + widerMarker)
+        .padding(.top, calloutTop + quoteTop + (sharedContainer ? gap : 0))
+        .padding(.bottom, quoteBottom + (callout != nil && last ? 15 : 0))
+        .background {
+            if let callout {
+                UnevenRoundedRectangle(
+                    bottomTrailingRadius: last ? 8 : 0, topTrailingRadius: first ? 8 : 0
+                ).fill(MarkdownCalloutStyle(callout).fill)
+                    .overlay {
+                        MarkdownCalloutBorder(first: first, last: last)
+                            .stroke(MarkdownCalloutStyle(callout).border, lineWidth: 1)
+                    }
+                    .padding(.leading, prefixIndent(before: calloutIndex ?? 0))
             }
         }
         .overlay(alignment: .leading) {
-            if firstQuote != nil {
-                HStack(spacing: 0) {
-                    ForEach(row.nesting.indices, id: \.self) { index in
-                        if row.nesting[index] == .quote {
-                            Rectangle().fill(MarkdownPreviewPalette.quoteRail).frame(width: 2)
-                                .frame(width: indent, alignment: .leading)
-                        } else {
-                            Color.clear.frame(width: index == lastList ? markerWidth : indent)
-                        }
+            HStack(spacing: 0) {
+                ForEach(row.nesting.indices, id: \.self) { index in
+                    switch row.nesting[index] {
+                    case .quote:
+                        Rectangle().fill(MarkdownPreviewPalette.quoteRail).frame(width: 3)
+                            .frame(width: 22, alignment: .leading)
+                    case .callout(let kind):
+                        Rectangle().fill(MarkdownCalloutStyle(kind).tone).frame(width: 3)
+                            .frame(width: 22, alignment: .leading)
+                    case .list:
+                        Color.clear.frame(width: indent(at: index))
                     }
                 }
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-            }
+            }.allowsHitTesting(false).accessibilityHidden(true)
         }
-        .padding(.top, gap)
+        .padding(.top, sharedContainer ? 0 : gap)
+    }
+
+    private func indent(at index: Int) -> CGFloat {
+        guard row.nesting[index] == .list else { return 22 }
+        return row.nesting[..<index].contains(.list) ? 27 : 29
+    }
+
+    private func prefixIndent(before index: Int) -> CGFloat {
+        row.nesting.indices.prefix(index).reduce(0) { $0 + indent(at: $1) }
+    }
+
+    private func bullet(depth: Int) -> String {
+        switch depth {
+        case 1: "•"
+        case 2: "◦"
+        default: "▪"
+        }
     }
 
     @ViewBuilder private var marker: some View {
-        if let value = row.marker {
-            switch value {
+        Group {
+            switch row.marker {
             case .bullet:
-                Text("•").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MarkdownPreviewPalette.accent)
-                    .frame(width: markerWidth, alignment: .leading)
+                let depth = row.nesting.filter { $0 == .list }.count
+                Text(verbatim: bullet(depth: depth))
+                    .font(.system(size: 12.75)).foregroundStyle(MarkdownPreviewPalette.color(0x9497A0))
             case .number(let number):
                 Text(verbatim: "\(number).")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(MarkdownPreviewPalette.accent)
-                    .fixedSize()
-                    .padding(.trailing, 5)
-                    .frame(width: markerWidth, alignment: .trailing)
+                    .font(.system(size: 12.3, design: .monospaced))
+                    .foregroundStyle(MarkdownPreviewPalette.color(0x747985))
+            case .task(let checked):
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(checked ? MarkdownPreviewPalette.color(0x6C737D) : .white)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(MarkdownPreviewPalette.color(checked ? 0x6C737D : 0xC9CBD2))
+                        if checked {
+                            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                    }.frame(width: 15, height: 15)
+                    .accessibilityLabel(L10n.text(checked ? "Completed task" : "Incomplete task"))
+                    .alignmentGuide(.firstTextBaseline) { _ in 12 }
+            case nil:
+                Color.clear.frame(height: 0)
             }
-        } else {
-            Color.clear.frame(width: markerWidth, height: 0).accessibilityHidden(true)
-        }
-    }
-
-    private var markerWidth: CGFloat {
-        if case .number(let number) = row.marker {
-            return max(28, 12 + 7 * CGFloat(String(number).count))
-        }
-        return 28
-    }
-
-    private func quoteInset(beside adjacent: MarkdownPreviewRow?) -> CGFloat {
-        adjacent?.nesting.contains(.quote) == true ? 5 : 9
+        }.frame(width: indent(at: row.nesting.lastIndex(of: .list) ?? 0), alignment: .leading)
     }
 
     @ViewBuilder private var block: some View {
         switch row.block {
         case .paragraph(let content):
-            let quote = row.nesting.contains(.quote)
-            let typography: MarkdownPreviewTypography =
-                if quote { .quote } else if row.nesting.contains(.list) { .list } else { .body }
-            MarkdownInlineText(
-                content: content, typography: typography,
-                ink: quote ? MarkdownPreviewPalette.muted : MarkdownPreviewPalette.ink)
+            MarkdownInlineText(content: content, typography: paragraphStyle)
         case .heading(let level, let content):
-            MarkdownInlineText(
-                content: content, typography: .heading(level: level),
-                ink: level > 4 ? MarkdownPreviewPalette.muted : MarkdownPreviewPalette.ink
-            )
-            .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 11) {
+                MarkdownInlineText(content: content, typography: .heading(level: level))
+                    .accessibilityAddTraits(.isHeader)
+                if level == 2 {
+                    Rectangle().fill(MarkdownPreviewPalette.rule).frame(height: 1).accessibilityHidden(true)
+                }
+            }
         case .codeBlock(let language, let text):
-            codeBlock(language: language, text: text)
+            MarkdownCodeBlock(
+                language: language, text: text, syntax: syntax, isWindowVisible: isWindowVisible)
         case .thematicBreak:
-            Rectangle().fill(MarkdownPreviewPalette.rule).frame(height: 1)
-                .accessibilityHidden(true)
+            Rectangle().fill(MarkdownPreviewPalette.rule).frame(height: 1).accessibilityHidden(true)
         case .table(let table):
             MarkdownTableView(table: table)
-        case .quote, .list:
+        case .calloutTitle(let kind):
+            let style = MarkdownCalloutStyle(kind)
+            Label(L10n.text(style.title), systemImage: style.symbol)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(style.tone)
+                .frame(height: 22, alignment: .leading)
+        case .quote, .list, .callout:
             EmptyView()
         }
     }
 
-    private func codeBlock(language: String?, text: String) -> some View {
-        // The fence's terminal separator does not occupy a visible code line.
-        let visibleText = text.last?.isNewline == true ? String(text.dropLast()) : text
-        return VStack(alignment: .leading, spacing: 0) {
-            if let language, !language.isEmpty {
-                Text(verbatim: language)
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(MarkdownPreviewPalette.muted)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(MarkdownPreviewPalette.tableHeader)
-                Rectangle().fill(MarkdownPreviewPalette.rule).frame(height: 1)
-                    .accessibilityHidden(true)
-            }
-            Text(verbatim: visibleText)
-                .font(.system(size: 12.5, design: .monospaced))
-                .foregroundStyle(MarkdownPreviewPalette.codeInk)
-                .lineSpacing(MarkdownPreviewSpacing.codeLine)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var paragraphStyle: MarkdownPreviewTypography {
+        if row.nesting.contains(where: {
+            if case .callout = $0 { return true }
+            return false
+        }) {
+            return .callout
         }
-        .background(MarkdownPreviewPalette.codeFill)
-        .clipShape(.rect(cornerRadius: 7))
-        .overlay {
-            RoundedRectangle(cornerRadius: 7).strokeBorder(MarkdownPreviewPalette.rule)
-                .allowsHitTesting(false)
+        if row.nesting.contains(.quote) { return .quote }
+        if case .task(checked: true) = row.marker {
+            return .init(size: 15, lineHeight: 27, color: 0x7D8089)
+        }
+        return .body
+    }
+}
+
+struct MarkdownCalloutStyle {
+    let title: String
+    let symbol: String
+    let tone: Color
+    let fill: Color
+    let border: Color
+    init(_ kind: MarkdownCalloutKind) {
+        let ink: UInt32
+        let background: UInt32
+        switch kind {
+        case .note: (title, symbol, ink, background) = ("Note", "info.circle", 0x526E99, 0xF5F8FC)
+        case .tip: (title, symbol, ink, background) = ("Tip", "checkmark", 0x527D66, 0xF5FAF6)
+        case .important: (title, symbol, ink, background) = ("Important", "diamond", 0x8063A6, 0xF9F6FC)
+        case .warning:
+            (title, symbol, ink, background) = ("Warning", "exclamationmark.triangle", 0x9B7130, 0xFDFAF4)
+        case .caution: (title, symbol, ink, background) = ("Caution", "exclamationmark", 0xAE5459, 0xFDF6F6)
+        }
+        tone = MarkdownPreviewPalette.color(ink)
+        fill = MarkdownPreviewPalette.color(background)
+        let borderHex: UInt32 =
+            switch kind {
+            case .note: 0xE7EDF5
+            case .tip: 0xE4EEE7
+            case .important: 0xECE6F4
+            case .warning: 0xF0E9D9
+            case .caution: 0xF1E2E3
+            }
+        border = MarkdownPreviewPalette.color(borderHex)
+    }
+}
+
+private struct MarkdownCalloutBorder: Shape {
+    let first: Bool
+    let last: Bool
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let right = rect.maxX - 0.5
+        if first {
+            path.move(to: CGPoint(x: rect.minX + 3, y: 0.5))
+            path.addLine(to: CGPoint(x: right - 8, y: 0.5))
+            path.addQuadCurve(to: CGPoint(x: right, y: 8.5), control: CGPoint(x: right, y: 0.5))
+        } else {
+            path.move(to: CGPoint(x: right, y: rect.minY))
+        }
+        path.addLine(to: CGPoint(x: right, y: rect.maxY - (last ? 8.5 : 0)))
+        if last {
+            path.addQuadCurve(
+                to: CGPoint(x: right - 8, y: rect.maxY - 0.5), control: CGPoint(x: right, y: rect.maxY - 0.5))
+            path.addLine(to: CGPoint(x: rect.minX + 3, y: rect.maxY - 0.5))
+        }
+        return path
+    }
+}
+
+enum MarkdownRowContainers {
+    static func shares(_ row: MarkdownPreviewRow, _ other: MarkdownPreviewRow?, at index: Int) -> Bool {
+        guard let other, row.containerIDs.indices.contains(index), other.containerIDs.indices.contains(index)
+        else { return false }
+        return row.containerIDs[index] == other.containerIDs[index]
+    }
+}
+
+/// Adjacent CSS block margins collapse to the larger value. Keeping this separate from drawing
+/// avoids adding both margins or losing heading hierarchy when a document mixes block types.
+enum MarkdownBlockSpacing {
+    static func gap(before row: MarkdownPreviewRow, after previous: MarkdownPreviewRow?) -> CGFloat {
+        guard let previous else { return 0 }
+        if row.nesting == previous.nesting, row.containerIDs == previous.containerIDs,
+            row.nesting.contains(where: {
+                if case .callout = $0 { return true }
+                return false
+            })
+        {
+            return 0
+        }
+        if row.nesting.contains(.list), previous.nesting.contains(.list),
+            MarkdownRowContainers.shares(row, previous, at: 0)
+        {
+            if row.nesting == previous.nesting { return row.marker == nil ? 9 : 6 }
+            return row.nesting.count < previous.nesting.count ? 10 : 8
+        }
+        if row.nesting.contains(.quote), previous.nesting.contains(.quote) { return 17 }
+        if case .heading = previous.block { return bottom(previous) }
+        return max(top(row), bottom(previous))
+    }
+
+    private static func top(_ row: MarkdownPreviewRow) -> CGFloat {
+        switch row.block {
+        case .heading(let level, _):
+            switch level {
+            case 1: 0
+            case 2: 39
+            case 3: 29
+            case 4: 25
+            case 5: 23
+            default: 22
+            }
+        case .codeBlock: 20
+        case .table: 21
+        case .thematicBreak: 33
+        case .calloutTitle: 20
+        default: row.nesting.contains(.quote) ? 22 : 0
         }
     }
 
-    private var gap: CGFloat {
-        guard let previous else { return 0 }
-        if row.nesting.contains(.quote), previous.nesting.contains(.quote) { return 0 }
-        if case .heading = previous.block {
-            if case .heading = row.block { return MarkdownPreviewSpacing.headingAfterHeading }
-            return MarkdownPreviewSpacing.headingContent
-        }
-        if case .heading(let level, _) = row.block {
-            if level <= 2 { return MarkdownPreviewSpacing.headingBefore }
-            return MarkdownPreviewSpacing.compactHeadingBefore
-        }
-        if row.nesting.contains(.list), previous.nesting.contains(.list) {
-            return row.marker == nil && row.nesting == previous.nesting
-                ? MarkdownPreviewSpacing.listContinuation : MarkdownPreviewSpacing.listItem
-        }
-        switch (row.block, previous.block) {
-        case (.codeBlock, _), (.table, _), (_, .codeBlock), (_, .table):
-            return MarkdownPreviewSpacing.structuredBlock
-        case (.thematicBreak, _), (_, .thematicBreak): return MarkdownPreviewSpacing.thematicBreak
-        default: return MarkdownPreviewSpacing.paragraph
+    private static func bottom(_ row: MarkdownPreviewRow) -> CGFloat {
+        switch row.block {
+        case .heading(let level, _):
+            switch level {
+            case 1: 19
+            case 2: 16
+            case 3: 11
+            case 4, 5: 9
+            default: 8
+            }
+        case .codeBlock, .table: 23
+        case .thematicBreak: 33
+        default: row.nesting.isEmpty ? 17 : 20
         }
     }
 }

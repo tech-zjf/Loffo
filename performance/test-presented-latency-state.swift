@@ -28,6 +28,17 @@ struct PresentedLatencyStateTests {
         expect(
             !PresentedLatencyInput.isMeasuredTrigger(
                 keyCode: 125, flags: [], sourceUserData: 0))
+
+        guard let automated = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: true),
+            let user = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: true)
+        else {
+            fatalError("Unable to construct trigger events for marker regression")
+        }
+        automated.flags = .maskCommand
+        automated.setIntegerValueField(.eventSourceUserData, value: marker)
+        user.flags = .maskCommand
+        expect(!PresentedLatencyInput.isMeasuredTrigger(automated, keyCode: 125))
+        expect(PresentedLatencyInput.isMeasuredTrigger(user, keyCode: 125))
     }
 
     static func validatesDisplayRefreshCadence() {

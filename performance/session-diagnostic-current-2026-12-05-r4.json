@@ -1,0 +1,15 @@
+{
+  "sampledAt": "2026-12-05T05:33:13Z",
+  "probe": "performance/window-state.swift compiled to /private/tmp/loffo-window-probe-current",
+  "consoleAvailable": false,
+  "consoleSessionOnConsole": null,
+  "mainDisplayAwake": false,
+  "screenLocked": null,
+  "sessionDictionaryAvailable": false,
+  "displayGeometry": {
+    "status": "unavailable",
+    "exitCode": 2
+  },
+  "actions": [],
+  "formalTrialsStarted": 0
+}

@@ -14,7 +14,14 @@ import LoffoDomain
     @Published private(set) var headCommit: String?
     @Published private(set) var references: [RepositoryReference] = []
     @Published private(set) var referencesAreLimited = false
+    @Published private(set) var filter = RepositoryHistoryFilter()
     var currentRevision: String? { revision }
+
+    func setFilter(_ value: RepositoryHistoryFilter) {
+        guard filter != value else { return }
+        filter = value
+        reset()
+    }
 
     private let workspace: any WorkspaceHistoryReading
     private let projectionWork: ProjectionWork
@@ -61,6 +68,7 @@ import LoffoDomain
 
         let request = UUID()
         self.request = request
+        let requestedFilter = filter
         let expectedRevision = reset ? nil : revision
         let requestedOffset = reset ? 0 : offset
         isLoading = true
@@ -76,7 +84,8 @@ import LoffoDomain
             }
             do {
                 let page = try await self.workspace.repositoryHistory(
-                    in: root, revision: expectedRevision, offset: requestedOffset, limit: 30)
+                    in: root, revision: expectedRevision, offset: requestedOffset, limit: 30,
+                    filter: requestedFilter)
                 guard isCurrent(epoch), self.request == request, isPresented(),
                     expectedRevision == nil || expectedRevision == page.revision
                 else { return }

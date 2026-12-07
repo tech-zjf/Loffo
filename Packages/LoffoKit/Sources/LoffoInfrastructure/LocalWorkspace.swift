@@ -1012,6 +1012,15 @@ public actor LocalWorkspace: WorkspaceReading {
     public func repositoryHistory(
         in root: URL, revision expectedRevision: String?, offset: Int, limit: Int
     ) async throws -> RepositoryHistoryPage {
+        try await repositoryHistory(
+            in: root, revision: expectedRevision, offset: offset, limit: limit,
+            filter: RepositoryHistoryFilter())
+    }
+
+    public func repositoryHistory(
+        in root: URL, revision expectedRevision: String?, offset: Int, limit: Int,
+        filter: RepositoryHistoryFilter
+    ) async throws -> RepositoryHistoryPage {
         guard let git else {
             return RepositoryHistoryPage(
                 revision: nil, commits: [], nextOffset: offset, hasMore: false)
@@ -1026,7 +1035,7 @@ public actor LocalWorkspace: WorkspaceReading {
                 headReference: headReference)
         }
         let referenceSnapshot = try await Self.repositoryReferences(git, in: root)
-        let pageRevision = Self.historyRevision(head: head, references: referenceSnapshot)
+        let pageRevision = Self.historyRevision(head: head, references: referenceSnapshot, filter: filter)
         if let expectedRevision, expectedRevision != pageRevision {
             throw WorkspaceFailure.unavailable(
                 "Repository history changed during the scan. Reload to retry.")
@@ -1038,8 +1047,21 @@ public actor LocalWorkspace: WorkspaceReading {
                 headCommit: head)
         }
         let boundedPageLimit = min(pageLimit, remainingBudget)
+        let selectedReferences: [RepositoryReference]
+        if let referenceName = filter.referenceName {
+            guard let reference = referenceSnapshot.references.first(where: { $0.name == referenceName }),
+                filter.showsRemoteBranches || reference.kind != .remoteBranch
+            else {
+                throw WorkspaceFailure.unavailable("The selected Git reference is no longer available.")
+            }
+            selectedReferences = [reference]
+        } else {
+            selectedReferences = referenceSnapshot.references.filter {
+                filter.showsRemoteBranches || $0.kind != .remoteBranch
+            }
+        }
         let revisions = Array(
-            Set([head] + referenceSnapshot.references.map(\.targetCommit))
+            Set((filter.referenceName == nil ? [head] : []) + selectedReferences.map(\.targetCommit))
         ).sorted()
         let output = try await git.run(
             [
@@ -1052,7 +1074,8 @@ public actor LocalWorkspace: WorkspaceReading {
         let updatedHead = try await Self.headRevision(git, in: root)
         let updatedReferences = try await Self.repositoryReferences(git, in: root)
         guard updatedHead == head,
-            Self.historyRevision(head: updatedHead, references: updatedReferences) == pageRevision
+            Self.historyRevision(head: updatedHead, references: updatedReferences, filter: filter)
+                == pageRevision
         else {
             throw WorkspaceFailure.unavailable(
                 "Repository history changed during the scan. Reload to retry.")
@@ -1092,12 +1115,15 @@ public actor LocalWorkspace: WorkspaceReading {
 
     private static func historyRevision(
         head: String,
-        references: (headReference: String?, references: [RepositoryReference], isLimited: Bool)
+        references: (headReference: String?, references: [RepositoryReference], isLimited: Bool),
+        filter: RepositoryHistoryFilter
     ) -> String {
         var hasher = Hasher()
         hasher.combine(head)
         hasher.combine(references.headReference)
         hasher.combine(references.isLimited)
+        hasher.combine(filter.referenceName)
+        hasher.combine(filter.showsRemoteBranches)
         for reference in references.references {
             hasher.combine(reference.name)
             hasher.combine(reference.targetCommit)
