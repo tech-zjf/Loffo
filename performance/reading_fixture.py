@@ -68,7 +68,10 @@ def resolve_benchmark_display(probe, requested_id=None):
         displays = json.loads(raw)
     except subprocess.CalledProcessError as error:
         if error.returncode == 2:
-            raise ValueError("The console session is unavailable or locked; no trial was started") from error
+            raise ValueError(
+                "The window probe could not verify an interactive console session; "
+                "lock state is unknown and no trial was started"
+            ) from error
         raise ValueError("Window probe could not verify available displays") from error
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
         raise ValueError("Window probe could not verify available displays") from error

@@ -76,14 +76,14 @@ struct FileTreeNode: Identifiable, Sendable {
         }
     }
 
-    static func visibleRows(_ nodes: Children, expanded: Set<Substring>) -> [FileTreeRow] {
+    static func visibleRows(_ nodes: Children, expanded: ExpandedFileTreePaths) -> [FileTreeRow] {
         var rows: [FileTreeRow] = []
         appendVisibleRows(nodes, depth: 0, expanded: expanded, to: &rows)
         return rows
     }
 
     private static func appendVisibleRows(
-        _ nodes: some Collection<FileTreeNode>, depth: Int, expanded: Set<Substring>,
+        _ nodes: some Collection<FileTreeNode>, depth: Int, expanded: ExpandedFileTreePaths,
         to rows: inout [FileTreeRow]
     ) {
         for node in nodes {
@@ -98,7 +98,9 @@ struct FileTreeNode: Identifiable, Sendable {
     }
 
     /// Descendants occupy one contiguous range in the unfiltered depth-first projection.
-    static func updateExpansion(at index: Int, expanded: Set<Substring>, rows: inout [FileTreeRow]) {
+    static func updateExpansion(
+        at index: Int, expanded: ExpandedFileTreePaths, rows: inout [FileTreeRow]
+    ) {
         let folder = rows[index]
         let showChildren = expanded.contains(folder.id)
         guard let children = folder.node.children, showChildren != folder.isExpanded else { return }
@@ -139,11 +141,13 @@ struct FileTreeNode: Identifiable, Sendable {
         return nil
     }
 
-    static func ancestors(of path: String?) -> Set<Substring> {
+    static func ancestors(of path: String?) -> ExpandedFileTreePaths {
         guard let path else { return [] }
         let (parts, normalized) = pathComponents(normalizing: path)
         let source = normalized ?? path
-        return Set(parts.dropLast().map { source[..<$0.endIndex] })
+        var ancestors = ExpandedFileTreePaths()
+        for part in parts.dropLast() { _ = ancestors.insert(source[..<part.endIndex]) }
+        return ancestors
     }
 
     static func filteredRows(_ nodes: Children, query: String) throws -> [FileTreeRow] {
@@ -271,7 +275,7 @@ private struct FileTreePaths: Sendable {
 private struct FileTreeBuilder {
     private struct Edge: Hashable {
         let parent: Int
-        let name: String
+        let name: [UInt8]
     }
 
     // Entry zero is the synthetic root. Parents and the lookup table are build-only.
@@ -300,7 +304,7 @@ private struct FileTreeBuilder {
         while partIndex < parts.count {
             let part = parts[partIndex]
             let first = part.startIndex..<part.endIndex
-            let edge = Edge(parent: parent, name: String(path[first]))
+            let edge = Edge(parent: parent, name: Array(path[first].utf8))
             guard let existing = positions[edge] else {
                 let start = path.utf8.treeOffset(of: first.lowerBound)
                 let nameEnd = path.utf8.treeOffset(of: first.upperBound)
@@ -320,7 +324,9 @@ private struct FileTreeBuilder {
             while partIndex < parts.count, commonEnd != lastEnd {
                 let next = nextComponent(in: storedPath, after: commonEnd, through: lastEnd)
                 let part = parts[partIndex]
-                guard storedPath[next] == path[part.startIndex..<part.endIndex] else { break }
+                guard storedPath[next].utf8.elementsEqual(path[part.startIndex..<part.endIndex].utf8) else {
+                    break
+                }
                 commonEnd = next.upperBound
                 partIndex += 1
             }
@@ -338,7 +344,7 @@ private struct FileTreeBuilder {
                 let nameStart = storedPath.utf8.treeOffset(of: next.lowerBound)
                 entries[existing].first = nameStart..<storedPath.utf8.treeOffset(of: next.upperBound)
                 parents[existing] = parent
-                positions[Edge(parent: parent, name: String(storedPath[next]))] = existing
+                positions[Edge(parent: parent, name: Array(storedPath[next].utf8))] = existing
             } else {
                 parent = existing
             }

@@ -16,7 +16,7 @@ struct WorkspaceSidebar: View {
     @FocusState private var focusedFileTreeRow: Substring?
     @State private var requestedChangeFocus: String?
     @State private var focusedChangeIndex: Int?
-    @State private var expanded: Set<Substring> = []
+    @State private var expanded = ExpandedFileTreePaths()
     @State private var visibleFileRows: [FileTreeRow] = []
     @State private var sidebarMatches: SidebarMatches?
     @State private var fileTreeScrollView: NSScrollView?
@@ -416,7 +416,7 @@ struct WorkspaceSidebar: View {
     }
 
     private func toggleDirectory(_ path: Substring) {
-        if !expanded.insert(path).inserted { expanded.remove(path) }
+        if !expanded.insert(path) { expanded.remove(path) }
         toggleVisibleFileRows(for: path)
     }
 
