@@ -31,6 +31,8 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     let focus: FocusState<ID?>.Binding
     let moveFocus: (Int) -> Void
     let changeKind: FileChangeKind?
+    var statusLabel: String? = nil
+    var statusDescription: String? = nil
     let isSelected: Bool
     let isReviewed: Bool
     var focusChanged: () -> Void = {}
@@ -40,14 +42,15 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
         let selection = L10n.text(isSelected ? "Selected" : "Not selected")
         let change = L10n.text(changeKind?.accessibilityLabel ?? "Modified")
         let review = isReviewed ? ", " + L10n.text("Reviewed") : ""
-        return "\(selection), \(change)\(review)"
+        let status = statusDescription.map { ", " + $0 } ?? ""
+        return "\(selection), \(change)\(status)\(review)"
     }
 
     var body: some View {
         Button {
+            action()
             focus.wrappedValue = id
             focusChanged()
-            action()
         } label: {
             rowContents
         }
@@ -100,6 +103,13 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             fileIcon
             ChangedFileTitle(path: path).frame(maxWidth: .infinity, alignment: .leading)
             if isReviewed { reviewMarker }
+            if let statusLabel, !statusLabel.isEmpty {
+                Text(statusLabel)
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(LoffoPalette.secondary)
+                    .help(statusDescription ?? statusLabel)
+                    .accessibilityHidden(true)
+            }
             changeMarker
         }
         .padding(.horizontal, 8)

@@ -10,8 +10,8 @@ struct WorkspaceSidebar: View {
     private let isCollapsed: Bool
     private let openFile: (String) -> Void
 
-    @FocusState private var focusedStaging: StagingRow.ID?
-    @State private var requestedStagingFocus: StagingRow.ID?
+    @FocusState private var focusedStaging: Data?
+    @State private var requestedStagingFocus: Data?
     @FocusState private var focusedChange: String?
     @FocusState private var focusedFileTreeRow: Substring?
     @State private var requestedChangeFocus: String?
@@ -29,11 +29,11 @@ struct WorkspaceSidebar: View {
     private enum SidebarSelection: Equatable {
         case file(Substring?)
         case review(String?)
-        case staging(StagingRow.ID?)
+        case staging(Data?)
     }
 
     private var sidebarSelection: SidebarSelection {
-        if model.staging.active { return .staging(model.staging.selection) }
+        if model.staging.active { return .staging(model.staging.selection?.path) }
         if model.showsDiff { return .review(model.selected) }
         return .file(model.selected.map { $0[...] })
     }
@@ -127,20 +127,12 @@ struct WorkspaceSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             if model.showsDiff {
                 HStack {
-                    if model.staging.active
-                        || (model.staging.reader != nil && model.repositorySupportsChanges)
-                    {
-                        HStack(spacing: 2) {
-                            modeButton(staging: false)
-                            modeButton(staging: true)
-                        }
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel(L10n.text("Changes"))
-                    } else {
-                        Text(L10n.text("Changes")).font(LoffoTypography.section)
-                            .foregroundStyle(LoffoPalette.secondary)
-                    }
+                    Text(L10n.text("Changes")).font(LoffoTypography.section)
+                        .foregroundStyle(LoffoPalette.secondary)
                     Spacer()
+                    if model.staging.reader != nil && model.repositorySupportsChanges {
+                        comparisonScopeMenu
+                    }
                     gitLogButton
                 }
                 .padding(.leading, LoffoMetrics.changesListInset + 8)
@@ -152,7 +144,7 @@ struct WorkspaceSidebar: View {
                 LoffoScrollView(onScrollView: { fileTreeScrollView = $0 }) {
                     LazyVStack(spacing: 0) {
                         if model.staging.active {
-                            stagingRows
+                            stagingRows(in: proxy)
                         } else if model.showsDiff {
                             changesRows(in: proxy)
                             if let error = model.changesError ?? model.changesWarning {
@@ -174,8 +166,8 @@ struct WorkspaceSidebar: View {
                 }
                 .onReceive(model.staging.$rows) { incoming in
                     // Capture the focused row before SwiftUI removes its button from the hierarchy.
-                    guard let focused = focusedStaging, incoming.byID[focused] == nil else { return }
-                    requestedStagingFocus = incoming.selection(afterReplacing: focused)
+                    guard let focused = focusedStaging, incoming.filePositions[focused] == nil else { return }
+                    requestedStagingFocus = incoming.file(afterReplacing: focused)?.id
                 }
                 .onChange(of: requestedStagingFocus) { _, next in
                     if let next { proxy.scrollTo(next) }
@@ -221,21 +213,6 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    private func modeButton(staging: Bool) -> some View {
-        let selected = model.staging.active == staging
-        return Button {
-            model.setStagingPresented(staging)
-        } label: {
-            Text(L10n.text(staging ? "Staging" : "Review"))
-                .font(LoffoTypography.section)
-                .foregroundStyle(selected ? LoffoPalette.text : LoffoPalette.secondary)
-                .padding(.horizontal, 9).frame(height: 22)
-                .background(selected ? LoffoPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
     @ViewBuilder private func changesRows(in proxy: ScrollViewProxy) -> some View {
         let rows = ChangedFileRows(files: changedFilesForSidebar)
         ForEach(rows, id: \.file.path) { entry in
@@ -276,36 +253,34 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    @ViewBuilder private var stagingRows: some View {
+    @ViewBuilder private func stagingRows(in proxy: ScrollViewProxy) -> some View {
         let rows = model.staging.rows
-        ForEach(StagingGroup.allCases, id: \.self) { group in
-            if let section = rows.sections[group], !section.isEmpty {
-                Text(L10n.text(group.rawValue)).font(LoffoTypography.section)
-                    .foregroundStyle(LoffoPalette.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
-                ForEach(section) { row in
-                    ChangedFileSidebarRow(
-                        id: row.id, accessibilityName: row.accessibilityName,
-                        path: row.path,
-                        focus: $focusedStaging,
-                        moveFocus: { step in
-                            guard let index = rows.positions[row.id],
-                                rows.ordered.indices.contains(index + step)
-                            else { return }
-                            let next = rows.ordered[index + step]
-                            requestedStagingFocus = next
-                        }, changeKind: row.kind, isSelected: model.staging.selection == row.id,
-                        isReviewed: false
-                    ) {
-                        model.showDocumentTab()
-                        model.staging.select(row.id)
-                    }
-                    .onChange(of: requestedStagingFocus == row.id, initial: true) {
-                        if requestedStagingFocus == row.id {
-                            focusedStaging = row.id
-                            requestedStagingFocus = nil
-                        }
-                    }
+        ForEach(rows.files) { row in
+            ChangedFileSidebarRow(
+                id: row.id, accessibilityName: row.accessibilityName,
+                path: row.path,
+                focus: $focusedStaging,
+                moveFocus: { step in
+                    let current = focusedStaging ?? row.id
+                    guard let index = rows.filePositions[current],
+                        rows.files.indices.contains(index + step)
+                    else { return }
+                    let next = rows.files[index + step].id
+                    focusedStaging = next
+                    proxy.scrollTo(next)
+                }, changeKind: row.kind, statusLabel: row.statusLabel,
+                statusDescription: row.statusDescription,
+                isSelected: model.staging.selection?.path == row.id,
+                isReviewed: false
+            ) {
+                model.showDocumentTab()
+                let group = model.staging.selection?.group ?? model.staging.preferredGroup
+                model.staging.select(path: row.id, preferredGroup: group)
+            }
+            .onChange(of: requestedStagingFocus == row.id, initial: true) {
+                if requestedStagingFocus == row.id {
+                    focusedStaging = row.id
+                    requestedStagingFocus = nil
                 }
             }
         }
@@ -484,5 +459,50 @@ struct WorkspaceSidebar: View {
         .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
         .accessibilityLabel(L10n.text("Git Graph"))
         .help(L10n.text("Git Graph"))
+    }
+
+    private var comparisonScopeMenu: some View {
+        let selectedGroup = model.comparisonScope
+        return Menu {
+            Button {
+                model.setComparisonScope(nil)
+            } label: {
+                scopeMenuLabel("Compare files to HEAD", selected: selectedGroup == nil)
+            }
+            Button {
+                model.setComparisonScope(.staged)
+            } label: {
+                scopeMenuLabel("HEAD → Index", selected: selectedGroup == .staged)
+            }
+            Button {
+                model.setComparisonScope(.unstaged)
+            } label: {
+                scopeMenuLabel(
+                    "Index → Working Tree", selected: selectedGroup != nil && selectedGroup != .staged)
+            }
+        } label: {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(selectedGroup == nil ? LoffoPalette.secondary : LoffoPalette.accent)
+                .frame(width: 22, height: 24)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .accessibilityLabel(L10n.text("Compare revisions"))
+        .help(
+            L10n.text(
+                selectedGroup == .staged
+                    ? "HEAD → Index"
+                    : selectedGroup == nil ? "Compare files to HEAD" : "Index → Working Tree"
+            )
+        )
+    }
+
+    private func scopeMenuLabel(_ key: String, selected: Bool) -> some View {
+        HStack {
+            Text(L10n.text(key))
+            if selected { Image(systemName: "checkmark") }
+        }
     }
 }

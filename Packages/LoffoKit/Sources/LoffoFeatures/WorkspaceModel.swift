@@ -682,19 +682,38 @@ public enum ChangesIndicator: Equatable {
         }
     #endif
 
-    public func setStagingPresented(_ enabled: Bool) {
-        guard enabled != staging.active, showsDiff else { return }
-        showDocumentTab()
-        if enabled, let previewWorkspace, staging.reader != nil {
-            supersedeWorker()
-            invalidateComparisonWork()
-            cancelRefinement()
-            isUpdating = false
-            staging.open(previewWorkspace)
-        } else {
-            staging.close()
-            refresh(immediate: true)
+    var comparisonScope: StagingGroup? {
+        guard staging.active else { return nil }
+        return staging.selection?.group ?? staging.preferredGroup ?? .staged
+    }
+
+    func setComparisonScope(_ group: StagingGroup?) {
+        guard showsDiff else { return }
+        if let group {
+            guard group == .staged || group == .unstaged,
+                let previewWorkspace, staging.reader != nil
+            else { return }
+            showDocumentTab()
+            if staging.active {
+                staging.setPreferredScope(
+                    group, path: staging.selection.flatMap { staging.rows.byID[$0]?.path } ?? selected)
+            } else {
+                supersedeWorker()
+                invalidateComparisonWork()
+                cancelRefinement()
+                isUpdating = false
+                staging.open(previewWorkspace, preferredPath: selected, preferredGroup: group)
+            }
+            return
         }
+        guard staging.active else { return }
+        showDocumentTab()
+        staging.close()
+        refresh(immediate: true)
+    }
+
+    public func setStagingPresented(_ enabled: Bool) {
+        setComparisonScope(enabled ? .staged : nil)
     }
 
     public func setDiff(_ enabled: Bool) {
