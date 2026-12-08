@@ -28,6 +28,12 @@ build/Loffo-Debug.app/Contents/MacOS/Loffo \
   --smoke-screenshot /tmp/loffo-reading.png
 ```
 
+On a Mac laptop with an awake, unmirrored built-in display, run the local review check against an installed Release, including an ad-hoc development build. The command opens a disposable Git project, marks its first Diff as reviewed, hides Loffo for an external save and checks the updated native text and cleared mark in the original foreground window. The test activates Loffo and uses the desktop’s shared keyboard focus. Run it when the desktop is free. A complete foreground run exits successfully and prints a JSON receipt.
+
+```sh
+python3 scripts/release_review.py build/Loffo.app
+```
+
 ## Prepare a signed distribution
 
 The distribution bundle uses the existing identifier `app.loffo.prototype`. During upgrade testing, reopen a previously authorized project and record whether macOS requests folder access again. The GitHub workflow prepares an Apple silicon archive, its SHA-256 checksum and build information. A maintainer publishes the artifacts after testing the downloaded copy.

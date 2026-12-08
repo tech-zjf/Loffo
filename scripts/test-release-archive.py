@@ -214,12 +214,38 @@ class ReleaseArchiveTests(unittest.TestCase):
             verify.assert_not_called()
             self.assertFalse(paths[-1].parent.exists())
 
+    def test_built_in_display_requires_an_awake_unmirrored_panel(self):
+        panel = dict(id=1, builtIn=True, awake=True, mirrored=False)
+        external = dict(id=3, builtIn=False, awake=True, mirrored=False)
+        for screens, expected in (([external, panel], 1), ([external], None), ([dict(panel, awake=False)], None),
+                                  ([dict(panel, mirrored=True)], None)):
+            with self.subTest(screens=screens), patch.object(subprocess, 'check_output', return_value=json.dumps(screens)):
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        release_review.built_in_display('probe')
+                else:
+                    self.assertEqual(release_review.built_in_display('probe'), expected)
+
+    def test_wrong_display_stops_before_activation_or_edit(self):
+        process = Mock(pid=123)
+        process.poll.return_value = None
+        panel = dict(id=1, awake=True, containsWindow=True, mirrored=False)
+        for screens in ([dict(panel, id=3)], [dict(panel, containsWindow=False)], [dict(panel, mirrored=True)],
+                        [panel, dict(panel, id=3)]):
+            state = dict(pid=123, consoleAvailable=True, frontmost=False, applicationHidden=False,
+                         windows=[dict(number=7, displays=screens)])
+            with self.subTest(screens=screens), patch.object(subprocess, 'check_output', return_value=json.dumps(state)) as probe:
+                with self.assertRaisesRegex(ValueError, 'built-in display'):
+                    release_review.save_while_away('probe', process, 7, self.folder/'saved', self.folder/'source', display_id=1)
+                probe.assert_called_once_with(['probe', '123'], text=True, timeout=5)
+
     def test_external_save_observes_the_window_before_during_and_after_the_edit(self):
         source = self.folder / 'reading.ts'
         saved = self.folder / 'editor-save.ts'
         process = Mock(pid=123)
         process.poll.return_value = None
-        for failure in (None, 'hide declined', 'visible after save', 'restored different window', 'locked after save'):
+        for scenario in ('requested', 'declined but applied', 'never hidden', 'visible after save',
+                         'restored different window', 'locked after save'):
             source.write_text('first edit')
             saved.write_text('second edit')
             actions = []
@@ -227,24 +253,24 @@ class ReleaseArchiveTests(unittest.TestCase):
                 self.assertEqual(args[:2], ['probe', '123'])
                 if len(args) == 3:
                     actions.append(args[-1])
-                    return 'declined' if failure == 'hide declined' else 'requested'
-                hidden = actions == ['--hide-once']
+                    return 'declined' if scenario == 'declined but applied' else 'requested'
+                hidden = actions == ['--activate-once', '--hide-once'] and scenario != 'never hidden'
                 new_text = source.read_text() == 'second edit'
-                if failure == 'visible after save' and new_text:
+                if scenario == 'visible after save' and new_text:
                     hidden = False
-                number = 8 if failure == 'restored different window' and len(actions) == 2 else 7
-                return json.dumps(dict(pid=123, consoleAvailable=not (failure == 'locked after save' and new_text),
+                number = 8 if scenario == 'restored different window' and actions[-1:] == ['--restore-once'] else 7
+                return json.dumps(dict(pid=123, consoleAvailable=not (scenario == 'locked after save' and new_text),
                                        applicationHidden=hidden, frontmost=not hidden,
                                        windows=[] if hidden else [dict(number=number, displays=[dict(awake=True)])]))
-            with self.subTest(failure=failure), patch.object(subprocess, 'check_output', side_effect=probe), \
+            with self.subTest(scenario=scenario), patch.object(subprocess, 'check_output', side_effect=probe), \
                     patch.object(release_review.time, 'monotonic', side_effect=range(0, 200, 12)):
-                if failure:
+                if scenario not in ('requested', 'declined but applied'):
                     with self.assertRaises(ValueError):
                         release_review.save_while_away('probe', process, 7, saved, source)
                 else:
                     release_review.save_while_away('probe', process, 7, saved, source)
-                    self.assertEqual(actions, ['--hide-once', '--restore-once'])
-                self.assertEqual(source.read_text(), 'first edit' if failure == 'hide declined' else 'second edit')
+                    self.assertEqual(actions, ['--activate-once', '--hide-once', '--restore-once'])
+                self.assertEqual(source.read_text(), 'first edit' if scenario == 'never hidden' else 'second edit')
 
     def test_external_save_waits_for_new_text_and_checks_the_original_window(self):
         fixture = {'baseSHA256': 'base', 'sha256': 'saved'}

@@ -1,4 +1,5 @@
 """Exercise the extracted Release with an external save in a disposable Git worktree."""
+import argparse
 import hashlib
 import json
 import os
@@ -11,7 +12,7 @@ import time
 
 PERFORMANCE = Path(__file__).resolve().parents[1] / 'performance'
 sys.path.insert(0, str(PERFORMANCE))
-from reading_fixture import (activate_window, await_report, clean_environment, document_evidence, fixture_metadata,
+from reading_fixture import (await_report, clean_environment, document_evidence, fixture_metadata,
                              native_verification_args, owned_process, unified_fixture_digest)
 
 
@@ -35,7 +36,16 @@ def unified_review_digest(project, env):
     return digest.hexdigest()
 
 
-def check_review(app):
+def built_in_display(probe):
+    displays = json.loads(subprocess.check_output([probe, '--display-geometry'], text=True, timeout=5))
+    ids = [d['id'] for d in displays if d.get('builtIn') is True and d.get('awake') is True
+           and d.get('mirrored') is False]
+    if len(ids) != 1:
+        raise ValueError('The local review needs one awake, unmirrored built-in display.')
+    return ids[0]
+
+
+def check_review(app, *, built_in_only=False):
     with tempfile.TemporaryDirectory(prefix='loffo-release-review-') as work:
         directory = Path(work).resolve()
         env = clean_environment()
@@ -58,6 +68,9 @@ def check_review(app):
         session = subprocess.check_output([probe, '--session'], text=True, timeout=10).strip()
         if session not in ('available', 'unavailable'):
             raise ValueError('Unknown console state from the window probe.')
+        if built_in_only and session != 'available':
+            raise ValueError('A local foreground review requires an available desktop.')
+        display_id = built_in_display(probe) if built_in_only else None
         first = original.replace(marker, b'Loffo initial 00204')
         first_digest = hashlib.sha256(first).hexdigest()
         source.write_bytes(first)
@@ -73,16 +86,21 @@ def check_review(app):
         command = [app / 'Contents/MacOS/Loffo', '-ApplePersistenceIgnoreState', 'YES',
                    '--benchmark-project', project, '--file', 'reading.ts', *native_verification_args(mode),
                    '--benchmark-mark-reviewed', '--benchmark-report', report_path]
+        if display_id is not None:
+            command.extend(['--benchmark-arrange', '--benchmark-display', str(display_id)])
+        elif session == 'available':
+            command.append('--benchmark-activate')
         with owned_process(command, cwd=directory, env=env, stdout=sys.stderr) as process:
-            if session == 'available':
-                activate_window(probe, process)
             first_report = await_report(report_path, process, timeout=90)
             windows = document_evidence(first_report, process.pid, [dict(fixture, sha256=first_digest)],
                                         native=True, mode=mode, unified_sha256=first_unified)
             number, = windows
+            if display_id is not None and first_report.get('arrangementDisplayID') != display_id:
+                raise ValueError('The original window was not placed on the requested built-in display.')
             if not review_mark_matches(first_report['models'][0], reviewed=True):
                 raise ValueError('The review shortcut did not mark the selected file in this window.')
-            result = dict(path='reading.ts', mode=mode, changedFiles=fixture['changed'],
+            result = dict(path='reading.ts', mode=mode, pid=process.pid, windowNumber=number,
+                          displayID=first_report.get('arrangementDisplayID'), changedFiles=fixture['changed'],
                           hunks=first_report['models'][0]['comparison']['hunks'],
                           baseSHA256=fixture['baseSHA256'], initialWorkingSHA256=first_digest,
                           markReviewed=dict(status='verified', input='window-key-equivalent',
@@ -93,13 +111,13 @@ def check_review(app):
             saved.write_bytes(original)
             foreground = session == 'available'
             if foreground:
-                save_while_away(probe, process, number, saved, source)
+                save_while_away(probe, process, number, saved, source, display_id=display_id)
             else:
                 os.replace(saved, source)
             update = verify_saved_window(directory / 'review-end.json', process, fixture, number, mode=mode,
                                          require_foreground=foreground)
             if foreground:
-                require_window_phase(probe, process, number, hidden=False)
+                require_window_phase(probe, process, number, hidden=False, display_id=display_id)
             result['sameWindowUpdate'] = update
             result['externalSave'] = (dict(update, savedWhileAppHidden=True, returnedToForeground=True)
                                       if foreground else dict(status='unverified', reason='Console unavailable'))
@@ -116,39 +134,53 @@ def review_mark_matches(row, *, reviewed):
             and state.get('reviewed') is reviewed and state.get('sidebarReviewed') is reviewed)
 
 
-def require_window_phase(probe, process, number, *, hidden, wait=False):
+def require_window_phase(probe, process, number, *, hidden, wait=False, display_id=None, require_frontmost=True):
     deadline = time.monotonic() + 10
+    state = {}
     while process.poll() is None:
         state = json.loads(subprocess.check_output([probe, str(process.pid)], text=True, timeout=5))
         if state['pid'] != process.pid or state['consoleAvailable'] is not True:
             raise ValueError('Console or target process changed during the external save check.')
         window = next((w for w in state['windows'] if w['number'] == number), None)
+        if window is not None and display_id is not None:
+            displays = window['displays']
+            if (len(displays) != 1 or displays[0]['id'] != display_id or displays[0].get('mirrored') is not False
+                    or not displays[0].get('containsWindow') or not displays[0]['awake']):
+                raise ValueError('The review window left the awake, unmirrored built-in display.')
         if hidden:
             if state.get('applicationHidden') is True and state['frontmost'] is False and window is None:
                 return
-        elif (state.get('applicationHidden') is False and state['frontmost'] is True and window
+        elif (state.get('applicationHidden') is False and (state['frontmost'] is True or not require_frontmost) and window
               and any(d['awake'] for d in window['displays'])):
             return
         if not wait or time.monotonic() >= deadline:
             break
         time.sleep(0.1)
     phase = 'hidden during the save' if hidden else 'back in the foreground on an awake display'
-    raise ValueError(f'Could not confirm the original Loffo window was {phase}.')
+    observed = {key: state.get(key) for key in ('applicationHidden', 'foregroundSource', 'mainDisplayAwake')}
+    visible = [w['number'] for w in state.get('windows', [])]
+    raise ValueError(f'Could not confirm window {number} was {phase}. Last observation: {observed}, windows={visible}.')
 
 
-def save_while_away(probe, process, number, saved, source):
-    def request(action):
+def save_while_away(probe, process, number, saved, source, *, display_id=None):
+    def request(action, *, hidden):
         result = subprocess.check_output([probe, str(process.pid), action], text=True, timeout=5).strip()
-        if result != 'requested':
-            raise ValueError(f'The review window declined {action}.')
+        if result not in ('requested', 'declined'):
+            raise ValueError(f'Unknown response to {action}: {result!r}.')
+        try:
+            require_window_phase(probe, process, number, hidden=hidden, wait=True, display_id=display_id)
+        except ValueError as exc:
+            raise ValueError(f'{exc} ({action} returned {result} for PID {process.pid}, window {number}.)') from exc
 
-    require_window_phase(probe, process, number, hidden=False, wait=True)
-    request('--hide-once')
-    require_window_phase(probe, process, number, hidden=True, wait=True)
+    if display_id is not None:
+        require_window_phase(probe, process, number, hidden=False, display_id=display_id, require_frontmost=False)
+    request('--activate-once', hidden=False)
+    request('--hide-once', hidden=True)
     os.replace(saved, source)
     require_window_phase(probe, process, number, hidden=True)
-    request('--restore-once')
-    require_window_phase(probe, process, number, hidden=False, wait=True)
+    if display_id is not None and built_in_display(probe) != display_id:
+        raise ValueError('Built-in display changed while the review app was hidden.')
+    request('--restore-once', hidden=False)
 
 
 def verify_saved_window(end_path, process, fixture, number, *, mode, require_foreground):
@@ -165,7 +197,14 @@ def verify_saved_window(end_path, process, fixture, number, *, mode, require_for
                     and observed_occluded_invalidation(report, process.pid, fixture, number, mode)):
                 return dict(status='unverified', reason='Original window occluded; new native Diff not confirmed',
                             sameWindow=True, reviewMarkCleared=True)
-            raise ValueError('The selected Diff and review mark did not settle after the external save in the same window.')
+            rows = report.get('models', [])
+            row = rows[0] if len(rows) == 1 else {}
+            observed = dict(window=row.get('windowNumber'), appActive=report.get('appActive'),
+                            unoccludedWindows=report.get('unoccludedWindows'),
+                            nativePreflightVerified=report.get('nativePreflightVerified'),
+                            textMatches=row.get('comparison', {}).get('nativeTextSHA256') == expected,
+                            reviewMark=row.get('reviewMark'))
+            raise ValueError(f'The selected Diff and review mark did not settle in window {number}. Last observation: {observed}.')
         process.send_signal(signal.SIGUSR1)
         report = await_report(end_path, process, timeout=max(1, remaining))
         end_path.unlink()
@@ -199,3 +238,14 @@ def observed_occluded_invalidation(report, pid, fixture, number, mode):
             and row.get('selected') == 'reading.ts' and row.get('mode') == mode and row.get('error') == ''
             and git.get('monitoring') is True and git.get('changesError') == '' and git.get('listingWarning') == ''
             and all(mark.get(field) is False for field in ('canReview', 'reviewed', 'sidebarReviewed')))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Verify a local Loffo app through a foreground review and a hidden save.')
+    parser.add_argument('app', type=Path, help='Path to the installed Loffo.app')
+    app = parser.parse_args().app.resolve()
+    if not (app / 'Contents/MacOS/Loffo').is_file():
+        parser.error('Expected a Loffo.app bundle containing Contents/MacOS/Loffo.')
+    receipt = check_review(app, built_in_only=True)
+    print(json.dumps(receipt, indent=2))
+    sys.exit(0 if receipt['externalSave']['status'] == 'verified' else 1)
