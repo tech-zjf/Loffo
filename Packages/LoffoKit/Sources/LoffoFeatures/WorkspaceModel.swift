@@ -1677,10 +1677,13 @@ public enum ChangesIndicator: Equatable {
                                 self.isPresentationStale = false
                                 self.repositoryChangesSession.invalidateReviews()
                             }
+                            // Changes reports HEAD. The history paging token also pins refs and filters.
+                            let previousHead =
+                                self.repositoryHistorySession.headCommit ?? self.changesRevision
                             self.repositoryChangesSession.publish(changes, filesChanged: changedListing)
-                            if self.isGitLogPresented && !self.historyRefreshRequested
-                                && self.repositoryHistorySession.currentRevision != changes.revision
-                                && !self.repositoryHistoryIsLoading
+                            if self.isGitLogPresented, !self.historyRefreshRequested,
+                                (previousHead != nil && previousHead != changes.revision)
+                                    || self.repositoryHistoryError != nil
                             {
                                 self.loadRepositoryHistory(reset: true)
                             }
