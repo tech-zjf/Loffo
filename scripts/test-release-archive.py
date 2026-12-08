@@ -1,5 +1,7 @@
 """Regressions for binding downloaded assets to the binary used for release evidence."""
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
 from pathlib import Path
 import plistlib
@@ -214,12 +216,38 @@ class ReleaseArchiveTests(unittest.TestCase):
             verify.assert_not_called()
             self.assertFalse(paths[-1].parent.exists())
 
+    def test_built_in_display_requires_an_awake_unmirrored_panel(self):
+        panel = dict(id=1, builtIn=True, awake=True, mirrored=False)
+        external = dict(id=3, builtIn=False, awake=True, mirrored=False)
+        for screens, expected in (([external, panel], 1), ([external], None), ([dict(panel, awake=False)], None),
+                                  ([dict(panel, mirrored=True)], None)):
+            with self.subTest(screens=screens), patch.object(subprocess, 'check_output', return_value=json.dumps(screens)):
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        release_review.built_in_display('probe')
+                else:
+                    self.assertEqual(release_review.built_in_display('probe'), expected)
+
+    def test_wrong_display_stops_before_activation_or_edit(self):
+        process = Mock(pid=123)
+        process.poll.return_value = None
+        panel = dict(id=1, awake=True, containsWindow=True, mirrored=False)
+        for screens in ([dict(panel, id=3)], [dict(panel, containsWindow=False)], [dict(panel, mirrored=True)],
+                        [panel, dict(panel, id=3)]):
+            state = dict(pid=123, consoleAvailable=True, frontmost=False, applicationHidden=False,
+                         windows=[dict(number=7, displays=screens)])
+            with self.subTest(screens=screens), patch.object(subprocess, 'check_output', return_value=json.dumps(state)) as probe:
+                with self.assertRaisesRegex(ValueError, 'built-in display'):
+                    release_review.save_while_away('probe', process, 7, self.folder/'saved', self.folder/'source', display_id=1)
+                probe.assert_called_once_with(['probe', '123'], text=True, timeout=5)
+
     def test_external_save_observes_the_window_before_during_and_after_the_edit(self):
         source = self.folder / 'reading.ts'
         saved = self.folder / 'editor-save.ts'
         process = Mock(pid=123)
         process.poll.return_value = None
-        for failure in (None, 'hide declined', 'visible after save', 'restored different window', 'locked after save'):
+        for scenario in ('requested', 'declined but applied', 'never hidden', 'visible after save',
+                         'restored different window', 'locked after save'):
             source.write_text('first edit')
             saved.write_text('second edit')
             actions = []
@@ -227,29 +255,29 @@ class ReleaseArchiveTests(unittest.TestCase):
                 self.assertEqual(args[:2], ['probe', '123'])
                 if len(args) == 3:
                     actions.append(args[-1])
-                    return 'declined' if failure == 'hide declined' else 'requested'
-                hidden = actions == ['--hide-once']
+                    return 'declined' if scenario == 'declined but applied' else 'requested'
+                hidden = actions == ['--activate-once', '--hide-once'] and scenario != 'never hidden'
                 new_text = source.read_text() == 'second edit'
-                if failure == 'visible after save' and new_text:
+                if scenario == 'visible after save' and new_text:
                     hidden = False
-                number = 8 if failure == 'restored different window' and len(actions) == 2 else 7
-                return json.dumps(dict(pid=123, consoleAvailable=not (failure == 'locked after save' and new_text),
+                number = 8 if scenario == 'restored different window' and actions[-1:] == ['--restore-once'] else 7
+                return json.dumps(dict(pid=123, consoleAvailable=not (scenario == 'locked after save' and new_text),
                                        applicationHidden=hidden, frontmost=not hidden,
                                        windows=[] if hidden else [dict(number=number, displays=[dict(awake=True)])]))
-            with self.subTest(failure=failure), patch.object(subprocess, 'check_output', side_effect=probe), \
+            with self.subTest(scenario=scenario), patch.object(subprocess, 'check_output', side_effect=probe), \
                     patch.object(release_review.time, 'monotonic', side_effect=range(0, 200, 12)):
-                if failure:
+                if scenario not in ('requested', 'declined but applied'):
                     with self.assertRaises(ValueError):
                         release_review.save_while_away('probe', process, 7, saved, source)
                 else:
                     release_review.save_while_away('probe', process, 7, saved, source)
-                    self.assertEqual(actions, ['--hide-once', '--restore-once'])
-                self.assertEqual(source.read_text(), 'first edit' if failure == 'hide declined' else 'second edit')
+                    self.assertEqual(actions, ['--activate-once', '--hide-once', '--restore-once'])
+                self.assertEqual(source.read_text(), 'first edit' if scenario == 'never hidden' else 'second edit')
 
     def test_external_save_waits_for_new_text_and_checks_the_original_window(self):
         fixture = {'baseSHA256': 'base', 'sha256': 'saved'}
         def snapshot(working, *, reviewed=False, sidebar=False, ready=True):
-            return {'nativePreflightVerified': True, 'appActive': True, 'unoccludedWindows': 1, 'models': [
+            return {'pid': 123, 'nativePreflightVerified': True, 'appActive': True, 'unoccludedWindows': 1, 'models': [
                 {'comparison': {'nativeTextSHA256': ['base', working]},
                  'reviewMark': {'shortcutHandled': True, 'revalidationRequested': True, 'canReview': ready, 'reviewed': reviewed,
                                 'sidebarReviewed': sidebar}}]}
@@ -259,7 +287,7 @@ class ReleaseArchiveTests(unittest.TestCase):
             with self.subTest(final_number=final_number), patch.object(release_review.time, 'sleep'), \
                     patch.object(release_review, 'await_report', side_effect=[
                         stale, snapshot('saved', reviewed=True, sidebar=True), snapshot('saved', sidebar=True),
-                        snapshot('saved', ready=False), dict(fresh, appActive=False),
+                        snapshot('saved', ready=False), dict(fresh, appActive=None),
                         dict(fresh, unoccludedWindows=0), fresh]), \
                     patch.object(release_review, 'document_evidence', return_value={final_number: fixture}) as check:
                 if final_number == 7:
@@ -271,6 +299,121 @@ class ReleaseArchiveTests(unittest.TestCase):
                                                           require_foreground=True)
                 self.assertEqual(process.send_signal.call_count, 7)
                 check.assert_called_once_with(fresh, 123, [fixture], native=True, mode='side-by-side')
+
+    def saved_report(self, *, active, working='saved', reviewed=False, sidebar=False, window=7):
+        return dict(pid=123, appActive=active, unoccludedWindows=1, nativePreflightVerified=True, models=[
+            dict(windowNumber=window, project=str(self.folder), selected='reading.ts', mode='side-by-side',
+                 comparison=dict(nativeTextSHA256=['base', working]),
+                 reviewMark=dict(canReview=True, reviewed=reviewed, sidebarReviewed=sidebar,
+                                 shortcutHandled=True, revalidationRequested=True))])
+
+    def test_native_focus_loss_stops_on_first_report_and_preserves_independent_observations(self):
+        fixture = dict(root=str(self.folder), baseSHA256='base', sha256='saved')
+        for working, toolbar, sidebar, window, matches, cleared in (
+                ('saved', False, False, 7, True, True), ('old', False, False, 7, False, True),
+                ('saved', False, True, 7, True, False), ('old', True, True, 7, False, False),
+                ('saved', False, False, 8, None, None)):
+            report = self.saved_report(active=False, working=working, reviewed=toolbar, sidebar=sidebar, window=window)
+            process = Mock(pid=123)
+            end = self.folder / 'review-end.json'
+            end.write_text(json.dumps(report))
+            receipt = release_review.ReviewReceipt(self.folder)
+            with self.subTest(working=working, sidebar=sidebar, window=window), patch.object(release_review.time, 'sleep') as wait:
+                with self.assertRaises(release_review.ReviewInterrupted):
+                    release_review.verify_saved_window(end, process, fixture, 7, mode='side-by-side',
+                                                       require_foreground=True, receipt=receipt)
+                process.send_signal.assert_called_once()
+                wait.assert_not_called()
+                self.assertFalse(end.exists())
+                data = json.loads(receipt.path.read_text())
+                self.assertEqual(data['lastNativeReport'], report)
+                self.assertIs(data['focus']['active'], False)
+                self.assertIs(data['diffUpdate']['matchesSavedText'], matches)
+                self.assertIs(data['reviewMark']['cleared'], cleared)
+                self.assertIs(data['reviewMark']['toolbarReviewed'], toolbar if window == 7 else None)
+                self.assertIs(data['reviewMark']['sidebarReviewed'], sidebar if window == 7 else None)
+
+    def test_missing_next_report_retains_last_sample_and_checks_focus_without_activation(self):
+        fixture = dict(root=str(self.folder), baseSHA256='base', sha256='saved')
+        report = self.saved_report(active=True, working='old', reviewed=True, sidebar=True)
+        process = Mock(pid=123)
+        process.poll.return_value = None
+        def missing(path, process, timeout):
+            if path.exists():
+                return json.loads(path.read_text())
+            raise ValueError('Native report missing')
+        for source, expected in (('automation-host', release_review.ReviewInterrupted),
+                                 ('target', ValueError), ('unavailable', ValueError)):
+            end = self.folder / 'review-end.json'
+            end.write_text(json.dumps(report))
+            receipt = release_review.ReviewReceipt(self.folder)
+            state = dict(pid=123, consoleAvailable=True, applicationHidden=False, frontmost=source == 'target',
+                         foregroundSource=source, windows=[dict(number=7, displays=[dict(awake=True)])])
+            def confirm_focus():
+                release_review.require_window_phase('probe', process, 7, hidden=False, after_return=True, receipt=receipt)
+            with self.subTest(source=source), patch.object(release_review, 'await_report', side_effect=missing), \
+                    patch.object(release_review.time, 'sleep'), patch.object(subprocess, 'check_output', return_value=json.dumps(state)) as probe:
+                with self.assertRaises(ValueError) as error:
+                    release_review.verify_saved_window(end, process, fixture, 7, mode='side-by-side',
+                                                       require_foreground=True, receipt=receipt, confirm_focus=confirm_focus)
+                self.assertIs(type(error.exception), expected)
+                probe.assert_called_once_with(['probe', '123'], text=True, timeout=5)
+                data = json.loads(receipt.path.read_text())
+                self.assertEqual(data['lastNativeReport'], report)
+                self.assertEqual(data['focus']['source'], 'windowServer')
+                self.assertIs(data['focus']['active'], None if source == 'unavailable' else source == 'target')
+                self.assertIs(data['diffUpdate']['matchesSavedText'], False)
+                self.assertIs(data['reviewMark']['cleared'], False)
+
+    def test_final_focus_check_preserves_verified_text_and_marks(self):
+        fixture = dict(root=str(self.folder), baseSHA256='base', sha256='saved')
+        process = Mock(pid=123)
+        process.poll.return_value = None
+        sample = self.saved_report(active=True)
+        end = self.folder / 'review-end.json'
+        end.write_text(json.dumps(sample))
+        receipt = release_review.ReviewReceipt(self.folder)
+        with patch.object(release_review, 'document_evidence', return_value={7: fixture}):
+            update = release_review.verify_saved_window(end, process, fixture, 7, mode='side-by-side',
+                                                        require_foreground=True, receipt=receipt)
+        self.assertEqual(update['status'], 'verified')
+        state = dict(pid=123, consoleAvailable=True, frontmost=False, foregroundSource='another-application',
+                     windows=[dict(number=7, displays=[dict(id=1, awake=True, containsWindow=True, mirrored=False)])])
+        with patch.object(subprocess, 'check_output', return_value=json.dumps(state)) as probe:
+            with self.assertRaises(release_review.ReviewInterrupted):
+                release_review.require_window_phase('probe', process, 7, hidden=False, display_id=1,
+                                                    after_return=True, receipt=receipt)
+            probe.assert_called_once_with(['probe', '123'], text=True, timeout=5)
+        data = json.loads(receipt.path.read_text())
+        self.assertEqual(data['lastNativeReport'], sample)
+        self.assertIs(data['focus']['active'], False)
+        self.assertIs(data['diffUpdate']['matchesSavedText'], True)
+        self.assertIs(data['reviewMark']['cleared'], True)
+
+    def test_local_runner_keeps_separate_receipts_and_exit_codes(self):
+        reports = []
+        for status, code in (('verified', 0), ('interrupted', 3), ('failed', 1)):
+            def exercise(app, *, built_in_only, receipt):
+                self.assertTrue(built_in_only)
+                if status == 'failed':
+                    raise ValueError('Original window never returned')
+                sample = self.saved_report(active=status == 'verified')
+                receipt.update(lastNativeReport=sample)
+                if status == 'interrupted':
+                    raise release_review.ReviewInterrupted('Original window lost focus')
+                return dict(externalSave=dict(status='verified'))
+            output = io.StringIO()
+            with patch.object(release_review, 'check_review', side_effect=exercise), redirect_stdout(output):
+                self.assertEqual(release_review.run_local_review(self.app, self.folder), code)
+            summary = json.loads(output.getvalue())
+            path = Path(summary['receiptPath'])
+            data = json.loads(path.read_text())
+            self.assertEqual((summary['status'], data['status']), (status, status))
+            self.assertEqual(data['lastNativeReport'], None if status == 'failed' else self.saved_report(active=code == 0))
+            reports.append((path, data))
+        self.assertEqual(len({path for path, _ in reports}), 3)
+        for path, data in reports:
+            self.assertEqual(json.loads(path.read_text()), data)
 
     def test_background_save_requires_new_unified_text_and_cleared_marks_in_original_window(self):
         fixture = {'brand': 'Loffo', 'sha256': 'saved'}

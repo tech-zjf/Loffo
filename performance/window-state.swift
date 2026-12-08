@@ -12,6 +12,7 @@ struct Display: Encodable {
     let maximumFramesPerSecond: Int
     let currentModeHz: Double?
     let containsWindow: Bool
+    let mirrored: Bool
     let awake: Bool
 }
 
@@ -151,6 +152,8 @@ if arguments == ["--display-geometry"] {
         return [
             "id": id,
             "awake": CGDisplayIsAsleep(id) == 0,
+            "builtIn": CGDisplayIsBuiltin(id) != 0,
+            "mirrored": CGDisplayIsInMirrorSet(id) != 0,
             "refreshHz": screen.maximumFramesPerSecond,
             "frame": [screen.frame.minX, screen.frame.minY, screen.frame.width, screen.frame.height],
             "visibleFrame": [
@@ -179,7 +182,10 @@ if let windowAction {
     let requested: Bool
     switch windowAction {
     case "--hide-once": requested = target.hide()
-    case "--restore-once": requested = target.unhide() && target.activate(options: [])
+    case "--restore-once":
+        // Unhiding can take effect even when AppKit returns false. Always request activation.
+        _ = target.unhide()
+        requested = target.activate(options: [])
     default: requested = target.activate(options: [])
     }
     print(requested ? "requested" : "declined")
@@ -282,7 +288,8 @@ for item in list {
                 id: id, frame: frame, visibleFrame: visibleFrame,
                 maximumFramesPerSecond: screen.maximumFramesPerSecond,
                 currentModeHz: refresh.flatMap { $0 > 0 ? $0 : nil },
-                containsWindow: CGDisplayBounds(id).contains(bounds), awake: CGDisplayIsAsleep(id) == 0)
+                containsWindow: CGDisplayBounds(id).contains(bounds),
+                mirrored: CGDisplayIsInMirrorSet(id) != 0, awake: CGDisplayIsAsleep(id) == 0)
         }
         windows.append(
             Window(

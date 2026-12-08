@@ -15,7 +15,6 @@ import LoffoDomain
     @Published private(set) var references: [RepositoryReference] = []
     @Published private(set) var referencesAreLimited = false
     @Published private(set) var filter = RepositoryHistoryFilter()
-    var currentRevision: String? { revision }
 
     func setFilter(_ value: RepositoryHistoryFilter) {
         guard filter != value else { return }

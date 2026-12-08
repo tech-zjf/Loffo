@@ -28,6 +28,16 @@ build/Loffo-Debug.app/Contents/MacOS/Loffo \
   --smoke-screenshot /tmp/loffo-reading.png
 ```
 
+On a Mac laptop with an awake, unmirrored built-in display, run the local review check against an installed Release, including an ad-hoc development build. The command opens a disposable Git project, marks its first Diff as reviewed, hides Loffo for an external save and checks the updated native text and cleared mark in the original foreground window. The test activates Loffo and uses the desktop’s shared keyboard focus. Run it when the desktop is free. A complete foreground run exits successfully and prints a JSON receipt.
+
+```sh
+python3 scripts/release_review.py build/Loffo.app
+```
+
+Each local run prints the path to its own `build/review-receipts/run-*/receipt.json`. The receipt keeps the latest raw native report and its phase after the disposable project is removed. After a confirmed return, observed focus loss ends the run as `interrupted` (exit 3). A verified run exits 0. A failed or unverified check exits 1.
+
+Read `focus.active` for the most recent foreground observation, `diffUpdate.matchesSavedText` for the original window’s native text hashes, and `reviewMark.cleared` for its toolbar and sidebar marks after the save. A JSON `null` means the corresponding observation is unavailable. The receipt records the initial mark separately in `initialMarkReviewed`.
+
 ## Prepare a signed distribution
 
 The distribution bundle uses the existing identifier `app.loffo.prototype`. During upgrade testing, reopen a previously authorized project and record whether macOS requests folder access again. The GitHub workflow prepares an Apple silicon archive, its SHA-256 checksum and build information. A maintainer publishes the artifacts after testing the downloaded copy.

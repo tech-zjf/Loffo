@@ -5520,6 +5520,29 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(!model.repositoryHistoryHasMore)
     #expect(!model.repositoryHistoryIsLoading)
     #expect(model.repositoryHistoryError == nil)
+
+    // Finish a separate Changes scan after the second graph page is visible.
+    try "let value = 42\n".write(to: file, atomically: true, encoding: .utf8)
+    model.refreshFiles(immediate: true)
+    for _ in 0..<1_000 where model.isRefreshingFiles || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(!model.isRefreshingFiles && !model.repositoryHistoryIsLoading)
+    #expect(model.changedFiles.contains { $0.path == "sample.swift" })
+    #expect(model.repositoryHistory.count == 42)
+    #expect(model.repositoryHistory.last?.subject == "commit 0")
+    #expect(!model.repositoryHistoryHasMore)
+
+    try fixture.run(["add", "sample.swift"])
+    try fixture.run(["commit", "-m", "new head"])
+    model.refreshFiles(immediate: true)
+    for _ in 0..<1_000 where model.isRefreshingFiles || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(!model.isRefreshingFiles && !model.repositoryHistoryIsLoading)
+    #expect(model.repositoryHistory.count == 30)
+    #expect(model.repositoryHistory.first?.subject == "new head")
+    #expect(model.repositoryHistoryHasMore)
 }
 
 @Test @MainActor func newTextFilesCompareAgainstAnEmptyHeadRevision() async throws {
