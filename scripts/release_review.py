@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+from review_receipt import ReviewInterrupted, ReviewReceipt, saved_observation
+
 PERFORMANCE = Path(__file__).resolve().parents[1] / 'performance'
 sys.path.insert(0, str(PERFORMANCE))
 from reading_fixture import (await_report, clean_environment, document_evidence, fixture_metadata,
@@ -45,7 +47,7 @@ def built_in_display(probe):
     return ids[0]
 
 
-def check_review(app, *, built_in_only=False):
+def check_review(app, *, built_in_only=False, receipt=None):
     with tempfile.TemporaryDirectory(prefix='loffo-release-review-') as work:
         directory = Path(work).resolve()
         env = clean_environment()
@@ -92,6 +94,9 @@ def check_review(app, *, built_in_only=False):
             command.append('--benchmark-activate')
         with owned_process(command, cwd=directory, env=env, stdout=sys.stderr) as process:
             first_report = await_report(report_path, process, timeout=90)
+            if receipt is not None:
+                receipt.update(phase='initial', lastNativePhase='initial', lastNativeReport=first_report,
+                               pid=process.pid, displayID=display_id)
             windows = document_evidence(first_report, process.pid, [dict(fixture, sha256=first_digest)],
                                         native=True, mode=mode, unified_sha256=first_unified)
             number, = windows
@@ -105,6 +110,8 @@ def check_review(app, *, built_in_only=False):
                           baseSHA256=fixture['baseSHA256'], initialWorkingSHA256=first_digest,
                           markReviewed=dict(status='verified', input='window-key-equivalent',
                                             sidebarReviewed=True, unchangedVersionRevalidated=True))
+            if receipt is not None:
+                receipt.update(windowNumber=number, initialMarkReviewed=result['markReviewed'])
             if source.read_bytes() != first or git_state() != initial_git:
                 raise ValueError('The initial review changed the selected file or Git metadata.')
             saved = directory / 'editor-save.ts'
@@ -114,10 +121,19 @@ def check_review(app, *, built_in_only=False):
                 save_while_away(probe, process, number, saved, source, display_id=display_id)
             else:
                 os.replace(saved, source)
+            if foreground and receipt is not None:
+                receipt.update(phase='returned', returnedToForeground=True,
+                               focus=dict(source='windowServer', active=True, foregroundSource='target', windowVisible=True))
+
+            def confirm_focus():
+                require_window_phase(probe, process, number, hidden=False, display_id=display_id,
+                                     after_return=True, receipt=receipt)
+
             update = verify_saved_window(directory / 'review-end.json', process, fixture, number, mode=mode,
-                                         require_foreground=foreground)
+                                         require_foreground=foreground, receipt=receipt,
+                                         confirm_focus=confirm_focus if foreground else None)
             if foreground:
-                require_window_phase(probe, process, number, hidden=False, display_id=display_id)
+                confirm_focus()
             result['sameWindowUpdate'] = update
             result['externalSave'] = (dict(update, savedWhileAppHidden=True, returnedToForeground=True)
                                       if foreground else dict(status='unverified', reason='Console unavailable'))
@@ -134,7 +150,8 @@ def review_mark_matches(row, *, reviewed):
             and state.get('reviewed') is reviewed and state.get('sidebarReviewed') is reviewed)
 
 
-def require_window_phase(probe, process, number, *, hidden, wait=False, display_id=None, require_frontmost=True):
+def require_window_phase(probe, process, number, *, hidden, wait=False, display_id=None, require_frontmost=True,
+                         after_return=False, receipt=None):
     deadline = time.monotonic() + 10
     state = {}
     while process.poll() is None:
@@ -147,6 +164,15 @@ def require_window_phase(probe, process, number, *, hidden, wait=False, display_
             if (len(displays) != 1 or displays[0]['id'] != display_id or displays[0].get('mirrored') is not False
                     or not displays[0].get('containsWindow') or not displays[0]['awake']):
                 raise ValueError('The review window left the awake, unmirrored built-in display.')
+        if after_return:
+            source = state.get('foregroundSource')
+            active = state.get('frontmost') if source in (
+                'target', 'automation-host', 'system', 'another-application') else None
+            focus = dict(source='windowServer', active=active, foregroundSource=source, windowVisible=window is not None)
+            if receipt is not None:
+                receipt.update(focus=focus)
+            if active is False:
+                raise ReviewInterrupted(f'Window {number} lost focus after returning to the foreground.')
         if hidden:
             if state.get('applicationHidden') is True and state['frontmost'] is False and window is None:
                 return
@@ -183,7 +209,7 @@ def save_while_away(probe, process, number, saved, source, *, display_id=None):
     request('--restore-once', hidden=False)
 
 
-def verify_saved_window(end_path, process, fixture, number, *, mode, require_foreground):
+def verify_saved_window(end_path, process, fixture, number, *, mode, require_foreground, receipt=None, confirm_focus=None):
     expected = ([unified_fixture_digest(fixture['brand'])] if mode == 'unified'
                 else [fixture['baseSHA256'], fixture['sha256']])
     # Ask this process for a snapshot. The signal neither refreshes nor selects a file.
@@ -197,6 +223,8 @@ def verify_saved_window(end_path, process, fixture, number, *, mode, require_for
                     and observed_occluded_invalidation(report, process.pid, fixture, number, mode)):
                 return dict(status='unverified', reason='Original window occluded; new native Diff not confirmed',
                             sameWindow=True, reviewMarkCleared=True)
+            if confirm_focus and process.poll() is None:
+                confirm_focus()
             rows = report.get('models', [])
             row = rows[0] if len(rows) == 1 else {}
             observed = dict(window=row.get('windowNumber'), appActive=report.get('appActive'),
@@ -206,8 +234,18 @@ def verify_saved_window(end_path, process, fixture, number, *, mode, require_for
                             reviewMark=row.get('reviewMark'))
             raise ValueError(f'The selected Diff and review mark did not settle in window {number}. Last observation: {observed}.')
         process.send_signal(signal.SIGUSR1)
-        report = await_report(end_path, process, timeout=max(1, remaining))
+        try:
+            report = await_report(end_path, process, timeout=max(1, remaining))
+        except ValueError:
+            if confirm_focus and not end_path.exists() and process.poll() is None:
+                confirm_focus()
+            raise
+        if receipt is not None:
+            receipt.update(phase='afterSave', lastNativePhase='afterSave', lastNativeReport=report,
+                           **saved_observation(report, process.pid, number, fixture, mode, expected))
         end_path.unlink()
+        if require_foreground and report.get('pid') == process.pid and report.get('appActive') is False:
+            raise ReviewInterrupted(f'Window {number} lost focus after returning to the foreground.')
         rows = report.get('models', [])
         foreground = report.get('appActive') is True and report.get('unoccludedWindows') == 1
         if (report.get('nativePreflightVerified') and (foreground or not require_foreground)
@@ -240,12 +278,29 @@ def observed_occluded_invalidation(report, pid, fixture, number, mode):
             and all(mark.get(field) is False for field in ('canReview', 'reviewed', 'sidebarReviewed')))
 
 
+def run_local_review(app, root):
+    receipt = ReviewReceipt(root)
+    try:
+        result = check_review(app, built_in_only=True, receipt=receipt)
+    except ReviewInterrupted as error:
+        receipt.update(status='interrupted', reason=str(error))
+        code = 3
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        receipt.update(status='failed', reason=str(error))
+        code = 1
+    else:
+        status = result['externalSave']['status']
+        receipt.update(status=status, result=result)
+        code = 0 if status == 'verified' else 1
+    print(json.dumps(dict(receiptPath=str(receipt.path), **(receipt.data.get('result') or {}),
+                          status=receipt.data['status'], reason=receipt.data.get('reason')), indent=2))
+    return code
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Verify a local Loffo app through a foreground review and a hidden save.')
     parser.add_argument('app', type=Path, help='Path to the installed Loffo.app')
     app = parser.parse_args().app.resolve()
     if not (app / 'Contents/MacOS/Loffo').is_file():
         parser.error('Expected a Loffo.app bundle containing Contents/MacOS/Loffo.')
-    receipt = check_review(app, built_in_only=True)
-    print(json.dumps(receipt, indent=2))
-    sys.exit(0 if receipt['externalSave']['status'] == 'verified' else 1)
+    sys.exit(run_local_review(app, PERFORMANCE.parent / 'build' / 'review-receipts'))
