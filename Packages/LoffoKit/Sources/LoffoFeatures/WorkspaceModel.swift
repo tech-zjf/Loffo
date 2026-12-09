@@ -620,6 +620,32 @@ public enum ChangesIndicator: Equatable {
         resetRepositoryHistory()
     }
 
+    func historicalPatch(_ commit: FileCommit, parent: String?, path: String) async throws -> CodePresentation
+    {
+        let patch = try await withCommitInspector {
+            try await $0.commitPatch(in: $1, commit: commit, parent: parent, path: path)
+        }
+        return try await projectionWork.run(bytes: 2 * 1024 * 1024) {
+            try CommitPatchPresentation.make(patch)
+        }
+    }
+
+    func withCommitInspector<T: Sendable>(
+        _ operation: (any CommitInspecting, URL) async throws -> T
+    ) async throws -> T {
+        guard isGitLogPresented, let root, let inspector = workspace as? any CommitInspecting else {
+            throw WorkspaceFailure.unavailable("Commit details are unavailable.")
+        }
+        let epoch = projectEpoch
+        try await validateWorkspaceRootIdentity(root, epoch: epoch)
+        try Task.checkCancellation()
+        let value = try await operation(inspector, root)
+        try await validateWorkspaceRootIdentity(root, epoch: epoch)
+        try Task.checkCancellation()
+        guard epoch == projectEpoch, isGitLogPresented else { throw CancellationError() }
+        return value
+    }
+
     public func loadMoreRepositoryHistory() {
         loadRepositoryHistory(reset: false)
     }

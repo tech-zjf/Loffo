@@ -7,6 +7,7 @@
 "CRLF/CR comparison is not yet validated. Use Files to read this document." = "CRLF/CR comparison is not yet validated. Use Files to read this document.";
 "Changed files could not be listed." = "Changed files could not be listed.";
 "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable." = "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.";
+"Commit details are unavailable." = "Commit details are unavailable.";
 "File history is unavailable." = "File history is unavailable.";
 "File mode changes are not yet supported. This change cannot be reviewed here." = "File mode changes are not yet supported. This change cannot be reviewed here.";
 "Files with unresolved conflicts cannot be staged here." = "Files with unresolved conflicts cannot be staged here.";
@@ -54,6 +55,10 @@
 "The baseline exceeds the 30,000-line prototype limit." = "The baseline exceeds the 30,000-line prototype limit.";
 "The baseline object is not available locally." = "The baseline object is not available locally.";
 "The baseline tree is not available locally." = "The baseline tree is not available locally.";
+"The commit exceeds the 2,000-file inspection limit." = "The commit exceeds the 2,000-file inspection limit.";
+"The commit file list contains an unreadable path." = "The commit file list contains an unreadable path.";
+"The commit file list is unavailable." = "The commit file list is unavailable.";
+"The commit patch is unavailable." = "The commit patch is unavailable.";
 "The comparison exceeds the processing budget." = "The comparison exceeds the processing budget.";
 "The current branch changed during the scan. Reload to retry." = "The current branch changed during the scan. Reload to retry.";
 "The file changed while staging. Refresh Changes to verify the indexed version." = "The file changed while staging. Refresh Changes to verify the indexed version.";
@@ -78,6 +83,7 @@
 "The opened folder changed after it was selected." = "The opened folder changed after it was selected.";
 "The opened folder changed while it was being opened." = "The opened folder changed while it was being opened.";
 "The opened folder is no longer available." = "The opened folder is no longer available.";
+"The patch exceeds the display limit." = "The patch exceeds the display limit.";
 "The repository branch cannot be read." = "The repository branch cannot be read.";
 "The retained text memory budget is full. Close an unused document and try again." = "The retained text memory budget is full. Close an unused document and try again.";
 "The selected Git reference is no longer available." = "The selected Git reference is no longer available.";
@@ -102,6 +108,7 @@
 "This image format is not supported for preview." = "This image format is not supported for preview.";
 "This image is damaged or has no decodable first frame." = "This image is damaged or has no decodable first frame.";
 "This operation requires a text file." = "This operation requires a text file.";
+"This patch contains text outside UTF-8." = "This patch contains text outside UTF-8.";
 "This video format is not supported for preview." = "This video format is not supported for preview.";
 "This workspace provider cannot verify folder identity." = "This workspace provider cannot verify folder identity.";
 "Too many video data requests are pending." = "Too many video data requests are pending.";

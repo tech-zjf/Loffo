@@ -472,33 +472,22 @@ struct WorkspaceSidebar: View {
 
     private var comparisonScopeMenu: some View {
         let selectedGroup = model.comparisonScope
-        return Menu {
-            Button {
-                model.setComparisonScope(nil)
-            } label: {
-                scopeMenuLabel("Compare files to HEAD", selected: selectedGroup == nil)
-            }
-            Button {
-                model.setComparisonScope(.staged)
-            } label: {
-                scopeMenuLabel("HEAD → Index", selected: selectedGroup == .staged)
-            }
-            Button {
-                model.setComparisonScope(.unstaged)
-            } label: {
-                scopeMenuLabel(
-                    "Index → Working Tree", selected: selectedGroup != nil && selectedGroup != .staged)
-            }
-        } label: {
-            Image(systemName: "arrow.left.arrow.right")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(selectedGroup == nil ? LoffoPalette.secondary : LoffoPalette.accent)
-                .frame(width: 22, height: 24)
-                .contentShape(Rectangle())
+        return LoffoToolbarMenu(
+            L10n.text("Compare revisions"), icon: "arrow.left.arrow.right",
+            items: [
+                ToolbarMenuItem(
+                    "head", L10n.text("Compare files to HEAD"), icon: "arrow.triangle.branch",
+                    selected: selectedGroup == nil),
+                ToolbarMenuItem(
+                    "staged", L10n.text("HEAD → Index"), icon: "tray",
+                    selected: selectedGroup == .staged),
+                ToolbarMenuItem(
+                    "unstaged", L10n.text("Index → Working Tree"), icon: "doc",
+                    selected: selectedGroup != nil && selectedGroup != .staged),
+            ]
+        ) { id in
+            model.setComparisonScope(id == "head" ? nil : (id == "staged" ? .staged : .unstaged))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .accessibilityLabel(L10n.text("Compare revisions"))
         .help(
             L10n.text(
                 selectedGroup == .staged
@@ -506,12 +495,5 @@ struct WorkspaceSidebar: View {
                     : selectedGroup == nil ? "Compare files to HEAD" : "Index → Working Tree"
             )
         )
-    }
-
-    private func scopeMenuLabel(_ key: String, selected: Bool) -> some View {
-        HStack {
-            Text(L10n.text(key))
-            if selected { Image(systemName: "checkmark") }
-        }
     }
 }

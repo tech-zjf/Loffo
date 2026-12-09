@@ -14,6 +14,7 @@ import LoffoDomain
     @Published private(set) var headCommit: String?
     @Published private(set) var references: [RepositoryReference] = []
     @Published private(set) var referencesAreLimited = false
+    private(set) var tracking: RepositoryTracking?
     @Published private(set) var filter = RepositoryHistoryFilter()
 
     func setFilter(_ value: RepositoryHistoryFilter) {
@@ -27,6 +28,7 @@ import LoffoDomain
     let didUpdate = PassthroughSubject<Void, Never>()
     private var worker: Task<Void, Never>?
     private var request = UUID()
+    private(set) var snapshotID = UUID()
     private var revision: String?
     private var offset = 0
 
@@ -36,6 +38,7 @@ import LoffoDomain
     }
 
     func reset() {
+        snapshotID = UUID()
         worker?.cancel()
         worker = nil
         request = UUID()
@@ -43,6 +46,7 @@ import LoffoDomain
         graphLayout = CommitGraphLayout()
         headReference = nil
         headCommit = nil
+        tracking = nil
         references = []
         referencesAreLimited = false
         error = nil
@@ -96,6 +100,11 @@ import LoffoDomain
                 let prior = self.graphLayout
                 let graph = try await self.projectionWork.run(bytes: 512 * 1024) {
                     var layout = prior
+                    if reset, requestedFilter == RepositoryHistoryFilter() {
+                        let upstreamName = page.references.first { $0.name == page.headReference }?.upstream
+                        let upstream = page.references.first { $0.name == upstreamName }
+                        layout = CommitGraphLayout(head: page.headCommit, upstream: upstream?.targetCommit)
+                    }
                     try layout.append(page.commits)
                     return layout
                 }
@@ -113,6 +122,7 @@ import LoffoDomain
                 if reset {
                     self.headReference = page.headReference
                     self.headCommit = page.headCommit
+                    self.tracking = page.tracking
                     self.references = page.references
                     self.referencesAreLimited = page.referencesAreLimited
                 }

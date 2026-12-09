@@ -802,27 +802,31 @@ public struct WorkspaceView: View {
     }
 
     private var fileActionsMenu: some View {
-        Menu {
-            if model.staging.active {
-                Button(L10n.text("Reload Changes")) { model.refreshFiles(immediate: true) }
-            } else {
-                Button(L10n.text("Reload File and Baseline")) { model.reload() }
-            }
-            Button(L10n.text("Import Editor Theme…"), action: chooseSyntaxTheme)
-            Button(L10n.text("Use Default Syntax Theme")) {
-                editorThemes.reset()
-            }
-            Button(L10n.text("Filter Files")) { focusFilter() }
-            if model.showsDiff && !model.staging.active {
-                Button(L10n.text(model.expandsContext ? "Collapse Context" : "Show Full File")) {
-                    model.toggleContext()
-                }
-            }
-        } label: {
-            Image(systemName: "ellipsis")
+        let reload =
+            model.staging.active ? L10n.text("Reload Changes") : L10n.text("Reload File and Baseline")
+        var items = [
+            ToolbarMenuItem("reload", reload, icon: "arrow.clockwise"),
+            ToolbarMenuItem("import", L10n.text("Import Editor Theme…"), icon: "square.and.arrow.down"),
+            ToolbarMenuItem("reset", L10n.text("Use Default Syntax Theme"), icon: "paintpalette"),
+            ToolbarMenuItem("filter", L10n.text("Filter Files"), icon: "line.3.horizontal.decrease"),
+        ]
+        if model.showsDiff && !model.staging.active {
+            items.append(
+                ToolbarMenuItem(
+                    "context", L10n.text(model.expandsContext ? "Collapse Context" : "Show Full File"),
+                    icon: "text.alignleft"))
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(LoffoPalette.text)
-        .accessibilityLabel(L10n.text("File actions"))
+        return LoffoToolbarMenu(L10n.text("File actions"), icon: "ellipsis", items: items) { id in
+            switch id {
+            case "reload":
+                if model.staging.active { model.refreshFiles(immediate: true) } else { model.reload() }
+            case "import": chooseSyntaxTheme()
+            case "reset": editorThemes.reset()
+            case "filter": focusFilter()
+            case "context": model.toggleContext()
+            default: break
+            }
+        }
     }
 
     private func diffModeToggle(compact: Bool) -> some View {

@@ -5131,6 +5131,34 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     }
 }
 
+@Test func repositoryHistorySeparatesRevisionArgumentsFromWorktreePaths() async throws {
+    let fixture = try GitFixture()
+    try fixture.run(["commit", "--allow-empty", "-qm", "baseline"])
+    let hash = String(decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self)
+        .trimmingCharacters(in: .newlines)
+    try Data().write(to: fixture.folder.url.appendingPathComponent(hash))
+    let page = try await LocalWorkspace(gitExecutable: fixture.git).repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
+    #expect(page.commits.map(\.id) == [hash])
+}
+
+@Test func graphRecognizesRefNamespacesBeforeACombiningMark() async throws {
+    let fixture = try GitFixture()
+    let name = "\u{301}topic"
+    try fixture.run(["symbolic-ref", "HEAD", "refs/heads/" + name])
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let root = fixture.folder.url
+    let empty = try await workspace.repositoryHistory(in: root, revision: nil, offset: 0, limit: 30)
+    #expect(empty.headReference == "refs/heads/" + name && empty.commits.isEmpty)
+    try fixture.run(["commit", "--allow-empty", "-qm", "baseline"])
+    try fixture.run(["tag", name])
+    try fixture.run(["update-ref", "refs/remotes/" + name, "HEAD"])
+    let page = try await workspace.repositoryHistory(in: root, revision: nil, offset: 0, limit: 30)
+    #expect(page.commits.map(\.subject) == ["baseline"])
+    #expect(Set(page.references.map(\.kind)) == [.localBranch, .remoteBranch, .tag])
+    #expect(page.references.allSatisfy { $0.shortName.utf8.elementsEqual(name.utf8) })
+}
+
 @Test func repositoryHistoryWorksWithDetachedHead() async throws {
     let fixture = try GitFixture()
     let file = fixture.folder.url.appendingPathComponent("history.swift")
@@ -5546,7 +5574,32 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(model.repositoryHistoryHasMore)
     #expect(!model.repositoryHistoryIsLoading)
 
-    model.loadMoreRepositoryHistory()
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 920, height: 460), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: GitLogPanel(model: model))
+    window.contentView = host
+    window.orderFront(nil)
+    defer { window.close() }
+    func graphScroll(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        for child in view.subviews {
+            if let scroll = graphScroll(in: child) { return scroll }
+        }
+        return nil
+    }
+    host.layoutSubtreeIfNeeded()
+    let scroll = try #require(graphScroll(in: host))
+    let document = try #require(scroll.documentView)
+    let clip = scroll.contentView
+    try #require(document.bounds.height > clip.bounds.height)
+    for _ in 0..<3 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.repositoryHistory.count == 30)
+    #expect(!model.repositoryHistoryIsLoading)
+    let bottom = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
+    clip.scroll(to: NSPoint(x: 0, y: bottom))
+    scroll.reflectScrolledClipView(clip)
     for _ in 0..<1_000
     where
         (model.repositoryHistory.count != 42 || model.repositoryHistoryIsLoading)
@@ -5574,6 +5627,8 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
 
     try fixture.run(["add", "sample.swift"])
     try fixture.run(["commit", "-m", "new head"])
+    clip.scroll(to: .zero)
+    scroll.reflectScrolledClipView(clip)
     model.refreshFiles(immediate: true)
     for _ in 0..<1_000 where model.isRefreshingFiles || model.repositoryHistoryIsLoading {
         try await Task.sleep(for: .milliseconds(10))

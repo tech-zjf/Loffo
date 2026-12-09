@@ -141,9 +141,17 @@
                         {
                             measureSwitch(to: destination)
                         }
-                        if command == "capture", let destination,
-                            let view = NSApp.windows.first(where: { $0.isVisible })?.contentView
-                        {
+                        if let command, ["capture", "capture-popover"].contains(command), let destination {
+                            let window: NSWindow?
+                            if command == "capture-popover" {
+                                let workspace = NSApp.windows.first {
+                                    $0.isVisible && $0.parent == nil && $0.canBecomeMain
+                                }
+                                window = workspace?.childWindows?.first(where: { $0.isVisible })
+                            } else {
+                                window = NSApp.windows.first(where: { $0.isVisible })
+                            }
+                            guard let view = window?.contentView else { return }
                             view.layoutSubtreeIfNeeded()
                             capture(
                                 view, to: URL(fileURLWithPath: destination),
