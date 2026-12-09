@@ -12,6 +12,7 @@ import LoffoDomain
     }
 
     private(set) var files: [ProjectFile] = []
+    private var filesByPath: [String: ProjectFile] = [:]
     private(set) var filesRevision = UUID()
     private(set) var listing: FileListing?
     private(set) var revision: String?
@@ -19,6 +20,8 @@ import LoffoDomain
     private(set) var warning: String?
     let didUpdate = PassthroughSubject<Void, Never>()
     private var reviewedFiles: [String: ReviewedVersion] = [:]
+
+    func file(atPath path: String) -> ProjectFile? { filesByPath[path] }
 
     func isReviewed(_ path: String) -> Bool { reviewedFiles[path]?.needsValidation == false }
 
@@ -70,6 +73,9 @@ import LoffoDomain
         self.listing = listing
         if filesChanged {
             files = listing.files
+            filesByPath = listing.files.reduce(into: [:]) { index, file in
+                if index[file.path] == nil { index[file.path] = file }
+            }
             filesRevision = UUID()
             let reviewable = Set(
                 listing.files.filter {
@@ -91,6 +97,7 @@ import LoffoDomain
         warning = nil
         listing = nil
         files = []
+        filesByPath = [:]
         filesRevision = UUID()
         reviewedFiles.removeAll()
         didUpdate.send()

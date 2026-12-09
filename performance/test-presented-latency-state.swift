@@ -9,9 +9,10 @@ struct PresentedLatencyStateTests {
         rejectsDroppedAndUnrecognizedFrameIntervals()
         rejectsOverlappingInputsAndUnmatchedInput()
         rejectsAmbiguousWindowFrames()
+        rejectsCoveredWindowFrames()
         validatesDisplayRefreshCadence()
         excludesAutomatedNavigationEventsFromMeasurements()
-        print("presented latency state: 9 cases passed")
+        print("presented latency state: 10 cases passed")
     }
 
     static func excludesAutomatedNavigationEventsFromMeasurements() {
@@ -63,6 +64,49 @@ struct PresentedLatencyStateTests {
         expect(
             !PresentedLatencyWindowIdentity.uniquelyMatches(
                 windowID: 42, frame: CGRect(x: 11, y: 20, width: 800, height: 600), among: [target]))
+    }
+
+    static func rejectsCoveredWindowFrames() {
+        let target = CGRect(x: 10, y: 20, width: 800, height: 600)
+        let overlay = PresentedLatencySurface(
+            windowID: 99, frame: CGRect(x: 10, y: 20, width: 300, height: 200), alpha: 1)
+        expect(
+            PresentedLatencyVisibility.firstObstruction(
+                targetFrame: target, windowsAboveTarget: [overlay]) == 99)
+        expect(
+            PresentedLatencyVisibility.firstObstruction(
+                targetFrame: target, windowsAboveTarget: [overlay], permittedSurfaceIDs: [99]) == nil)
+        expect(
+            PresentedLatencyVisibility.firstObstruction(
+                targetFrame: target,
+                windowsAboveTarget: [
+                    PresentedLatencySurface(
+                        windowID: 100, frame: CGRect(x: 900, y: 900, width: 10, height: 10), alpha: 1)
+                ]) == nil)
+        expect(
+            PresentedLatencyVisibility.firstObstruction(
+                targetFrame: target,
+                windowsAboveTarget: [
+                    PresentedLatencySurface(
+                        windowID: 101, frame: CGRect(x: 10, y: 20, width: 300, height: 200), alpha: 0)
+                ]) == nil)
+        expect(
+            PresentedLatencyVisibility.firstObstruction(
+                targetFrame: target,
+                windowsAboveTarget: [
+                    PresentedLatencySurface(
+                        windowID: 102,
+                        frame: CGRect(x: CGFloat.nan, y: 20, width: 300, height: 200), alpha: 1)
+                ]) == 102)
+        expect(
+            PresentedLatencyVisibility.firstObstruction(
+                targetFrame: target,
+                windowsAboveTarget: [
+                    PresentedLatencySurface(
+                        windowID: 103, frame: CGRect(x: 10, y: 20, width: 300, height: 200), alpha: Double.nan
+                    )
+                ])
+                == 103)
     }
 
     static func convertsMachTicksToNanosecondsWithoutMixingUnits() {

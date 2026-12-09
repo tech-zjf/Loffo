@@ -1,5 +1,6 @@
 import AppKit
 import LoffoDiff
+import LoffoDomain
 import LoffoInfrastructure
 import LoffoSyntax
 import SwiftUI
@@ -132,11 +133,121 @@ import Testing
             && model.canReview && !model.reviewed && !model.isReviewed(name)
             && reviewRowValue(host, path: name) == "Selected, Modified"
     }
-    model.setStagingPresented(true)
+    model.setComparisonScope(.unstaged)
     try await waitForFirstReview("Staging comparison loaded") {
         model.staging.presentation?.diff != nil
     }
     host.layoutSubtreeIfNeeded()
     _ = window.performKeyEquivalent(with: key)
     #expect(!model.isReviewed(name))
+}
+
+/// Hold refinement while the native split surface is presenting its loading state.
+private actor ReviewSyntaxGate: TestSyntaxProviding {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        return []
+    }
+
+    func release() {
+        isOpen = true
+        for waiter in waiting { waiter.resume() }
+        waiting.removeAll()
+    }
+}
+
+@Test @MainActor func splitReviewShortcutWaitsForBothNativeColumns() async throws {
+    if !NSApplication.shared.isRunning { NSApplication.shared.finishLaunching() }
+    let git = try GitFixture()
+    let path = "review.swift"
+    let file = git.folder.url.appendingPathComponent(path)
+    try Data("let before = 1\n".utf8).write(to: file)
+    try git.run(["add", "--", path])
+    try git.run(["commit", "-qm", "baseline"])
+    try Data("let after = 2\n".utf8).write(to: file)
+    let syntax = ReviewSyntaxGate()
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: git.git), syntax: syntax, diff: LineDiff(),
+        observer: FileWatchHub())
+    let suite = UUID().uuidString
+    let settings = try #require(UserDefaults(suiteName: suite))
+    settings.set(true, forKey: "Loffo.diffDisplayMode.sideBySide")
+    let host = NSHostingView(rootView: WorkspaceView(model: model).defaultAppStorage(settings))
+    let window = NSWindow(
+        contentRect: NSRect(x: 30, y: 40, width: 1200, height: 700), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer {
+        model.close()
+        window.close()
+        settings.removePersistentDomain(forName: suite)
+        Task { await syntax.release() }
+    }
+    await model.open(git.folder.url)
+    model.setDiff(true)
+    model.select(path)
+    model.setVisible(true)
+    let key = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .option],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))
+    try await waitForFirstReview("Unified data is ready while split refinement is held") {
+        model.sideBySideEnabled && model.isPreparingSideBySide && model.presentation?.diff != nil
+            && !model.isUpdating && model.monitoringAvailable
+    }
+    #expect(!model.canReview)
+    _ = window.performKeyEquivalent(with: key)
+    model.markReviewed()
+    #expect(!model.isReviewed(path))
+    await syntax.release()
+    try await waitForFirstReview("Both native columns draw their own version before review is enabled") {
+        host.layoutSubtreeIfNeeded()
+        return model.canReview && displaysReviewLine("let before = 1", in: host)
+            && displaysReviewLine("let after = 2", in: host)
+    }
+    try await waitForFirstReview("The native toolbar accepts the shortcut after display") {
+        window.performKeyEquivalent(with: key) && model.isReviewed(path)
+    }
+}
+
+@Test @MainActor func splitReviewRejectsMissingStaleAndDetachedColumns() async throws {
+    let git = try GitFixture()
+    try git.run(["commit", "--allow-empty", "-qm", "baseline"])
+    let path = "new.swift"
+    try Data("let fresh = true\n".utf8).write(to: git.folder.url.appendingPathComponent(path))
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: git.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(git.folder.url)
+    model.setDiff(true)
+    model.setSideBySideEnabled(true)
+    model.select(path)
+    try await waitForFirstReview("The split projection is ready before any native view attaches") {
+        model.presentation?.sideBySide != nil && !model.isPreparingSideBySide
+            && model.monitoringAvailable && !model.isUpdating && !model.isRefreshingFiles
+            && model.changedFiles.contains { $0.path == path }
+    }
+    let version = try #require(model.presentation?.id)
+    let left = UUID()
+    let right = UUID()
+    #expect(!model.canReview)
+    model.columnDisplayChanged(.before, owner: left, presentation: version)
+    model.columnDisplayChanged(.after, owner: right, presentation: UUID())
+    model.markReviewed()
+    #expect(!model.canReview && !model.isReviewed(path))
+    model.columnDisplayChanged(.after, owner: right, presentation: version)
+    #expect(model.canReview)
+    let replacement = UUID()
+    model.columnDisplayChanged(.before, owner: replacement, presentation: version)
+    model.columnDisplayChanged(.before, owner: left, presentation: nil)
+    #expect(model.canReview)
+    model.columnDisplayChanged(.before, owner: replacement, presentation: nil)
+    #expect(!model.canReview)
 }

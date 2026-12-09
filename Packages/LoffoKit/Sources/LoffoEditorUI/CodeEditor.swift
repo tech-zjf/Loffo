@@ -14,13 +14,16 @@ public struct CodeEditor: NSViewRepresentable {
     public let diffSide: CodeDiffSide?
     public let viewportLink: LinkedEditorViewport?
     public let processingAdmission: WorkAdmission
+    private let onDisplayChange: (@MainActor (UUID, UUID?) -> Void)?
     public let editorContentIndexCache: EditorContentIndexCache?
     public init(
         presentation: CodePresentation, navigation: CodeNavigation? = nil, accessibilityName: String = "Code",
         syntaxTheme: EditorSyntaxTheme = .standard, diffSide: CodeDiffSide? = nil,
         viewportLink: LinkedEditorViewport? = nil, processingAdmission: WorkAdmission = WorkAdmission(),
-        editorContentIndexCache: EditorContentIndexCache? = nil, readingSession: EditorReadingSession? = nil
+        editorContentIndexCache: EditorContentIndexCache? = nil, readingSession: EditorReadingSession? = nil,
+        onDisplayChange: (@MainActor (UUID, UUID?) -> Void)? = nil
     ) {
+        self.onDisplayChange = onDisplayChange
         self.readingSession = readingSession
         self.presentation = presentation
         self.navigation = navigation
@@ -67,6 +70,7 @@ public struct CodeEditor: NSViewRepresentable {
         scroll.documentView = text
         let surface = EditorSurface(scroll: scroll, gutterWidth: Self.gutterWidth(diffSide))
         surface.diffSide = diffSide
+        context.coordinator.onDisplayChange = onDisplayChange
         context.coordinator.readingSession = readingSession
         context.coordinator.connect(text, surface: surface, diffSide: diffSide, viewportLink: viewportLink)
         return surface
@@ -104,6 +108,8 @@ public struct CodeEditor: NSViewRepresentable {
         private var latestRequestedID: UUID?
         private var syntaxTheme = EditorSyntaxTheme.standard
         fileprivate var readingSession: EditorReadingSession?
+        private let displayOwner = UUID()
+        fileprivate var onDisplayChange: (@MainActor (UUID, UUID?) -> Void)?
         private var applying = false
         private var preparationTask: Task<Void, Never>?
         private var preparationID = UUID()
@@ -286,6 +292,14 @@ public struct CodeEditor: NSViewRepresentable {
                         self.syntaxIndex = index.syntax
                         self.decoratedRange = nil
                         self.decorate()
+                    }
+                    if let onDisplayChange = self.onDisplayChange, let text = self.textView {
+                        let id = next.id
+                        text.afterVisibleDraw = { [weak self] in
+                            guard let self, self.current?.id == id else { return }
+                            onDisplayChange(self.displayOwner, id)
+                        }
+                        text.needsDisplay = true
                     }
                     if let savedPosition {
                         self.readingSession?.position = nil
@@ -488,6 +502,9 @@ public struct CodeEditor: NSViewRepresentable {
             latestRequestedID = nil
             pendingNavigation = nil
             lastNavigation = nil
+            textView?.afterVisibleDraw = nil
+            onDisplayChange?(displayOwner, nil)
+            onDisplayChange = nil
             textView?.selectionEnded = nil
             textView = nil
             scrollView = nil
@@ -508,6 +525,16 @@ public struct CodeEditor: NSViewRepresentable {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { focusedWhenDetached = window?.firstResponder === self }
         super.viewWillMove(toWindow: newWindow)
+    }
+
+    var afterVisibleDraw: (() -> Void)?
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let notify = afterVisibleDraw, dirtyRect.intersects(visibleRect),
+            window?.isVisible == true, !isHiddenOrHasHiddenAncestor
+        else { return }
+        afterVisibleDraw = nil
+        notify()
     }
 
     var isTrackingSelection = false

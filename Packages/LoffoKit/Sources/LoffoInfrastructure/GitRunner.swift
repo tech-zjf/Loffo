@@ -35,8 +35,12 @@ public final class GitRunner: Sendable {
         self.timeoutNanoseconds = timeoutNanoseconds
     }
 
-    init(candidates: [URL], environment: [String: String]? = nil) {
-        selection = ExecutableSelection(candidates: candidates)
+    init(
+        candidates: [URL], environment: [String: String]? = nil,
+        probeTimeoutNanoseconds: UInt64 = 750_000_000
+    ) {
+        selection = ExecutableSelection(
+            candidates: candidates, probeTimeoutNanoseconds: probeTimeoutNanoseconds)
         environmentOverride = environment
         timeoutNanoseconds = IsolatedGitProcess.defaultTimeoutNanoseconds
     }
@@ -322,14 +326,17 @@ private actor ExecutableSelection {
     }
     private var state: State
     private let candidates: [URL]
+    private let probeTimeoutNanoseconds: UInt64
 
     init(executable: URL) {
         candidates = [executable]
+        probeTimeoutNanoseconds = 750_000_000
         state = .resolved(executable)
     }
 
-    init(candidates: [URL]) {
+    init(candidates: [URL], probeTimeoutNanoseconds: UInt64) {
         self.candidates = candidates
+        self.probeTimeoutNanoseconds = probeTimeoutNanoseconds
         state = .unresolved
     }
 
@@ -341,6 +348,7 @@ private actor ExecutableSelection {
         case .resolved(let executable): return executable
         case .resolving(let task): return try await task.value
         case .unresolved:
+            let probeTimeoutNanoseconds = self.probeTimeoutNanoseconds
             let pending = Task<URL?, any Error> {
                 for candidate in candidates {
                     let output = try await work.run { () -> CommandOutput? in
@@ -348,7 +356,8 @@ private actor ExecutableSelection {
                         return try IsolatedGitProcess.run(
                             executable: candidate, root: URL(fileURLWithPath: "/", isDirectory: true),
                             arguments: ["--no-lazy-fetch", "--version"], environment: environment,
-                            limit: 1_024, timeoutNanoseconds: 750_000_000, isCancelled: { false })
+                            limit: 1_024, timeoutNanoseconds: probeTimeoutNanoseconds,
+                            isCancelled: { false })
                     }
                     if let output, output.status == 0,
                         String(decoding: output.data, as: UTF8.self).hasPrefix("git version ")

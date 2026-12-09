@@ -13,6 +13,7 @@ struct SideBySideDiffView: View {
     let processingAdmission: WorkAdmission
     let editorContentIndexCache: EditorContentIndexCache
 
+    var onColumnDisplay: (@MainActor (CodeDiffSide, UUID, UUID?) -> Void)?
     var beforeReading: EditorReadingSession? = nil
     var afterReading: EditorReadingSession? = nil
 
@@ -51,7 +52,8 @@ struct SideBySideDiffView: View {
                             accessibilityName: L10n.format("Before %@", accessibilityName),
                             syntaxTheme: syntaxTheme, diffSide: .before, viewportLink: viewport,
                             processingAdmission: processingAdmission,
-                            editorContentIndexCache: editorContentIndexCache, readingSession: beforeReading
+                            editorContentIndexCache: editorContentIndexCache, readingSession: beforeReading,
+                            onDisplayChange: displayCallback(for: .before)
                         )
                         .environment(\.loffoScrollTrackInsets, EdgeInsets())
                         Rectangle().fill(LoffoPalette.border).frame(width: 1)
@@ -61,7 +63,8 @@ struct SideBySideDiffView: View {
                             accessibilityName: L10n.format("After %@", accessibilityName),
                             syntaxTheme: syntaxTheme, diffSide: .after, viewportLink: viewport,
                             processingAdmission: processingAdmission,
-                            editorContentIndexCache: editorContentIndexCache, readingSession: afterReading
+                            editorContentIndexCache: editorContentIndexCache, readingSession: afterReading,
+                            onDisplayChange: displayCallback(for: .after)
                         )
                         .transformEnvironment(\.loffoScrollTrackInsets) { $0.top = 0 }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,6 +78,11 @@ struct SideBySideDiffView: View {
             }
         }
         .background(LoffoPalette.comparisonSurface)
+    }
+
+    private func displayCallback(for side: CodeDiffSide) -> (@MainActor (UUID, UUID?) -> Void)? {
+        guard let onColumnDisplay else { return nil }
+        return { owner, id in onColumnDisplay(side, owner, id) }
     }
 
     private func heading(_ title: String) -> some View {

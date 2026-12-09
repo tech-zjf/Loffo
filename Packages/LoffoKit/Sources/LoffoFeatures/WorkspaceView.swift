@@ -506,7 +506,8 @@ public struct WorkspaceView: View {
                             hunkCursor: model.hunkCursor,
                             accessibilityName: model.selected ?? L10n.text("Code"),
                             syntaxTheme: editorThemes.theme, processingAdmission: model.processingAdmission,
-                            editorContentIndexCache: model.editorContentIndexCache)
+                            editorContentIndexCache: model.editorContentIndexCache,
+                            onColumnDisplay: model.columnDisplayChanged)
                     } else if model.isPreparingSideBySide {
                         ProgressView(L10n.text("Preparing side-by-side diff…"))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -999,31 +1000,48 @@ struct PathTooltip: ViewModifier {
         self.text = text
         _isPinned = isPinned
     }
-    @State private var isSmokePresented = false
+    @State private var hover = PathTooltipHoverState()
 
     func body(content: Content) -> some View {
         content
-            .help(text)
+            .onHover { hover.hoverChanged($0) }
+            .task(id: hover.isHovering) {
+                guard hover.isHovering else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                } catch {
+                    return
+                }
+                hover.revealAfterDelay()
+            }
             .loffoPopover(
-                isPresented: presentation, arrowEdge: .trailing, accessibilityTitle: text,
-                cornerRadius: 7
+                isPresented: presentation, arrowEdge: .leading, accessibilityTitle: text, cornerRadius: 7
             ) {
                 PathTooltipCard(text: text)
             }
             .onAppear {
                 #if DEBUG
                     if ProcessInfo.processInfo.environment["LOFFO_SMOKE_TOOLTIP"] == text {
-                        isSmokePresented = true
+                        hover.hoverChanged(true)
+                        hover.revealAfterDelay()
                     }
                 #endif
+            }
+            .onDisappear {
+                hover.reset()
             }
     }
 
     private var presentation: Binding<Bool> {
         Binding(
-            get: { isSmokePresented || isPinned },
+            get: { hover.isPresented || isPinned },
             set: { visible in
-                isSmokePresented = visible
+                if visible {
+                    hover.hoverChanged(true)
+                    hover.revealAfterDelay()
+                } else {
+                    hover.hoverChanged(false)
+                }
                 if !visible { isPinned = false }
             })
     }

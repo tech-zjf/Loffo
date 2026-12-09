@@ -93,6 +93,8 @@
 "No preview" = "No preview";
 "No recognized declarations in this file." = "No recognized declarations in this file.";
 "No reviewable changes" = "No reviewable changes";
+"No staged changes" = "No staged changes";
+"No working tree changes" = "No working tree changes";
 "Not reviewed" = "Not reviewed";
 "Not selected" = "Not selected";
 "Note" = "Note";

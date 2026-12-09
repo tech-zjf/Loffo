@@ -53,7 +53,9 @@ import Testing
             [ -f "$READY" ] || exit 129
             printf 'git version compatible\\n'
             """)
-    let runner = GitRunner(candidates: [git], environment: ["PROBE_LOG": log.path, "READY": ready.path])
+    let runner = GitRunner(
+        candidates: [git], environment: ["PROBE_LOG": log.path, "READY": ready.path],
+        probeTimeoutNanoseconds: 5_000_000_000)
     #expect(try await !runner.isAvailable())
     try Data().write(to: ready)
     #expect(try await !runner.isAvailable())

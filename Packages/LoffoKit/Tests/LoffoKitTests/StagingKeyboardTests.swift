@@ -255,3 +255,66 @@ import Testing
         return clip.bounds.maxY >= document.bounds.height - 2
     }
 }
+
+@Test @MainActor func stagedScopeNeverDisplaysAWorkingTreeOnlySelectionInTheWindow() async throws {
+    _ = NSApplication.shared
+    let git = try GitFixture()
+    let workingPath = "working.swift"
+    let stagedPath = "staged.swift"
+    let workingFile = git.folder.url.appendingPathComponent(workingPath)
+    let stagedFile = git.folder.url.appendingPathComponent(stagedPath)
+    for file in [workingFile, stagedFile] { try Data("let base = 0\n".utf8).write(to: file) }
+    try git.run(["add", "--", workingPath, stagedPath])
+    try git.run(["commit", "-qm", "baseline"])
+    try Data("let staged = 1\n".utf8).write(to: stagedFile)
+    try git.run(["add", "--", stagedPath])
+    try Data("let working = 2\n".utf8).write(to: stagedFile)
+    try Data("let value = 0\n".utf8).write(to: workingFile)
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: git.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    let stage = model.staging
+    let host = NSHostingView(rootView: WorkspaceView(model: model))
+    let window = NSWindow(
+        contentRect: NSRect(x: 40, y: 40, width: 720, height: 540),
+        styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer {
+        model.close()
+        window.close()
+    }
+    func editors() -> [NSTextView] {
+        descendants(host).compactMap { $0 as? NSTextView }.filter { !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    await model.open(git.folder.url)
+    model.setDiff(true)
+    model.setVisible(true)
+    model.select(workingPath)
+    try await waitForStaging("The unified editor shows the selected working-tree-only file") {
+        editors().contains { $0.string.contains("let value = 0") }
+    }
+    model.setComparisonScope(.staged)
+    try await waitForStaging("HEAD to index opens the eligible staged path in the native editor") {
+        stage.selection?.group == .staged
+            && editors().contains {
+                $0.accessibilityLabel() == "Staged, \(stagedPath)"
+                    && $0.string.contains("let staged = 1")
+            }
+            && !editors().contains {
+                $0.string.contains("let value = 0") || $0.string.contains("let working = 2")
+            }
+    }
+    try git.run(["restore", "--staged", "--", stagedPath])
+    try await waitForStaging("An empty staged scope removes the previous editor while working changes exist")
+    {
+        !stage.loading && stage.selection == nil && stage.error == nil && stage.presentation == nil
+            && model.comparisonScope == .staged && !stage.rows.files.isEmpty && editors().isEmpty
+    }
+    model.setComparisonScope(.unstaged)
+    try await waitForStaging("Selecting the working-tree scope can show the original path again") {
+        editors().contains { $0.string.contains("let value = 0") }
+    }
+}

@@ -29,6 +29,7 @@ import LoffoProcessing
     @Published private(set) var error: String?
     @Published private(set) var loading = false
     @Published private(set) var active = false
+    private var requestedScope: StagingGroup?
     private var preferredPath: String?
     private(set) var preferredGroup: StagingGroup?
 
@@ -40,11 +41,12 @@ import LoffoProcessing
 
     func open(
         _ root: OpenedWorkspaceRoot, preferredPath: String? = nil,
-        preferredGroup: StagingGroup? = nil
+        preferredGroup: StagingGroup
     ) {
         guard reader != nil else { return }
         close()
         self.preferredPath = preferredPath
+        requestedScope = preferredGroup
         self.preferredGroup = preferredGroup
         opened = root
         active = true
@@ -65,6 +67,7 @@ import LoffoProcessing
         opened = nil
         preferredPath = nil
         preferredGroup = nil
+        requestedScope = nil
         dirty = false
         staleSnapshotRetries = 0
         splitError = nil
@@ -119,18 +122,7 @@ import LoffoProcessing
                 guard version == generation else { return }
                 snapshot = current
                 rows = projected
-                let preferred = preferredPath.flatMap {
-                    projected.searchResult($0, group: preferredGroup)
-                }
-                preferredPath = nil
-                let replacement = projected.selection(
-                    afterReplacing: selection, preferredGroup: preferredGroup)
-                if let next = preferred ?? replacement {
-                    select(next)
-                } else {
-                    selection = nil
-                    loading = false
-                }
+                applySelection()
             } catch {
                 guard version == generation else { return }
                 if Self.isStaleSnapshot(error) {
@@ -146,6 +138,12 @@ import LoffoProcessing
     }
 
     func select(_ id: StagingRow.ID) {
+        requestedScope = nil
+        preferredPath = nil
+        show(id)
+    }
+
+    private func show(_ id: StagingRow.ID) {
         guard active, let row = rows.byID[id], let reader else { return }
         splitWorker?.cancel()
         comparison?.cancel()
@@ -196,18 +194,37 @@ import LoffoProcessing
         select(id)
     }
 
-    func setPreferredScope(_ group: StagingGroup, path: String?) {
-        if let selection {
-            if let next = rows.selection(afterReplacing: selection, preferredGroup: group) {
-                select(next)
-            }
-        } else if let path, let id = rows.searchResult(path, group: group) {
-            select(id)
-        } else if let next = rows.selection(afterReplacing: nil, preferredGroup: group) {
-            select(next)
+    func setPreferredScope(_ group: StagingGroup, fallbackPath: String?) {
+        requestedScope = group
+        preferredGroup = group
+        preferredPath = selection == nil ? fallbackPath : nil
+        // A failed listing keeps its error until a new snapshot can fulfill the request.
+        guard snapshot != nil || error == nil else { return }
+        applySelection()
+    }
+
+    private func applySelection() {
+        let next: StagingRow.ID?
+        if let requestedScope {
+            next = rows.selection(
+                in: requestedScope, near: selection?.path ?? preferredPath.map(rows.rawPath))
         } else {
-            preferredGroup = group
-            preferredPath = path
+            next = rows.selection(afterReplacing: selection, preferredGroup: preferredGroup)
+        }
+        if let next {
+            if snapshot != nil { preferredPath = nil }
+            show(next)
+        } else {
+            comparison?.cancel()
+            splitWorker?.cancel()
+            intent = UUID()
+            selection = nil
+            presentation = nil
+            navigation = nil
+            cursor = 0
+            splitError = nil
+            error = nil
+            loading = snapshot == nil
         }
     }
 

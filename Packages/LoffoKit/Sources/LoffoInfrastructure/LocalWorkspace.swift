@@ -1028,12 +1028,7 @@ public actor LocalWorkspace: WorkspaceReading {
         let pageOffset = min(max(offset, 0), RepositoryHistoryPage.maximumCommitCount)
         let pageLimit = min(max(limit, 1), 40)
         let head = try await Self.headRevision(git, in: root)
-        guard !head.hasPrefix("unborn:") else {
-            let headReference = try await Self.symbolicHeadReference(git, in: root)
-            return RepositoryHistoryPage(
-                revision: head, commits: [], nextOffset: pageOffset, hasMore: false,
-                headReference: headReference)
-        }
+        let headCommit = head.hasPrefix("unborn:") ? nil : head
         let referenceSnapshot = try await Self.repositoryReferences(git, in: root)
         let pageRevision = Self.historyRevision(head: head, references: referenceSnapshot, filter: filter)
         if let expectedRevision, expectedRevision != pageRevision {
@@ -1044,7 +1039,7 @@ public actor LocalWorkspace: WorkspaceReading {
         guard remainingBudget > 0 else {
             return RepositoryHistoryPage(
                 revision: pageRevision, commits: [], nextOffset: pageOffset, hasMore: false,
-                headCommit: head)
+                headCommit: headCommit)
         }
         let boundedPageLimit = min(pageLimit, remainingBudget)
         let selectedReferences: [RepositoryReference]
@@ -1060,16 +1055,19 @@ public actor LocalWorkspace: WorkspaceReading {
                 filter.showsRemoteBranches || $0.kind != .remoteBranch
             }
         }
-        let revisions = Array(
-            Set((filter.referenceName == nil ? [head] : []) + selectedReferences.map(\.targetCommit))
-        ).sorted()
-        let output = try await git.run(
-            [
-                "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
-                "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00",
-            ] + revisions, at: root, limit: 128 * 1024)
-        guard output.status == 0 else {
-            throw WorkspaceFailure.unavailable("File history is unavailable.")
+        var targets = Set(selectedReferences.map(\.targetCommit))
+        if filter.referenceName == nil, let headCommit { targets.insert(headCommit) }
+        var data = Data()
+        if !targets.isEmpty {
+            let output = try await git.run(
+                [
+                    "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
+                    "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00",
+                ] + targets.sorted(), at: root, limit: 128 * 1024)
+            guard output.status == 0 else {
+                throw WorkspaceFailure.unavailable("File history is unavailable.")
+            }
+            data = output.data
         }
         let updatedHead = try await Self.headRevision(git, in: root)
         let updatedReferences = try await Self.repositoryReferences(git, in: root)
@@ -1080,7 +1078,7 @@ public actor LocalWorkspace: WorkspaceReading {
             throw WorkspaceFailure.unavailable(
                 "Repository history changed during the scan. Reload to retry.")
         }
-        let fields = output.data.split(separator: 0, omittingEmptySubsequences: false).map {
+        let fields = data.split(separator: 0, omittingEmptySubsequences: false).map {
             String(decoding: $0, as: UTF8.self)
         }
         var commits: [FileCommit] = []
@@ -1110,7 +1108,7 @@ public actor LocalWorkspace: WorkspaceReading {
             headReference: referenceSnapshot.headReference,
             references: referenceSnapshot.references,
             referencesAreLimited: referenceSnapshot.isLimited,
-            headCommit: head)
+            headCommit: headCommit)
     }
 
     private static func historyRevision(
@@ -1275,8 +1273,9 @@ public actor LocalWorkspace: WorkspaceReading {
                 continue
             }
             let canonicalPath = url.resolvingSymlinksInPath().path
-            if properties.isRegularFile == true, canonicalPath.hasPrefix(prefix) {
-                files.append(ProjectFile(path: String(canonicalPath.dropFirst(prefix.count))))
+            if properties.isRegularFile == true, canonicalPath.utf8.starts(with: prefix.utf8) {
+                let suffix = canonicalPath.utf8.dropFirst(prefix.utf8.count)
+                files.append(ProjectFile(path: String(decoding: suffix, as: UTF8.self)))
             }
             if files.count >= 20_000 {
                 return FileListing(

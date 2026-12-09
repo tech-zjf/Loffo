@@ -851,6 +851,26 @@
         }
       }
     },
+    "No staged changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No staged changes"
+          }
+        }
+      }
+    },
+    "No working tree changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No working tree changes"
+          }
+        }
+      }
+    },
     "No files to review yet": {
       "localizations": {
         "en": {

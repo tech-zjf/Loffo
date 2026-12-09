@@ -5334,6 +5334,33 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(page.nextOffset == 0 && !page.hasMore)
 }
 
+@Test func unbornBranchStillPagesHistoryReachableFromOtherReferences() async throws {
+    let fixture = try GitFixture()
+    try fixture.run(["commit", "--allow-empty", "-m", "base"])
+    try fixture.run(["tag", "baseline"])
+    try fixture.run(["commit", "--allow-empty", "-m", "tip"])
+    try fixture.run(["switch", "--orphan", "pending"])
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let page = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 1)
+    #expect(page.headCommit == nil)
+    #expect(page.references.contains { $0.name == "refs/tags/baseline" })
+    #expect(page.commits.map(\.subject) == ["tip"] && page.hasMore)
+    let next = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: page.revision, offset: page.nextOffset, limit: 1)
+    #expect(next.commits.map(\.subject) == ["base"] && !next.hasMore)
+}
+
+@Test func plainFolderListsPathsBeginningWithACombiningMark() async throws {
+    let folder = try TemporaryFolder()
+    let path = "\u{301}note.swift"
+    try Data("body".utf8).write(to: folder.url.appendingPathComponent(path))
+    let workspace = LocalWorkspace(gitExecutable: nil)
+    let listing = try await workspace.files(in: folder.url)
+    #expect(listing.files.map { Data($0.path.utf8) } == [Data(path.utf8)])
+    #expect(try await workspace.read(in: folder.url, path: path, allowMissing: false).text == "body")
+}
+
 @Test func repositoryHistoryReportsMissingHeadObject() async throws {
     let fixture = try GitFixture()
     try "baseline\n".write(
@@ -5477,6 +5504,18 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(Set(model.repositoryHistory.map(\.subject)) == ["base commit", "feature commit"])
     #expect(Set(model.graphLayout.rows.keys) == Set(model.repositoryHistory.map(\.id)))
     #expect(model.repositoryHistoryError == nil)
+
+    let nextProject = try GitFixture()
+    try nextProject.run(["commit", "--allow-empty", "-m", "other project"])
+    await model.open(nextProject.folder.url)
+    model.setDiff(true)
+    model.setGitLogPresented(true)
+    for _ in 0..<500 where model.repositoryHistory.isEmpty || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.repositoryHistoryFilter == RepositoryHistoryFilter())
+    #expect(model.repositoryHistory.map(\.subject) == ["other project"])
+    #expect(model.repositoryHistoryError == nil)
 }
 
 @Test @MainActor func changesPanelLoadsNextRepositoryHistoryPage() async throws {
@@ -5520,6 +5559,29 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(!model.repositoryHistoryHasMore)
     #expect(!model.repositoryHistoryIsLoading)
     #expect(model.repositoryHistoryError == nil)
+
+    // Finish a separate Changes scan after the second graph page is visible.
+    try "let value = 42\n".write(to: file, atomically: true, encoding: .utf8)
+    model.refreshFiles(immediate: true)
+    for _ in 0..<1_000 where model.isRefreshingFiles || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(!model.isRefreshingFiles && !model.repositoryHistoryIsLoading)
+    #expect(model.changedFiles.contains { $0.path == "sample.swift" })
+    #expect(model.repositoryHistory.count == 42)
+    #expect(model.repositoryHistory.last?.subject == "commit 0")
+    #expect(!model.repositoryHistoryHasMore)
+
+    try fixture.run(["add", "sample.swift"])
+    try fixture.run(["commit", "-m", "new head"])
+    model.refreshFiles(immediate: true)
+    for _ in 0..<1_000 where model.isRefreshingFiles || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(!model.isRefreshingFiles && !model.repositoryHistoryIsLoading)
+    #expect(model.repositoryHistory.count == 30)
+    #expect(model.repositoryHistory.first?.subject == "new head")
+    #expect(model.repositoryHistoryHasMore)
 }
 
 @Test @MainActor func newTextFilesCompareAgainstAnEmptyHeadRevision() async throws {
@@ -5972,7 +6034,7 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
     await firstOpen.value
     await secondOpen.value
     #expect(first.fileTree.isEmpty && first.error == nil)
-    #expect(second.fileTree.map(\.id) == ["base.swift"])
+    #expect(second.fileTree.map(\.id.value) == ["base.swift"])
 }
 
 private actor FileTreeIdentityProbe: TestWorkspaceReading {

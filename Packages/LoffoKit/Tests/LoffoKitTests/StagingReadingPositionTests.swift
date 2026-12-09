@@ -63,7 +63,7 @@ import Testing
     await model.open(git.folder.url)
     model.setDiff(true)
     try await wait("List reviewable files") { !model.isRefreshingFiles && !model.changedFiles.isEmpty }
-    model.setStagingPresented(true)
+    model.setComparisonScope(.unstaged)
     model.setVisible(true)
     try await wait("Initial native text for split=\(split)") {
         editor(for: path, before: deleted)?.string.contains(original) == true

@@ -132,6 +132,8 @@ class ReadingIdleSummaryTests(unittest.TestCase):
             return dict(before=state, after=state, status="sampled", resources=resources(ticks, memory),
                         summedFootprintBytes=memory)
         idle = dict(pid=pid, status="sampled", resourceMethod=summary.RESOURCE_METHOD,
+                    activationWatch=dict(status="verified", targetPID=pid,
+                                         initialForegroundPID=pid, events=[]),
                     durationSeconds=60, treeCpuSeconds=12 * cpu_ticks_per_sample / 1e9,
                     singleCorePercent=20 * cpu_ticks_per_sample / 1e9, requestedDisplayID=display_id,
                     windowPolicy=window_policy or ("five-visible-unobstructed" if docs == 5
@@ -456,6 +458,15 @@ class ReadingIdleSummaryTests(unittest.TestCase):
         self.assertEqual([trial["reason"] for trial in report["excluded"]],
                          ["Lost foreground at 15 seconds", "Missing idle observations"])
         self.assertNotIn("metrics", report["groups"][0])
+
+    def test_summary_rejects_unverified_foreground_activation_trace(self):
+        self.populate()
+        idle = json.loads(self.paths[0].with_name("idle.json").read_text())
+        idle["activationWatch"]["events"] = [dict(pid=999, uptimeSeconds=10.0)]
+        self.paths[0].with_name("idle.json").write_text(json.dumps(idle))
+        report = summary.summarize(self.paths, loffo_only=True)
+        self.assertEqual(len(report["excluded"]), 1)
+        self.assertIn("Another application was activated", report["excluded"][0]["reason"])
 
     def test_public_report_preserves_measurements_without_local_identifiers(self):
         self.populate()

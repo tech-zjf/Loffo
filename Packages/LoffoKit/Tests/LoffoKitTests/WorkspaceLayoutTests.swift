@@ -263,6 +263,13 @@ import Testing
     #expect(placement.edge == .trailing)
     #expect(visible.contains(placement.frame))
     #expect(placement.frame.maxX <= anchor.minX)
+
+    let availableAnchor = NSRect(x: 300, y: 300, width: 30, height: 30)
+    let rightPlacement = PopoverPlacement.resolve(
+        anchor: availableAnchor, size: NSSize(width: 240, height: 120), visibleFrame: visible,
+        preferredEdge: .leading)
+    #expect(rightPlacement.edge == .leading)
+    #expect(rightPlacement.frame.minX >= availableAnchor.maxX)
 }
 
 @Test @MainActor func toolbarPopoverStaysInItsParentWindow() throws {

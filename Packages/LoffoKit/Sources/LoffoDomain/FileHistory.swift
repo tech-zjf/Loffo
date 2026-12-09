@@ -39,7 +39,7 @@ public struct RepositoryHistoryPage: Sendable {
     /// The checked-out commit, separate from the paging token that pins all displayed refs.
     public let headCommit: String?
     public let commits: [FileCommit]
-    /// The symbolic HEAD ref, or nil when HEAD is detached or the repository is unborn.
+    /// The symbolic HEAD ref, including an unborn branch, or nil when HEAD is detached.
     public let headReference: String?
     /// Local refs captured with this page. Remote refs are local tracking refs only.
     public let references: [RepositoryReference]
