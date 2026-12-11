@@ -251,3 +251,30 @@ private actor ReviewSyntaxGate: TestSyntaxProviding {
     model.columnDisplayChanged(.before, owner: replacement, presentation: nil)
     #expect(!model.canReview)
 }
+
+@Test @MainActor func unifiedReviewRequiresCurrentDrawAndRevokesDetachedOwner() async throws {
+    let git = try GitFixture()
+    try git.run(["commit", "--allow-empty", "-qm", "base"])
+    let name = "Review.swift"
+    try Data("let value = true\n".utf8).write(to: git.folder.url.appendingPathComponent(name))
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: git.git), syntax: TreeSyntax(), diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(git.folder.url)
+    model.setDiff(true)
+    model.select(name)
+    try await waitForFirstReview("Unified comparison published without an attached editor") {
+        model.presentation?.diff != nil && !model.isUpdating && !model.isRefreshingFiles
+            && model.monitoringAvailable
+    }
+    let version = try #require(model.presentation?.id)
+    let owner = UUID()
+    model.columnDisplayChanged(nil, owner: owner, presentation: UUID())
+    model.markReviewed()
+    #expect(!model.canReview && !model.isReviewed(name))
+    model.columnDisplayChanged(nil, owner: owner, presentation: version)
+    #expect(model.canReview)
+    model.columnDisplayChanged(nil, owner: owner, presentation: nil)
+    #expect(!model.canReview)
+}

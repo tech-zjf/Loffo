@@ -6,7 +6,7 @@ extension LocalWorkspace: CommitInspecting {
         -> CommitInspection
     {
         guard let git else { throw WorkspaceFailure.gitUnavailable }
-        let arguments = try Self.commitComparison(commit, parent: parent)
+        let arguments = try await Self.commitComparison(git, in: root, commit: commit, parent: parent)
         let meta = try await git.run(
             [
                 "show", "-s", "--no-notes", "--no-show-signature", "--format=%an <%ae>%x00%cn <%ce>%x00%B",
@@ -53,9 +53,8 @@ extension LocalWorkspace: CommitInspecting {
     {
         guard let git else { throw WorkspaceFailure.gitUnavailable }
         _ = try WorkspaceRelativePath.components(of: path)
-        let arguments = try Self.commitComparison(commit, parent: parent)
-        let output = try await git.run(
-            arguments + ["-p", "--unified=3", "--", path], at: root, limit: 256 * 1024)
+        let arguments = try await Self.commitComparison(git, in: root, commit: commit, parent: parent)
+        let output = try await git.singleFilePatch(arguments, path: path, at: root)
         guard output.status == 0, !output.data.isEmpty else {
             throw WorkspaceFailure.unavailable("The commit patch is unavailable.")
         }
@@ -65,7 +64,9 @@ extension LocalWorkspace: CommitInspecting {
         return patch
     }
 
-    private static func commitComparison(_ commit: FileCommit, parent: String?) throws -> [String] {
+    private static func commitComparison(
+        _ git: GitRunner, in root: URL, commit: FileCommit, parent: String?
+    ) async throws -> [String] {
         let revisions = [parent, commit.id].compactMap { $0 }
         let validParent = parent.map { commit.parents.contains($0) } ?? commit.parents.isEmpty
         guard validParent,
@@ -76,6 +77,19 @@ extension LocalWorkspace: CommitInspecting {
                     }
             })
         else { throw WorkspaceFailure.unavailable("Git returned an invalid revision.") }
+        if parent == nil {
+            // A shallow boundary loses its parents in log output, but the stored commit retains them.
+            let object = try await git.run(["cat-file", "commit", commit.id], at: root, limit: 256 * 1024)
+            guard object.status == 0, let end = object.data.range(of: Data([10, 10])) else {
+                throw WorkspaceFailure.unavailable("Commit details are unavailable.")
+            }
+            if object.data[..<end.lowerBound].split(separator: 10).contains(where: {
+                $0.starts(with: "parent ".utf8)
+            }) {
+                throw WorkspaceFailure.unavailable(
+                    "The parent of this commit is unavailable in this history.")
+            }
+        }
         return [
             "diff-tree", "--root", "-r", "--no-commit-id", "--no-renames", "--no-color", "--no-ext-diff",
             "--no-textconv", "--ignore-submodules=none", "--submodule=short",

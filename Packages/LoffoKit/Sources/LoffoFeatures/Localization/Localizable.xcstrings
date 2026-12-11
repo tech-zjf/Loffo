@@ -1,6 +1,56 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Close tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close tab"
+          }
+        }
+      }
+    },
+    "Keep tab open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep tab open"
+          }
+        }
+      }
+    },
+    "Split editor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split editor"
+          }
+        }
+      }
+    },
+    "Open working file to the side": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open working file to the side"
+          }
+        }
+      }
+    },
+    "Close editor group": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close editor group"
+          }
+        }
+      }
+    },
     "%ld file changed": {
       "localizations": {
         "en": {
@@ -831,12 +881,12 @@
         }
       }
     },
-    "Only commits reachable from the first %ld references are included.": {
+    "Showing up to %ld references, including the current branch and its available upstream.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only commits reachable from the first %ld references are included."
+            "value": "Showing up to %ld references, including the current branch and its available upstream."
           }
         }
       }

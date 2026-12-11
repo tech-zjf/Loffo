@@ -24,6 +24,8 @@
 "Close Git Graph" = "Close Git Graph";
 "Close Markdown preview" = "Close Markdown preview";
 "Close commit details" = "Close commit details";
+"Close editor group" = "Close editor group";
+"Close tab" = "Close tab";
 "Code" = "Code";
 "Collapse Context" = "Collapse Context";
 "Collapsed" = "Collapsed";
@@ -76,6 +78,7 @@
 "Incomplete task" = "Incomplete task";
 "Index → Working Tree" = "Index → Working Tree";
 "Initial → Working tree" = "Initial → Working tree";
+"Keep tab open" = "Keep tab open";
 "Large rewrite · coarse comparison" = "Large rewrite · coarse comparison";
 "Last commit" = "Last commit";
 "Live" = "Live";
@@ -110,12 +113,12 @@
 "Not selected" = "Not selected";
 "Note" = "Note";
 "OK" = "OK";
-"Only commits reachable from the first %ld references are included." = "Only commits reachable from the first %ld references are included.";
 "Only the latest %ld commits are shown." = "Only the latest %ld commits are shown.";
 "Open Folder…" = "Open Folder…";
 "Open a file from the project tree." = "Open a file from the project tree.";
 "Open a local project to read files and follow changes." = "Open a local project to read files and follow changes.";
 "Open folder" = "Open folder";
+"Open working file to the side" = "Open working file to the side";
 "Outgoing" = "Outgoing";
 "Outgoing (%ld)" = "Outgoing (%ld)";
 "Outline" = "Outline";
@@ -159,11 +162,13 @@
 "Showing the first 12 pages. Scroll to review them." = "Showing the first 12 pages. Scroll to review them.";
 "Showing the last readable version." = "Showing the last readable version.";
 "Showing the top 200 matches. Refine your search." = "Showing the top 200 matches. Refine your search.";
+"Showing up to %ld references, including the current branch and its available upstream." = "Showing up to %ld references, including the current branch and its available upstream.";
 "Side-by-side diff" = "Side-by-side diff";
 "Side-by-side view unavailable" = "Side-by-side view unavailable";
 "Sidebar width, %ld points" = "Sidebar width, %ld points";
 "Some paths are hidden by repository filters." = "Some paths are hidden by repository filters.";
 "Split diff is not available yet" = "Split diff is not available yet";
+"Split editor" = "Split editor";
 "Staged" = "Staged";
 "Staged deletion with a local copy" = "Staged deletion with a local copy";
 "Staging" = "Staging";

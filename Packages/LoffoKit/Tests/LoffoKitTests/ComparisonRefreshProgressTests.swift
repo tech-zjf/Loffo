@@ -38,7 +38,7 @@ import Testing
     let removedText = model.presentation?.diff?.lines.filter { $0.kind == .removed }.map(\.text).joined()
     #expect(removedText == fixture.base)
     #expect(model.isUpdating)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(!model.reviewed)
     let scope = try #require(model.previewWorkspace)
@@ -50,10 +50,10 @@ import Testing
     #expect(await diff.inputs.map(\.after) == [fixture.captured, fixture.latest])
 
     await diff.release(after: fixture.latest)
-    for _ in 0..<500 where !model.canReview || publications.last != fixture.latest {
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw || publications.last != fixture.latest {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
     #expect(publications.last == fixture.latest)
     #expect(!model.isUpdating)
     #expect(model.error == nil)
@@ -89,12 +89,12 @@ import Testing
     }
     try #require(await diff.started(after: fixture.latest, before: newBase))
     #expect(publications.isEmpty)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     await diff.release(after: fixture.latest)
-    for _ in 0..<500 where !model.canReview || publications.last != fixture.latest {
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw || publications.last != fixture.latest {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
     #expect(model.baselineLabel == String(head.prefix(7)))
     #expect(!publications.contains(fixture.captured))
     #expect(publications.last == fixture.latest)
@@ -128,7 +128,7 @@ import Testing
     #expect(try await fixture.git(["rev-parse", "HEAD"]) == head)
     #expect(!publishedDiff)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     #expect(model.error == WorkspaceFailure.binary.localizedDescription)
 }
 

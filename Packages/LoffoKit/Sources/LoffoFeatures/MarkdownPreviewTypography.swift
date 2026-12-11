@@ -87,6 +87,20 @@ struct MarkdownPreviewLayout: Equatable {
             ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
     }
 
+    func runFont(styles: MarkdownInlineStyle) -> NSFont {
+        let code = styles.contains(.code)
+        let pointSize = code ? codeSize ?? size * 0.84 : size
+        let runWeight: NSFont.Weight = styles.contains(.strong) ? NSFont.Weight(0.35) : weight
+        var runFont =
+            code || monospaced
+            ? NSFont.monospacedSystemFont(ofSize: pointSize, weight: runWeight)
+            : NSFont.systemFont(ofSize: pointSize, weight: runWeight)
+        if styles.contains(.emphasis) || styles.contains(.imageAlternative) {
+            runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask)
+        }
+        return runFont
+    }
+
     func attributed(_ content: [MarkdownInline], alignment: NSTextAlignment = .left) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
         // AppKit aligns fixed-height fragments at the descender; CSS divides the extra leading.
@@ -97,14 +111,7 @@ struct MarkdownPreviewLayout: Equatable {
             let styles = inline.styles
             let code = styles.contains(.code)
             let pointSize = code ? codeSize ?? size * 0.84 : size
-            let runWeight: NSFont.Weight = styles.contains(.strong) ? NSFont.Weight(0.35) : weight
-            var runFont =
-                code || monospaced
-                ? NSFont.monospacedSystemFont(ofSize: pointSize, weight: runWeight)
-                : NSFont.systemFont(ofSize: pointSize, weight: runWeight)
-            if styles.contains(.emphasis) || styles.contains(.imageAlternative) {
-                runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask)
-            }
+            let runFont = runFont(styles: styles)
             var attributes: [NSAttributedString.Key: Any] = [
                 .font: runFont,
                 .foregroundColor: MarkdownPreviewPalette.native(code ? 0x515466 : color),

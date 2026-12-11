@@ -626,7 +626,9 @@ import Testing
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         let scrolls = viewDescendants(host).compactMap { $0 as? NSScrollView }
-        #expect(scrolls.count == (logOpen ? 3 : 2), "Git Log adds its own scroll area only while open")
+        #expect(scrolls.count == 3, "Sidebar, tab strip and active editor or graph each own one scroll area")
+        let editors = viewDescendants(host).compactMap { $0 as? EditorSurface }
+        #expect(editors.count == (logOpen ? 0 : 1))
         #expect(model.selected == "src/email/send.ts")
         for scroll in scrolls {
             #expect(scroll.scrollerStyle == .legacy)
@@ -667,7 +669,16 @@ import Testing
     }
     let editor = try #require(surface)
     let scroll = editor.scroll
-    let card = RoundedRectangle(cornerRadius: LoffoMetrics.radius, style: .circular).path(in: editor.bounds)
+    let strip = try #require(
+        viewDescendants(host).compactMap { $0 as? NSScrollView }.first {
+            $0.hasHorizontalScroller && $0.bounds.height <= 32
+        })
+    let stripTop = editor.convert(strip.bounds, from: strip).minY
+    try #require(stripTop < editor.bounds.minY)
+    let cardBounds = NSRect(
+        x: editor.bounds.minX, y: stripTop, width: editor.bounds.width,
+        height: editor.bounds.maxY - stripTop)
+    let card = RoundedRectangle(cornerRadius: LoffoMetrics.radius, style: .circular).path(in: cardBounds)
     let bars = try [#require(scroll.verticalScroller), #require(scroll.horizontalScroller)]
     let clip = scroll.contentView
     for value in [0.0, 1.0] {

@@ -51,6 +51,15 @@ public final class GitRunner: Sendable {
         try await execute(["--literal-pathspecs"] + arguments, at: root, limit: limit)
     }
 
+    /// Literal inclusion alone would also match descendants on the directory side of a type change.
+    func singleFilePatch(_ comparison: [String], path: String, at root: URL) async throws -> CommandOutput {
+        try await execute(
+            comparison + [
+                "-p", "--unified=3", "--", ":(top,literal)" + path, ":(top,exclude,literal)" + path + "/",
+            ],
+            at: root, limit: 256 * 1024)
+    }
+
     /// Supplies a bounded request to read-only Git plumbing such as `cat-file --batch-command`.
     func run(_ arguments: [String], at root: URL, limit: Int, input: GitProcessInput) async throws
         -> CommandOutput
@@ -58,7 +67,7 @@ public final class GitRunner: Sendable {
         try await execute(["--literal-pathspecs"] + arguments, at: root, limit: limit, input: input)
     }
 
-    func indexStamp(at url: URL) async throws -> StagingSnapshot.IndexStamp? {
+    func metadataStamp(at url: URL) async throws -> StagingSnapshot.IndexStamp? {
         try await work.run { try Self.fileStamp(at: url, resolvingSymbolicLinks: true) }
     }
 

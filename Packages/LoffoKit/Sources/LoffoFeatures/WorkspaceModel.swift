@@ -31,6 +31,18 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var historyError: String?
     let fileHistorySession: FileHistorySession
     private var fileHistoryObservation: AnyCancellable?
+    @Published var tabs = EditorTabs()
+    @Published var sideTabs = EditorTabs()
+    @Published var focusesSideEditor = false
+    @Published var graphOnSide = false
+    @Published var sideLeads = false
+    let editorDrag = EditorDragSession()
+    var hasSideGroup: Bool { sideTabs.active != nil || (graphOnSide && historyTab != .closed) }
+    func graphVisible(side: Bool) -> Bool { isGitLogPresented && graphOnSide == side }
+    @Published private(set) var comparisonTabRevision = UUID()
+    @Published var inspectedGraphCommit: FileCommit?
+    var inspectedParent: String?
+    private let fileObserver: any FileObserving
     enum HistoryTab { case closed, background, active }
     @Published private(set) var historyTab: HistoryTab = .closed
     public var isGitLogPresented: Bool { historyTab == .active }
@@ -109,11 +121,14 @@ public enum ChangesIndicator: Equatable {
     @Published public private(set) var isPreparingSideBySide = false
     @Published public private(set) var sideBySidePreparationError: String?
     public private(set) var sideBySideEnabled = false
-    private var displayedColumns: [CodeDiffSide: (owner: UUID, presentation: UUID)] = [:]
+    private var displayedColumns: [CodeDiffSide?: (owner: UUID, presentation: UUID)] = [:]
 
-    func columnDisplayChanged(_ side: CodeDiffSide, owner: UUID, presentation id: UUID?) {
+    func columnDisplayChanged(_ side: CodeDiffSide?, owner: UUID, presentation id: UUID?) {
         if let id {
-            guard sideBySideEnabled, presentation?.id == id, presentation?.sideBySide != nil else { return }
+            guard showsDiff, sideBySideEnabled == (side != nil), presentation?.id == id,
+                side == nil || presentation?.sideBySide != nil
+            else { return }
+            if displayedColumns[side]?.owner == owner && displayedColumns[side]?.presentation == id { return }
             displayedColumns[side] = (owner, id)
         } else {
             guard displayedColumns[side]?.owner == owner else { return }
@@ -122,9 +137,10 @@ public enum ChangesIndicator: Equatable {
         objectWillChange.send()
     }
 
-    private var splitReadyForReview: Bool {
-        guard sideBySideEnabled else { return true }
-        guard visible, !isGitLogPresented, let presentation, presentation.sideBySide != nil,
+    private var displayReadyForReview: Bool {
+        guard visible, !graphVisible(side: false), let presentation else { return false }
+        guard sideBySideEnabled else { return displayedColumns[nil]?.presentation == presentation.id }
+        guard presentation.sideBySide != nil,
             !isPreparingSideBySide, sideBySidePreparationError == nil
         else { return false }
         return displayedColumns[.before]?.presentation == presentation.id
@@ -185,6 +201,7 @@ public enum ChangesIndicator: Equatable {
     ) {
         self.staging = StagingSession(
             reader: workspace as? any WorkspaceStagingReading, diff: diff, admission: processingAdmission)
+        self.fileObserver = observer
         self.workspace = workspace
         self.editorThemes =
             editorThemes ?? EditorThemeSettings(workspace: workspace, admission: processingAdmission)
@@ -460,6 +477,7 @@ public enum ChangesIndicator: Equatable {
             self.error = error.localizedDescription
             return
         }
+        tabs.open(EditorDestination(path: path, kind: showsDiff ? .changes : .source))
         releaseVideoPreview()
         sideBySideSession.cancel()
         isPreparingSideBySide = false
@@ -604,25 +622,47 @@ public enum ChangesIndicator: Equatable {
     }
 
     public func setGitLogPresented(_ presented: Bool) {
+        if presented && historyTab == .closed { graphOnSide = focusesSideEditor && hasSideGroup }
         let tab: HistoryTab = presented ? .active : .closed
-        guard historyTab != tab, !presented || showsDiff else { return }
+        let resumesGraph = historyTab == .background
+        guard historyTab != tab, !presented || showsDiff || resumesGraph else { return }
         historyTab = tab
+        if !presented && graphOnSide {
+            graphOnSide = false
+            sideLeads = false
+        }
+        focusesSideEditor = graphOnSide && (presented || sideTabs.active != nil)
+        if !presented {
+            inspectedGraphCommit = nil
+            inspectedParent = nil
+        }
         if presented {
-            loadRepositoryHistory(reset: true)
+            loadRepositoryHistory(reset: true, revalidate: resumesGraph && !repositoryHistory.isEmpty)
         } else {
             resetRepositoryHistory()
+            if !graphOnSide, selected == nil, let active = tabs.active,
+                active.kind == .source || active.kind == .changes
+            {
+                openEditor(active)
+            }
         }
     }
 
-    func showDocumentTab() {
-        guard isGitLogPresented else { return }
+    func placeGraph(toSide side: Bool) {
+        graphOnSide = side
+        focusesSideEditor = side
+        if !isGitLogPresented { setGitLogPresented(true) }
+    }
+
+    func showDocumentTab(side: Bool = false) {
+        guard graphVisible(side: side) else { return }
         historyTab = .background
-        resetRepositoryHistory()
+        repositoryHistorySession.suspend()
     }
 
     func historicalPatch(_ commit: FileCommit, parent: String?, path: String) async throws -> CodePresentation
     {
-        let patch = try await withCommitInspector {
+        let patch = try await withCommitInspector(requiresGraph: false) {
             try await $0.commitPatch(in: $1, commit: commit, parent: parent, path: path)
         }
         return try await projectionWork.run(bytes: 2 * 1024 * 1024) {
@@ -631,9 +671,11 @@ public enum ChangesIndicator: Equatable {
     }
 
     func withCommitInspector<T: Sendable>(
-        _ operation: (any CommitInspecting, URL) async throws -> T
+        requiresGraph: Bool = true, _ operation: (any CommitInspecting, URL) async throws -> T
     ) async throws -> T {
-        guard isGitLogPresented, let root, let inspector = workspace as? any CommitInspecting else {
+        guard !requiresGraph || isGitLogPresented, let root,
+            let inspector = workspace as? any CommitInspecting
+        else {
             throw WorkspaceFailure.unavailable("Commit details are unavailable.")
         }
         let epoch = projectEpoch
@@ -642,8 +684,192 @@ public enum ChangesIndicator: Equatable {
         let value = try await operation(inspector, root)
         try await validateWorkspaceRootIdentity(root, epoch: epoch)
         try Task.checkCancellation()
-        guard epoch == projectEpoch, isGitLogPresented else { throw CancellationError() }
+        guard epoch == projectEpoch, !requiresGraph || isGitLogPresented else { throw CancellationError() }
         return value
+    }
+
+    var hasVisibleComparisonTab: Bool {
+        if !graphVisible(side: false), !staging.active, case .index = tabs.active?.kind { return true }
+        guard !graphVisible(side: true), let kind = sideTabs.active?.kind else { return false }
+        if case .index = kind { return true }
+        return kind == .changes
+    }
+
+    private static func validateTextChange(_ selectedChange: ProjectFile?) throws {
+        if selectedChange?.changeKind == .conflicted {
+            throw WorkspaceFailure.unsupportedComparison(
+                "This file has unresolved Git conflicts. Resolve them before reviewing the change.")
+        }
+        if selectedChange?.hasUnsupportedGitType == true {
+            throw WorkspaceFailure.unsupportedComparison(
+                "Symbolic links and submodules cannot be reviewed as text files.")
+        }
+        if selectedChange?.hasModeChange == true {
+            throw WorkspaceFailure.unsupportedComparison(
+                "File mode changes are not yet supported. This change cannot be reviewed here.")
+        }
+    }
+
+    func tabComparison(_ destination: EditorDestination) async throws -> CodePresentation {
+        guard let opened = previewWorkspace else { throw CancellationError() }
+        let epoch = projectEpoch
+        try await validateWorkspaceRootIdentity(opened.url, epoch: epoch)
+        let input: ComparisonInput
+        var lease: BaselineLease?
+        defer { withExtendedLifetime(lease) {} }
+        switch destination.kind {
+        case .changes:
+            let change = repositoryChangesSession.file(atPath: destination.path)
+            try Self.validateTextChange(change)
+            guard let generation = previews.generation(for: opened) else { throw CancellationError() }
+            let snapshot = try await fileLoadSession.sibling().readText(
+                root: opened.url, path: destination.path, allowMissing: change?.changeKind == .deleted,
+                expectedRootIdentity: opened.identity)
+            try snapshot.content.validateComparisonLineEndings()
+            let baseline = try await comparisonSession.loadBaseline(
+                root: opened.url, path: destination.path,
+                workingText: snapshot.text, changesRevision: changesRevision, openedWorkspace: opened,
+                cacheGeneration: generation, isCurrent: { !Task.isCancelled && self.projectEpoch == epoch })
+            lease = baseline.lease
+            input = ComparisonInput(
+                baseline: baseline.snapshot.content, after: snapshot.text, label: baseline.snapshot.label,
+                revision: baseline.snapshot.revision)
+        case .index(let id):
+            guard let reader = staging.reader else {
+                throw WorkspaceFailure.gitUnavailable
+            }
+            let snapshot = try await reader.stagingSnapshot(in: opened)
+            let record = try await processingAdmission.run(memory: .estimate(65_536)) {
+                try snapshot.listing.records.first { record in
+                    try Task.checkCancellation()
+                    switch record {
+                    case .tracked(let path, _, _, _, _, _, _, _), .untracked(let path),
+                        .conflict(let path, _, _, _, _, _, _):
+                        return path == id.path
+                    }
+                }
+            }
+            guard let record else {
+                throw WorkspaceFailure.stagingChanged
+            }
+            input = try await reader.stagingComparison(
+                id.group == .staged ? .staged : .unstaged, record: record, in: snapshot)
+        default: throw CancellationError()
+        }
+        try Task.checkCancellation()
+        let result = try await diff.compare(before: input.before, after: input.after)
+        let bytes =
+            8 * 1_024 * 1_024 + (input.before.utf8.count + input.after.utf8.count) * 4 + result.lines.count
+            * 192
+        let value = try await projectionWork.run(bytes: bytes) {
+            try TextLimits.validatePresentationRows(result.lines.lazy.map(\.text))
+            return try CodePresentation(
+                result: result, unified: UnifiedProjection.cancellable(result: result))
+        }
+        try await validateWorkspaceRootIdentity(opened.url, epoch: epoch)
+        try Task.checkCancellation()
+        return value
+    }
+
+    func sideReader() -> SideDocumentReader? {
+        guard let previewWorkspace else { return nil }
+        return SideDocumentReader(
+            root: previewWorkspace, loader: fileLoadSession.sibling(), observer: fileObserver, syntax: syntax,
+            cache: previews, observation: observationSession,
+            statusChanged: { [weak self] in self?.updateMonitoringStatus() })
+    }
+
+    var showingHistoricalPatch: Bool {
+        if !staging.active, case .patch = tabs.active?.kind { return true }
+        return false
+    }
+
+    func openEditor(_ destination: EditorDestination, toSide: Bool = false) {
+        if toSide {
+            showDocumentTab(side: true)
+            sideTabs.open(destination)
+            focusesSideEditor = true
+            return
+        }
+        focusesSideEditor = false
+        showDocumentTab()
+        switch destination.kind {
+        case .source, .changes:
+            if staging.active { setComparisonScope(nil) }
+            // Change modes before selecting, without replacing the preview with the previous path.
+            if showsDiff != (destination.kind == .changes) {
+                detachSelectedDocument()
+                setDiff(destination.kind == .changes)
+            }
+            if tabs.active != destination || selected?.utf8.elementsEqual(destination.path.utf8) != true {
+                select(destination.path)
+            }
+        case .patch, .index:
+            if staging.active { setComparisonScope(nil) }
+            detachSelectedDocument()
+            tabs.open(destination)
+        }
+    }
+
+    func closeEditor(_ destination: EditorDestination, side: Bool) {
+        if side {
+            sideTabs.close(destination)
+            if sideTabs.active == nil {
+                if graphOnSide && historyTab == .background { setGitLogPresented(true) }
+                focusesSideEditor = hasSideGroup
+            }
+            return
+        }
+        let wasActive = tabs.active == destination
+        tabs.close(destination)
+        guard wasActive else { return }
+        detachSelectedDocument()
+        if let next = tabs.active {
+            if graphVisible(side: false) { return }
+            openEditor(next)
+        } else if !graphOnSide && historyTab == .background {
+            setGitLogPresented(true)
+        } else if historyTab == .closed, let companion = sideTabs.active {
+            tabs = sideTabs
+            closeSideEditor()
+            openEditor(companion)
+        }
+    }
+
+    func restorePrimaryAfterTransfer() {
+        detachSelectedDocument()
+        if graphVisible(side: false) { return }
+        if let next = tabs.active {
+            openEditor(next)
+        } else if !graphOnSide, historyTab == .background {
+            setGitLogPresented(true)
+        }
+    }
+
+    func closeSideEditor() {
+        if graphOnSide {
+            setGitLogPresented(false)
+            graphOnSide = false
+        }
+        sideLeads = false
+        sideTabs = EditorTabs()
+        focusesSideEditor = false
+    }
+
+    private func detachSelectedDocument() {
+        supersedeWorker()
+        selectedRefreshSession.clearPending()
+        cancelRefinement()
+        sideBySideSession.cancel()
+        observationSession.clearSelectedFile()
+        comparisonSession.clearBaseline()
+        releaseVideoPreview()
+        documentSession.close()
+        error = nil
+        isUpdating = false
+        isPreparingSideBySide = false
+        sideBySidePreparationError = nil
+        resetFileHistory()
     }
 
     public func loadMoreRepositoryHistory() {
@@ -651,6 +877,7 @@ public enum ChangesIndicator: Equatable {
     }
 
     func setRepositoryHistoryFilter(_ filter: RepositoryHistoryFilter) {
+        inspectedGraphCommit = nil
         repositoryHistorySession.setFilter(filter)
         loadRepositoryHistory(reset: true)
     }
@@ -659,11 +886,11 @@ public enum ChangesIndicator: Equatable {
         repositoryHistorySession.reset()
     }
 
-    private func loadRepositoryHistory(reset: Bool) {
+    private func loadRepositoryHistory(reset: Bool, revalidate: Bool = false) {
         guard isGitLogPresented, let root else { return }
         let epoch = projectEpoch
         repositoryHistorySession.load(
-            in: root, epoch: epoch, reset: reset,
+            in: root, epoch: epoch, reset: reset, revalidate: revalidate,
             isCurrent: { [weak self] epoch in self?.projectEpoch == epoch },
             isPresented: { [weak self] in self?.isGitLogPresented == true },
             validateRoot: { [weak self] root, epoch in
@@ -683,6 +910,14 @@ public enum ChangesIndicator: Equatable {
                 }
                 return false
             })
+    }
+
+    var focusedDocumentPath: String? {
+        if graphVisible(side: focusesSideEditor) { return nil }
+        if focusesSideEditor { return sideTabs.active?.path }
+        if !staging.active, case .index = tabs.active?.kind { return tabs.active?.path }
+        if showingHistoricalPatch { return tabs.active?.path }
+        return displayedDocumentPath
     }
 
     var displayedDocumentPath: String? {
@@ -748,9 +983,10 @@ public enum ChangesIndicator: Equatable {
         sideBySidePreparationError = nil
         if !enabled { staging.close() }
         showsDiff = enabled
+        if let selected { tabs.open(EditorDestination(path: selected, kind: enabled ? .changes : .source)) }
         documentSession.setHunkCursor(0)
         documentSession.setNavigation(nil)
-        if !enabled { setGitLogPresented(false) }
+        if !enabled { showDocumentTab() }
         refreshFiles(immediate: true)
         documentSession.resetPublication()
         comparisonSession.clearBaseline()
@@ -895,16 +1131,7 @@ public enum ChangesIndicator: Equatable {
                 documentSession.setStale(false)
                 return
             }
-            if comparison && selectedChange?.changeKind == .conflicted {
-                throw WorkspaceFailure.unsupportedComparison(
-                    "This file has unresolved Git conflicts. Resolve them before reviewing the change.")
-            }
-            if comparison
-                && selectedChange?.hasUnsupportedGitType == true
-            {
-                throw WorkspaceFailure.unsupportedComparison(
-                    "Symbolic links and submodules cannot be reviewed as text files.")
-            }
+            if comparison { try Self.validateTextChange(selectedChange) }
             let isDeleted = comparison && selectedChange?.changeKind == .deleted
             if !isDeleted, let mediaKind = PreviewMediaKind.classify(path: selected) {
                 if mediaKind == .video, case .video = filePreview { return }
@@ -958,10 +1185,6 @@ public enum ChangesIndicator: Equatable {
             else { return }
             documentSession.setStale(false)
             if comparison {
-                if selectedChange?.hasModeChange == true {
-                    throw WorkspaceFailure.unsupportedComparison(
-                        "File mode changes are not yet supported. This change cannot be reviewed here.")
-                }
                 try snapshot.content.validateComparisonLineEndings()
                 if let revision = baseline?.revision, revision == changesRevision,
                     let accepted = documentSession.acceptedPublication,
@@ -1291,7 +1514,10 @@ public enum ChangesIndicator: Equatable {
     }
 
     public var canReview: Bool {
-        !staging.active && showsDiff && splitReadyForReview && monitoringAvailable && !isUpdating
+        !focusesSideEditor && !graphVisible(side: false) && !showingHistoricalPatch && !staging.active
+            && showsDiff
+            && displayReadyForReview
+            && monitoringAvailable && !isUpdating
             && !selectedRefreshSession.isPending
             && !listingSession.hasPendingWork
             && error == nil
@@ -1300,7 +1526,8 @@ public enum ChangesIndicator: Equatable {
             && baseline?.revision == changesRevision
             && presentation?.diff?.isCoarse == false
             && changedFiles.contains {
-                $0.path == selected && $0.changeKind != .conflicted && !$0.hasModeChange
+                selected?.utf8.elementsEqual($0.path.utf8) == true && $0.changeKind != .conflicted
+                    && !$0.hasModeChange
                     && !$0.hasUnsupportedGitType
             }
     }
@@ -1535,6 +1762,7 @@ public enum ChangesIndicator: Equatable {
                     isVisible: { self.visible })
                 {
                     let request = work.request
+                    if self.hasVisibleComparisonTab { self.comparisonTabRevision = UUID() }
                     self.staging.refresh(explicit: request.immediate)
                     let userRequested = request.immediate
                     let initialListing = request.initialListing
@@ -1778,6 +2006,13 @@ public enum ChangesIndicator: Equatable {
     public func close() { endWorkspaceSession() }
 
     private func endWorkspaceSession() {
+        editorDrag.clear()
+        graphOnSide = false
+        sideLeads = false
+        tabs = EditorTabs()
+        sideTabs = EditorTabs()
+        focusesSideEditor = false
+        inspectedGraphCommit = nil
         displayedColumns.removeAll()
         staging.close()
         openSession.cancel()

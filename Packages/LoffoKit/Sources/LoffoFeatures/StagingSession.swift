@@ -116,9 +116,10 @@ import LoffoProcessing
             do {
                 let current = try await reader.stagingSnapshot(in: opened)
                 guard version == generation else { return }
+                let previousSearch = rows.searchableFiles
                 let projected = try await admission.run(
                     memory: .estimate(max(65_536, current.listing.records.count * 2048))
-                ) { try StagingRows(current) }
+                ) { try StagingRows(current, previousSearch: previousSearch) }
                 guard version == generation else { return }
                 snapshot = current
                 rows = projected

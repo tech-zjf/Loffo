@@ -14,6 +14,24 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 | LoffoEditorUI | Draw text and diff decorations in AppKit and TextKit 2, manage selection and restore the reading position. |
 | LoffoFeatures | Own the workspace state, navigation, review and preview lifecycles for each window. |
 
+## Editor groups and tabs
+
+Each workspace owns a primary tab group and an optional companion group. A file tab
+identifies the relative path by its original UTF-8 bytes. A historical patch also
+identifies the commit and comparison parent. Each group has one replaceable preview.
+A pinned tab keeps its identity and a small reading bookmark. Inactive tabs own no
+TextKit view, file subscription, decoder or parser. Reopening a file reads its current
+version through the workspace services.
+
+A main workspace document session and an optional companion serve the window. The
+companion reader shares the window’s read admission and the application’s
+versioned preview and syntax caches. Closing the group cancels its subscription.
+Historical patches use the same editor surface and compare immutable Git objects.
+Refreshing the graph on return preserves loaded pages when the revision still matches.
+The interaction follows the preview and editor-group conventions described by
+[VS Code](https://code.visualstudio.com/docs/editing/getting-started/userinterface#_preview-mode)
+and [Zed](https://zed.dev/docs/reference/all-settings#preview-tabs).
+
 ## Language support
 
 | Change | Location |

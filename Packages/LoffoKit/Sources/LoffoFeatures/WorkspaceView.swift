@@ -77,6 +77,7 @@ public struct WorkspaceView: View {
                 }
             }
         }
+        .environment(\.markdownTableAdmission, model.processingAdmission)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.root != nil { statusBar }
         }
@@ -156,6 +157,7 @@ public struct WorkspaceView: View {
     }
 
     private func selectSidebar(diff: Bool) {
+        if diff { model.focusesSideEditor = false }
         let collapse = model.showsDiff == diff && !isSidebarCollapsed
         setSidebarCollapsed(collapse)
         if !collapse { model.setDiff(diff) }
@@ -252,9 +254,14 @@ public struct WorkspaceView: View {
                 .lineLimit(1).truncationMode(.middle).accessibilityLabel(projectDisplayName)
             Spacer(minLength: 0)
             if model.folderOpenError == nil {
-                if model.showsDiff {
+                if model.focusesSideEditor {
+                    Button(action: { showsFilter = true }) { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.plain).accessibilityLabel(L10n.text("Filter files"))
+                } else if model.showsDiff {
                     if isSidebarCollapsed { gitLogButton }
-                    if !model.isGitLogPresented { documentToolbarContent(compact: true) }
+                    if !model.graphVisible(side: false) && !model.showingHistoricalPatch {
+                        documentToolbarContent(compact: true)
+                    }
                 } else {
                     readerToolbarContent
                 }
@@ -302,10 +309,10 @@ public struct WorkspaceView: View {
 
             Spacer(minLength: 8)
 
-            if model.isGitLogPresented {
+            if model.graphVisible(side: model.focusesSideEditor) {
                 Text(L10n.text("Git Graph"))
             } else {
-                if let path = model.displayedDocumentPath {
+                if let path = model.focusedDocumentPath {
                     HStack(spacing: 5) {
                         Text(path).lineLimit(1).truncationMode(.middle).help(path)
                         Button {
@@ -334,13 +341,13 @@ public struct WorkspaceView: View {
                     .onHover { isFileNameHovered = $0 }
                 }
 
-                if let fileExtension = model.displayedDocumentPath.map({
+                if let fileExtension = model.focusedDocumentPath.map({
                     URL(fileURLWithPath: $0).pathExtension.uppercased()
                 }), !fileExtension.isEmpty {
                     Text(fileExtension).font(LoffoTypography.section).lineLimit(1)
                         .help(L10n.format("File type: %@", fileExtension))
                 }
-                if model.displayedDocumentPath != nil
+                if model.focusedDocumentPath != nil
                     && (!model.staging.active || model.staging.presentation != nil)
                 {
                     Text(L10n.text("UTF-8")).monospacedDigit()
@@ -368,8 +375,9 @@ public struct WorkspaceView: View {
         let maxWidth = SidebarResize.maximumWidth(for: availableWidth)
         let displayedWidth = isSidebarCollapsed ? 0 : min(sidebarWidth, maxWidth)
         let fitsSplit =
-            availableWidth - displayedWidth - (isSidebarCollapsed ? 0 : Self.sidebarDividerWidth)
-            - Self.comparisonInsets >= Self.minimumSplitContentWidth
+            !model.hasSideGroup
+            && availableWidth - displayedWidth - (isSidebarCollapsed ? 0 : Self.sidebarDividerWidth)
+                - Self.comparisonInsets >= Self.minimumSplitContentWidth
         return HStack(alignment: .top, spacing: 0) {
             if !isSidebarCollapsed || sidebarDragOrigin != nil {
                 WorkspaceSidebar(
@@ -400,25 +408,19 @@ public struct WorkspaceView: View {
                     sidebarDragOrigin = nil
                 }.frame(width: isSidebarCollapsed && sidebarDragOrigin == nil ? 0 : Self.sidebarDividerWidth)
             }
-            VStack(spacing: 0) {
-                if model.historyTab != .closed { GitGraphTabs(model: model) }
-                ZStack {
-                    Group {
-                        if model.staging.active { stagingSurface } else { documentSurface }
+            Group {
+                if model.hasSideGroup {
+                    HSplitView {
+                        if model.sideLeads {
+                            companionEditor
+                            mainEditorGroup
+                        } else {
+                            mainEditorGroup
+                            companionEditor
+                        }
                     }
-                    .loffoScrollCornerClearance(
-                        editorCornerRadius,
-                        edges: model.historyTab == .closed
-                            ? [.top, .bottom, .trailing] : [.bottom, .trailing]
-                    )
-                    .opacity(model.isGitLogPresented ? 0 : 1)
-                    .accessibilityHidden(model.isGitLogPresented)
-                    .allowsHitTesting(!model.isGitLogPresented)
-                    if model.isGitLogPresented {
-                        GitLogPanel(model: model)
-                            .loffoScrollCornerClearance(
-                                editorCornerRadius, edges: [.leading, .bottom, .trailing])
-                    }
+                } else {
+                    mainEditorGroup
                 }
             }.frame(minWidth: 400)
                 .background(model.showsDiff ? LoffoPalette.comparisonSurface : LoffoPalette.surface)
@@ -435,6 +437,76 @@ public struct WorkspaceView: View {
                 fitsSplitDiff = fitsSplit
                 model.setSideBySideEnabled(usesSideBySideDiff && fitsSplit)
             }
+    }
+
+    private var mainEditorGroup: some View {
+        primaryEditor.frame(minWidth: 180)
+            .modifier(EditorDropArea(model: model, side: false))
+            .environment(
+                \.loffoEditorFocused,
+                { [weak model] in
+                    if model?.focusesSideEditor == true { model?.focusesSideEditor = false }
+                })
+    }
+
+    private var companionEditor: some View {
+        VStack(spacing: 0) {
+            EditorTabStrip(model: model, side: true).equatable()
+            Group {
+                if model.graphVisible(side: true) {
+                    GitLogPanel(model: model)
+                } else if let side = model.sideTabs.current {
+                    switch side.id.kind {
+                    case .patch: ComparisonTabPanel(model: model, item: side).id(side.id)
+                    case .changes, .index:
+                        if isWindowVisible {
+                            ComparisonTabPanel(
+                                model: model, item: side, revision: model.comparisonTabRevision
+                            ).id(side.id)
+                        }
+                    case .source:
+                        SideEditorSurface(model: model, item: side, visible: isWindowVisible)
+                            .id(isWindowVisible).id(side.id)
+                    }
+                }
+            }.loffoScrollCornerClearance(editorCornerRadius, edges: [.bottom, .trailing])
+                .simultaneousGesture(
+                    TapGesture().onEnded { if model.hasSideGroup { model.focusesSideEditor = true } })
+        }.frame(minWidth: 180)
+            .modifier(EditorDropArea(model: model, side: true))
+            .environment(
+                \.loffoEditorFocused,
+                { [weak model] in
+                    if model?.hasSideGroup == true && model?.focusesSideEditor == false {
+                        model?.focusesSideEditor = true
+                    }
+                })
+    }
+
+    private var primaryEditor: some View {
+        VStack(spacing: 0) {
+            if !model.tabs.items.isEmpty || (!model.graphOnSide && model.historyTab != .closed) {
+                EditorTabStrip(model: model).equatable()
+            }
+            Group {
+                if model.graphVisible(side: false) {
+                    GitLogPanel(model: model)
+                } else if model.staging.active {
+                    stagingSurface
+                } else if let tab = model.tabs.current, case .patch = tab.id.kind {
+                    ComparisonTabPanel(model: model, item: tab).id(tab.id)
+                } else if let tab = model.tabs.current, case .index = tab.id.kind {
+                    if isWindowVisible {
+                        ComparisonTabPanel(model: model, item: tab, revision: model.comparisonTabRevision).id(
+                            tab.id)
+                    }
+                } else {
+                    documentSurface.id(model.tabs.active)
+                }
+            }
+            .loffoScrollCornerClearance(editorCornerRadius, edges: [.bottom, .trailing])
+            .simultaneousGesture(TapGesture().onEnded { model.focusesSideEditor = false })
+        }
     }
 
     private var stagingSurface: some View {
@@ -507,7 +579,7 @@ public struct WorkspaceView: View {
                             accessibilityName: model.selected ?? L10n.text("Code"),
                             syntaxTheme: editorThemes.theme, processingAdmission: model.processingAdmission,
                             editorContentIndexCache: model.editorContentIndexCache,
-                            onColumnDisplay: model.columnDisplayChanged)
+                            onColumnDisplay: { model.columnDisplayChanged($0, owner: $1, presentation: $2) })
                     } else if model.isPreparingSideBySide {
                         ProgressView(L10n.text("Preparing side-by-side diff…"))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -525,7 +597,8 @@ public struct WorkspaceView: View {
                     MarkdownDocumentSurface(
                         presentation: presentation, parser: markdown, isPreviewing: $showsMarkdownPreview,
                         syntax: markdownSyntax,
-                        isWindowVisible: isWindowVisible, navigationID: model.navigation?.id
+                        isWindowVisible: isWindowVisible, navigationID: model.navigation?.id,
+                        tabBookmark: model.tabs.current?.bookmark
                     ) { session in
                         VStack(spacing: 0) {
                             if model.syntaxLimited { syntaxWarning }
@@ -604,7 +677,9 @@ public struct WorkspaceView: View {
             presentation: presentation, navigation: model.navigation,
             accessibilityName: model.selected ?? L10n.text("Code"),
             syntaxTheme: editorThemes.theme, processingAdmission: model.processingAdmission,
-            editorContentIndexCache: model.editorContentIndexCache, readingSession: readingSession)
+            editorContentIndexCache: model.editorContentIndexCache,
+            readingSession: readingSession ?? model.tabs.current?.bookmark,
+            onDisplayChange: { owner, id in model.columnDisplayChanged(nil, owner: owner, presentation: id) })
     }
 
     private func paneDivider(
@@ -949,9 +1024,9 @@ public struct WorkspaceView: View {
             dismissFilter()
             return
         }
-        let returningToSelection = model.isGitLogPresented && model.selected == path
-        model.showDocumentTab()
-        if !returningToSelection { model.select(path) }
+        model.openEditor(
+            EditorDestination(path: path, kind: model.showsDiff ? .changes : .source),
+            toSide: model.focusesSideEditor)
         dismissFilter()
     }
 

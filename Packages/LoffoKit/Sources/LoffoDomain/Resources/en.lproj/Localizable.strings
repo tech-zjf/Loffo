@@ -83,6 +83,7 @@
 "The opened folder changed after it was selected." = "The opened folder changed after it was selected.";
 "The opened folder changed while it was being opened." = "The opened folder changed while it was being opened.";
 "The opened folder is no longer available." = "The opened folder is no longer available.";
+"The parent of this commit is unavailable in this history." = "The parent of this commit is unavailable in this history.";
 "The patch exceeds the display limit." = "The patch exceeds the display limit.";
 "The repository branch cannot be read." = "The repository branch cannot be read.";
 "The retained text memory budget is full. Close an unused document and try again." = "The retained text memory budget is full. Close an unused document and try again.";

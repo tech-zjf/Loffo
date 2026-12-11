@@ -37,11 +37,17 @@ import LoffoDomain
         self.projectionWork = projectionWork
     }
 
-    func reset() {
-        snapshotID = UUID()
+    func suspend() {
         worker?.cancel()
         worker = nil
         request = UUID()
+        isLoading = false
+        didUpdate.send()
+    }
+
+    func reset() {
+        suspend()
+        snapshotID = UUID()
         commits = []
         graphLayout = CommitGraphLayout()
         headReference = nil
@@ -59,7 +65,7 @@ import LoffoDomain
     }
 
     func load(
-        in root: URL, epoch: UUID, reset: Bool,
+        in root: URL, epoch: UUID, reset: Bool, revalidate: Bool = false,
         isCurrent: @escaping @MainActor (UUID) -> Bool,
         isPresented: @escaping @MainActor () -> Bool,
         validateRoot: @escaping @MainActor (URL, UUID) async throws -> Void,
@@ -67,7 +73,7 @@ import LoffoDomain
     ) {
         guard isPresented(), isCurrent(epoch) else { return }
         if !reset && (isLoading || !hasMore) { return }
-        if reset { self.reset() }
+        if reset && !revalidate { self.reset() }
 
         let request = UUID()
         self.request = request
@@ -97,12 +103,16 @@ import LoffoDomain
                     expectedRevision == nil || expectedRevision == page.revision
                 else { return }
 
-                let prior = self.graphLayout
+                if revalidate, self.revision == page.revision {
+                    self.error = nil
+                    return
+                }
+                let prior = reset ? CommitGraphLayout() : self.graphLayout
                 let graph = try await self.projectionWork.run(bytes: 512 * 1024) {
                     var layout = prior
                     if reset, requestedFilter == RepositoryHistoryFilter() {
-                        let upstreamName = page.references.first { $0.name == page.headReference }?.upstream
-                        let upstream = page.references.first { $0.name == upstreamName }
+                        let upstreamName = page.references.first { $0.matches(page.headReference) }?.upstream
+                        let upstream = page.references.first { $0.matches(upstreamName) }
                         layout = CommitGraphLayout(head: page.headCommit, upstream: upstream?.targetCommit)
                     }
                     try layout.append(page.commits)
@@ -112,6 +122,7 @@ import LoffoDomain
                     expectedRevision == nil || expectedRevision == page.revision
                 else { return }
 
+                if revalidate { self.snapshotID = UUID() }
                 self.graphLayout = graph
                 if reset {
                     self.commits = page.commits
@@ -137,7 +148,10 @@ import LoffoDomain
                 guard isCurrent(epoch), self.request == request else { return }
                 if !handleFailure(error, root, epoch) {
                     self.error = error.localizedDescription
-                    if reset { self.commits = [] }
+                    if reset {
+                        self.revision = nil
+                        self.commits = []
+                    }
                     self.hasMore = false
                     self.didUpdate.send()
                 }

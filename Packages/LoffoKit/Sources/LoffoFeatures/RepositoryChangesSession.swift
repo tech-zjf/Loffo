@@ -12,44 +12,44 @@ import LoffoDomain
     }
 
     private(set) var files: [ProjectFile] = []
-    private var filesByPath: [String: ProjectFile] = [:]
+    private var filesByPath: [Data: ProjectFile] = [:]
     private(set) var filesRevision = UUID()
     private(set) var listing: FileListing?
     private(set) var revision: String?
     private(set) var error: String?
     private(set) var warning: String?
     let didUpdate = PassthroughSubject<Void, Never>()
-    private var reviewedFiles: [String: ReviewedVersion] = [:]
+    private var reviewedFiles: [Data: ReviewedVersion] = [:]
 
-    func file(atPath path: String) -> ProjectFile? { filesByPath[path] }
+    func file(atPath path: String) -> ProjectFile? { filesByPath[Data(path.utf8)] }
 
-    func isReviewed(_ path: String) -> Bool { reviewedFiles[path]?.needsValidation == false }
+    func isReviewed(_ path: String) -> Bool { reviewedFiles[Data(path.utf8)]?.needsValidation == false }
 
     func markReviewed(path: String, head: String, content: UInt64) {
-        reviewedFiles[path] = ReviewedVersion(head: head, content: content)
+        reviewedFiles[Data(path.utf8)] = ReviewedVersion(head: head, content: content)
         didUpdate.send()
     }
 
     func removeReview(for path: String) {
-        guard reviewedFiles.removeValue(forKey: path) != nil else { return }
+        guard reviewedFiles.removeValue(forKey: Data(path.utf8)) != nil else { return }
         didUpdate.send()
     }
 
     /// A file notification invalidates the displayed badge before the new bytes are available.
     func requireReviewValidation(for path: String) {
-        guard reviewedFiles[path]?.needsValidation == false else { return }
-        reviewedFiles[path]?.needsValidation = true
+        guard reviewedFiles[Data(path.utf8)]?.needsValidation == false else { return }
+        reviewedFiles[Data(path.utf8)]?.needsValidation = true
         didUpdate.send()
     }
 
     func reconcileReview(path: String, head: String?, content: UInt64) {
-        guard let review = reviewedFiles[path] else { return }
+        guard let review = reviewedFiles[Data(path.utf8)] else { return }
         guard head == review.head, content == review.content else {
             removeReview(for: path)
             return
         }
         guard review.needsValidation else { return }
-        reviewedFiles[path]?.needsValidation = false
+        reviewedFiles[Data(path.utf8)]?.needsValidation = false
         didUpdate.send()
     }
 
@@ -59,7 +59,7 @@ import LoffoDomain
         didUpdate.send()
     }
 
-    func removeReviews(except paths: Set<String>) {
+    func removeReviews(except paths: Set<Data>) {
         guard !reviewedFiles.isEmpty else { return }
         reviewedFiles = reviewedFiles.filter { paths.contains($0.key) }
         didUpdate.send()
@@ -74,13 +74,13 @@ import LoffoDomain
         if filesChanged {
             files = listing.files
             filesByPath = listing.files.reduce(into: [:]) { index, file in
-                if index[file.path] == nil { index[file.path] = file }
+                if index[Data(file.path.utf8)] == nil { index[Data(file.path.utf8)] = file }
             }
             filesRevision = UUID()
             let reviewable = Set(
                 listing.files.filter {
                     $0.changeKind != .conflicted && !$0.hasModeChange && !$0.hasUnsupportedGitType
-                }.map(\.path))
+                }.map { Data($0.path.utf8) })
             reviewedFiles = reviewedFiles.filter { reviewable.contains($0.key) }
         }
         error = nil

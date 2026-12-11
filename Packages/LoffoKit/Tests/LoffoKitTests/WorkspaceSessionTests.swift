@@ -524,8 +524,8 @@ private actor SessionWorkspace: TestWorkspaceReading {
     #expect(model.historyError == nil)
 
     model.setDiff(true)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(5)) }
-    try #require(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(model.canReviewAfterUnifiedDraw)
     await fixture.pauseRepositoryHistory()
     model.setGitLogPresented(true)
     for _ in 0..<500 where !(await fixture.isWaitingForRepositoryHistory) {
@@ -583,8 +583,10 @@ private actor SessionWorkspace: TestWorkspaceReading {
     model.setDiff(true)
     for path in ["a.swift", "b.swift"] {
         model.select(path)
-        for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(model.canReview)
+        for _ in 0..<500 where !model.canReviewAfterUnifiedDraw {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(model.canReviewAfterUnifiedDraw)
         model.markReviewed()
     }
     #expect(model.isReviewed("a.swift") && model.isReviewed("b.swift"))

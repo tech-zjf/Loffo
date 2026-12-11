@@ -152,7 +152,7 @@ struct StagingRows: Sendable {
 
     init() {}
 
-    init(_ snapshot: StagingSnapshot) throws {
+    init(_ snapshot: StagingSnapshot, previousSearch: FileListing? = nil) throws {
         prefix = snapshot.version.prefix
         var searchPaths = Set<Data>()
         var searchFiles: [ProjectFile] = []
@@ -203,7 +203,15 @@ struct StagingRows: Sendable {
             filePositions[path] = files.count
             files.append(file)
         }
-        searchableFiles = FileListing(files: searchFiles, isLimited: filtered, usesGitIgnore: true)
+        // Pending Quick Open submissions and its shared index belong to the path inventory.
+        // A new Git content version can leave every searchable filename unchanged.
+        if let previousSearch, previousSearch.isLimited == filtered,
+            try previousSearch.containsSameFiles(as: searchFiles)
+        {
+            searchableFiles = previousSearch
+        } else {
+            searchableFiles = FileListing(files: searchFiles, isLimited: filtered, usesGitIgnore: true)
+        }
     }
 
     private static func kind(_ change: StagingRecord.Change) -> FileChangeKind? {

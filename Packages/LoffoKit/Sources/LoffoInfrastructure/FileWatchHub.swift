@@ -179,6 +179,7 @@ import LoffoDomain
             entries[url]?.parent?.cancel()
             entries[url]?.parent = nil
             await bindParent(url)
+            if entries[url]?.id == entry.id, entries[url]?.parent == nil { notifyStatus(url) }
         }
         guard entries[url]?.id == entry.id else { return }
         await rebind(url)

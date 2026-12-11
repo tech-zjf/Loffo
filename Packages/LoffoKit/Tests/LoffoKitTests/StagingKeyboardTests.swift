@@ -107,6 +107,7 @@ import Testing
     try await fixture.open()
     let paths = fixture.others
     let row = try #require(stage.rows.searchResult(paths[28], group: .untracked))
+    let searchable = stage.rows.searchableFiles
     stage.invalidate()
     stage.select(row)
     #expect(stage.selection == row && stage.presentation == nil && stage.loading)
@@ -114,6 +115,7 @@ import Testing
     try await waitForStaging("Newly selected path should survive refresh") {
         stage.selection == row && stage.presentation?.text.contains("let value = 28") == true
     }
+    #expect(stage.rows.searchableFiles === searchable)
     // One external batch also removes earlier rows, shifting all surviving indices.
     for index in [2, 3, 27, 28, 29] {
         try FileManager.default.removeItem(at: fixture.git.folder.url.appendingPathComponent(paths[index]))
@@ -122,6 +124,7 @@ import Testing
         stage.selection == stage.rows.searchResult(paths[30], group: .untracked)
             && stage.presentation?.text.contains("let value = 30") == true
     }
+    #expect(stage.rows.searchableFiles !== searchable)
     for index in [30, 31] {
         try FileManager.default.removeItem(at: fixture.git.folder.url.appendingPathComponent(paths[index]))
     }

@@ -89,6 +89,11 @@ public enum RepositoryReferenceKind: String, Sendable, CaseIterable {
 
 /// Controls which captured references contribute commits to the repository graph.
 public struct RepositoryHistoryFilter: Equatable, Sendable {
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.referenceName.map { Data($0.utf8) } == rhs.referenceName.map { Data($0.utf8) }
+            && lhs.direction == rhs.direction && lhs.showsRemoteBranches == rhs.showsRemoteBranches
+    }
+
     /// A fully qualified local reference name. `nil` includes the selected set of references.
     public let referenceName: String?
     public let direction: TrackingDirection?
@@ -115,7 +120,11 @@ public struct RepositoryReference: Identifiable, Sendable {
         return String(decoding: name.utf8.dropFirst(kind.prefix.utf8.count), as: UTF8.self)
     }
 
-    public var id: String { name }
+    public var id: Data { Data(name.utf8) }
+
+    package func matches(_ other: String?) -> Bool {
+        other.map { name.utf8.elementsEqual($0.utf8) } ?? false
+    }
 
     public init(name: String, targetCommit: String, kind: RepositoryReferenceKind, upstream: String? = nil) {
         self.upstream = upstream

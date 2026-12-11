@@ -13,9 +13,25 @@ struct MarkdownDocumentSurface<Source: View>: View {
     @ViewBuilder let source: (EditorReadingSession) -> Source
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var session = EditorReadingSession()
+    @State private var session: EditorReadingSession
     @State private var splitRatio: CGFloat = 0.5
     @State private var dragStartWidth: CGFloat?
+
+    init(
+        presentation: CodePresentation, parser: any MarkdownPreviewing, isPreviewing: Binding<Bool>,
+        syntax: (any SyntaxProviding)? = nil, isWindowVisible: Bool, navigationID: UUID?,
+        tabBookmark: EditorReadingSession? = nil,
+        @ViewBuilder source: @escaping (EditorReadingSession) -> Source
+    ) {
+        self.presentation = presentation
+        self.parser = parser
+        self._isPreviewing = isPreviewing
+        self.syntax = syntax
+        self.isWindowVisible = isWindowVisible
+        self.navigationID = navigationID
+        self.source = source
+        self._session = State(initialValue: EditorReadingSession(tabBookmark: tabBookmark))
+    }
 
     var body: some View {
         GeometryReader { geometry in

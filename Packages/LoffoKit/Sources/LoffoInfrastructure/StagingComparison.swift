@@ -130,7 +130,7 @@ extension LocalWorkspace: WorkspaceStagingReading {
             top.path.utf8.elementsEqual(opened.url.path.utf8) ? opened : try await openRoot(at: top)
         let directory = try await openRoot(at: gitURL)
         let common = gitURL == commonURL ? directory : try await openRoot(at: commonURL)
-        let stamp = try await git.indexStamp(at: indexURL)
+        let stamp = try await git.metadataStamp(at: indexURL)
         return StagingSnapshot.Version(
             opened: opened, worktree: worktree, gitDirectory: directory, commonDirectory: common,
             prefix: Data(fields[0]), revision: head,

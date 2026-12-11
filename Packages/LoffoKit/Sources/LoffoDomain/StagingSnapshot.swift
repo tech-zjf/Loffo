@@ -33,7 +33,7 @@ package struct StagingSnapshot: Sendable {
         }
     }
 
-    package struct IndexStamp: Equatable, Sendable {
+    package struct IndexStamp: Hashable, Sendable {
         let identity: WorkspaceRootIdentity
         let bytes: Int64
         let modifiedSeconds: Int

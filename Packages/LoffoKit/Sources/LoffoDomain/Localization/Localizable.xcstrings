@@ -1141,6 +1141,16 @@
         }
       }
     },
+    "The parent of this commit is unavailable in this history.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The parent of this commit is unavailable in this history."
+          }
+        }
+      }
+    },
     "The commit file list is unavailable.": {
       "localizations": {
         "en": {

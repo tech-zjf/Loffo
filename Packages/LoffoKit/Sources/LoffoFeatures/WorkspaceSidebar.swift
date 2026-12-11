@@ -32,10 +32,14 @@ struct WorkspaceSidebar: View {
         case staging(Data?)
     }
 
+    private var selectedFilePath: String? {
+        model.focusesSideEditor ? model.sideTabs.active?.path : model.selected
+    }
+
     private var sidebarSelection: SidebarSelection {
         if model.staging.active { return .staging(model.staging.selection?.path) }
         if model.showsDiff { return .review(model.selected) }
-        return .file(model.selected.map { FileTreePathID(value: $0[...]) })
+        return .file(selectedFilePath.map { FileTreePathID(value: $0[...]) })
     }
 
     private struct SidebarMatches {
@@ -62,14 +66,14 @@ struct WorkspaceSidebar: View {
                 focusedChange = nil
                 requestedChangeFocus = nil
                 focusedChangeIndex = nil
-                expanded = FileTreeNode.ancestors(of: model.selected)
+                expanded = FileTreeNode.ancestors(of: selectedFilePath)
                 rebuildVisibleFileRows()
             }
             .onChange(of: model.fileTreeRevision) { rebuildVisibleFileRows() }
             .onChange(of: model.showsDiff) { rebuildVisibleFileRows() }
             .onChange(of: isCollapsed) { rebuildVisibleFileRows() }
-            .onChange(of: model.selected, initial: true) {
-                let ancestors = FileTreeNode.ancestors(of: model.selected)
+            .onChange(of: selectedFilePath.map { Data($0.utf8) }, initial: true) {
+                let ancestors = FileTreeNode.ancestors(of: selectedFilePath)
                 if !ancestors.isSubset(of: expanded) {
                     expanded.formUnion(ancestors)
                     rebuildVisibleFileRows()
@@ -238,12 +242,13 @@ struct WorkspaceSidebar: View {
                     focusedChange = next
                     proxy.scrollTo(next)
                 },
-                changeKind: file.changeKind, isSelected: model.selected == file.path,
+                changeKind: file.changeKind, isSelected: selectedFilePath == file.path,
                 isReviewed: model.isReviewed(file.path),
                 focusChanged: { focusedChangeIndex = entry.index }
             ) {
                 openFile(file.path)
             }
+            .onDrag { model.editorDrag.begin(.file(EditorDestination(path: file.path, kind: .changes))) }
             .onChange(of: requestedChangeFocus == file.path, initial: true) {
                 if requestedChangeFocus == file.path {
                     focusedChange = file.path
@@ -277,6 +282,12 @@ struct WorkspaceSidebar: View {
                 let group = model.staging.selection?.group ?? model.staging.preferredGroup
                 model.staging.select(path: row.id, preferredGroup: group)
             }
+            .onDrag {
+                guard let id = rows.preferredRow(path: row.id, group: model.comparisonScope) else {
+                    return NSItemProvider()
+                }
+                return model.editorDrag.begin(.file(EditorDestination(path: row.path, kind: .index(id))))
+            }
             .onChange(of: requestedStagingFocus == row.id, initial: true) {
                 if requestedStagingFocus == row.id {
                     focusedStaging = row.id
@@ -294,7 +305,7 @@ struct WorkspaceSidebar: View {
         let node = row.node
         let path = node.path
         let isDirectory = node.isDirectory
-        let isSelected = model.selected.map { row.id.value.utf8.elementsEqual($0.utf8) } ?? false
+        let isSelected = selectedFilePath.map { row.id.value.utf8.elementsEqual($0.utf8) } ?? false
         let indentation = CGFloat(min(row.depth, 5)) * 20
         let background: Color = {
             if isSelected { return LoffoPalette.selection }
@@ -309,7 +320,7 @@ struct WorkspaceSidebar: View {
                 openFile(path)
             }
         }
-        return Button(action: activateRow) {
+        let button = Button(action: activateRow) {
             HStack(spacing: 8) {
                 if isDirectory {
                     Image(systemName: !row.isExpanded ? "chevron.right" : "chevron.down")
@@ -385,6 +396,13 @@ struct WorkspaceSidebar: View {
                 isDirectory
                     ? (row.isExpanded ? "Expanded" : "Collapsed")
                     : (isSelected ? "Selected" : "Not selected")))
+        return Group {
+            if isDirectory {
+                button
+            } else {
+                button.onDrag { model.editorDrag.begin(.file(EditorDestination(path: path, kind: .source))) }
+            }
+        }
     }
 
     private func moveTreeFocus(

@@ -6,9 +6,16 @@ enum CommitPatchPresentation {
         var rows: [PresentedLine] = []
         var old: Int?
         var new: Int?
-        for bytes in patch.utf8.split(separator: 10, omittingEmptySubsequences: false) {
+        var text = ""
+        var remaining = patch.utf8[...]
+        while !remaining.isEmpty {
+            let newline = remaining.firstIndex(of: 10)
+            let end = newline.map { remaining.index(after: $0) } ?? remaining.endIndex
+            let bytes = remaining[..<end]
+            remaining = remaining[end...]
             try Task.checkCancellation()
-            guard rows.count < 6000, bytes.count <= 20_000 else {
+            let contentBytes = bytes.count - (newline == nil ? 0 : 1)
+            guard rows.count < 6000, contentBytes <= 20_000 else {
                 throw WorkspaceFailure.unavailable("The patch exceeds the display limit.")
             }
             let line = String(decoding: bytes, as: UTF8.self)
@@ -42,9 +49,11 @@ enum CommitPatchPresentation {
                 default: break
                 }
             }
-            rows.append(
-                PresentedLine(line: DiffLine(text: line, kind: kind, oldNumber: oldLine, newNumber: newLine)))
+            let row = PresentedLine(
+                line: DiffLine(text: line, kind: kind, oldNumber: oldLine, newNumber: newLine))
+            rows.append(row)
+            text += row.text
         }
-        return CodePresentation(text: patch, rows: rows)
+        return CodePresentation(text: text, rows: rows)
     }
 }

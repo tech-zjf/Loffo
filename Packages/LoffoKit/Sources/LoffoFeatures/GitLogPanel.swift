@@ -5,7 +5,8 @@ import SwiftUI
 
 struct GitLogPanel: View {
     @ObservedObject var model: WorkspaceModel
-    @State private var inspectedID: String?
+
+    @State private var returningTo: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -16,125 +17,147 @@ struct GitLogPanel: View {
                 ? model.repositoryReferences
                 : model.repositoryReferences.filter { $0.kind != .remoteBranch }
             let referencesByCommit = Dictionary(grouping: visibleReferences, by: \.targetCommit)
-            VStack(spacing: 0) {
-                branchControls(compact: geometry.size.width < 650)
-                LoffoPalette.border.frame(height: 0.5)
-                LoffoScrollView(axes: [.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        Section {
-                            if model.repositoryHistoryFilter.referenceName == nil,
-                                model.repositoryHistoryFilter.direction == nil,
-                                !model.changedFiles.isEmpty
-                            {
-                                Button {
-                                    model.showDocumentTab()
-                                } label: {
+            if let selected = model.inspectedGraphCommit {
+                CommitInspectionPanel(model: model, commit: selected) {
+                    returningTo = selected.id
+                    model.inspectedGraphCommit = nil
+                }.id(
+                    selected.id)
+            } else {
+                VStack(spacing: 0) {
+                    branchControls(compact: geometry.size.width < 650)
+                    LoffoPalette.border.frame(height: 0.5)
+                    ScrollViewReader { proxy in
+                        LoffoScrollView(axes: [.vertical, .horizontal]) {
+                            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                                Section {
+                                    if model.repositoryHistoryFilter.referenceName == nil,
+                                        model.repositoryHistoryFilter.direction == nil,
+                                        !model.changedFiles.isEmpty
+                                    {
+                                        Button {
+                                            if let path = model.changedFiles.first(where: {
+                                                $0.path == model.selected
+                                            })?.path
+                                                ?? model.changedFiles.first?.path
+                                            {
+                                                model.openEditor(
+                                                    EditorDestination(path: path, kind: .changes),
+                                                    toSide: model.hasSideGroup && !model.graphOnSide)
+                                            }
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: "circle.dashed").frame(
+                                                    width: graphWidth, alignment: .leading)
+                                                Text(
+                                                    L10n.format(
+                                                        "Uncommitted changes (%ld)", model.changedFiles.count)
+                                                )
+                                            }.frame(maxWidth: .infinity, alignment: .leading).padding(
+                                                .horizontal, 10
+                                            )
+                                            .frame(height: 26).contentShape(Rectangle())
+                                        }.buttonStyle(.plain)
+                                    }
+                                    ForEach(model.repositoryHistory) { commit in
+                                        let references = referencesByCommit[commit.id] ?? []
+                                        let lane = model.graphLayout.rows[commit.id]?.lane ?? 0
+                                        Button {
+                                            model.inspectedParent = commit.parents.first
+                                            model.inspectedGraphCommit = commit
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                if let row = model.graphLayout.rows[commit.id] {
+                                                    GraphCell(
+                                                        row: row,
+                                                        isHead: commit.id == model.repositoryHistoryHead
+                                                    ).frame(width: graphWidth)
+                                                }
+                                                if commit.id == model.repositoryHistoryHead {
+                                                    GitReferenceBadge(
+                                                        title: "HEAD", color: GraphCell.color(lane),
+                                                        icon: "circle",
+                                                        isCurrent: true)
+                                                }
+                                                ForEach(references.prefix(3)) { reference in
+                                                    GitReferenceBadge(
+                                                        title: reference.shortName,
+                                                        color: GraphCell.color(lane),
+                                                        icon: reference.kind == .tag
+                                                            ? "tag"
+                                                            : (reference.kind == .remoteBranch
+                                                                ? "cloud" : "arrow.triangle.branch"),
+                                                        isCurrent: reference.matches(
+                                                            model.repositoryHistoryHeadReference)
+                                                    )
+                                                    .help(reference.name)
+                                                }
+                                                if references.count > 3 {
+                                                    GitReferenceBadge(
+                                                        title: "+\(references.count - 3)",
+                                                        color: GraphCell.color(lane), icon: nil
+                                                    )
+                                                    .help(
+                                                        references.dropFirst(3).map(\.name).joined(
+                                                            separator: "\n"))
+                                                }
+                                                if let direction = model.repositoryHistoryFilter.direction
+                                                    ?? model.graphLayout.rows[commit.id]?.direction
+                                                {
+                                                    let incoming = direction == .incoming
+                                                    Image(
+                                                        systemName: incoming
+                                                            ? "arrow.down.circle" : "arrow.up.circle"
+                                                    )
+                                                    .foregroundStyle(incoming ? Color.teal : Color.indigo)
+                                                    .accessibilityLabel(
+                                                        L10n.text(incoming ? "Incoming" : "Outgoing")
+                                                    )
+                                                    .help(L10n.text(incoming ? "Incoming" : "Outgoing"))
+                                                }
+                                                Text(commit.subject).lineLimit(1).help(commit.subject)
+                                                    .font(LoffoTypography.listRow)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                Text(
+                                                    commit.committedAt?.formatted(
+                                                        date: .abbreviated, time: .shortened)
+                                                        ?? ""
+                                                )
+                                                .monospacedDigit().lineLimit(1)
+                                                .frame(width: 149, alignment: .leading)
+                                                Text(commit.author).lineLimit(1).help(commit.author)
+                                                    .frame(width: 84, alignment: .leading)
+                                                Text(String(commit.id.prefix(8)))
+                                                    .font(.system(size: 10, design: .monospaced))
+                                                    .frame(width: 64, alignment: .leading)
+                                            }.padding(.horizontal, 10).frame(height: 26)
+
+                                                .contentShape(Rectangle())
+                                        }.buttonStyle(.plain)
+                                            .accessibilityIdentifier("commit-" + commit.id).id(commit.id)
+                                    }
+                                    footer.padding(.horizontal, 10)
+                                } header: {
                                     HStack(spacing: 8) {
-                                        Image(systemName: "circle.dashed").frame(
-                                            width: graphWidth, alignment: .leading)
-                                        Text(
-                                            L10n.format("Uncommitted changes (%ld)", model.changedFiles.count)
-                                        )
-                                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
-                                        .frame(height: 26).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                            }
-                            ForEach(model.repositoryHistory) { commit in
-                                let references = referencesByCommit[commit.id] ?? []
-                                let lane = model.graphLayout.rows[commit.id]?.lane ?? 0
-                                Button {
-                                    inspectedID = inspectedID == commit.id ? nil : commit.id
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        if let row = model.graphLayout.rows[commit.id] {
-                                            GraphCell(
-                                                row: row, isHead: commit.id == model.repositoryHistoryHead
-                                            ).frame(width: graphWidth)
+                                        Text(L10n.text("Graph")).frame(width: graphWidth, alignment: .leading)
+                                        Text(L10n.text("Description")).frame(
+                                            maxWidth: .infinity, alignment: .leading)
+                                        Text(L10n.text("Date")).frame(width: 149, alignment: .leading)
+                                        Text(L10n.text("Author")).frame(width: 84, alignment: .leading)
+                                        Text(L10n.text("Commit")).frame(width: 64, alignment: .leading)
+                                    }.padding(.horizontal, 10).frame(height: 28)
+                                        .font(LoffoTypography.section).foregroundStyle(LoffoPalette.secondary)
+                                        .background(LoffoPalette.canvas).overlay(alignment: .bottom) {
+                                            Divider()
                                         }
-                                        if commit.id == model.repositoryHistoryHead {
-                                            GitReferenceBadge(
-                                                title: "HEAD", color: GraphCell.color(lane), icon: "circle",
-                                                isCurrent: true)
-                                        }
-                                        ForEach(references.prefix(3)) { reference in
-                                            GitReferenceBadge(
-                                                title: reference.shortName,
-                                                color: GraphCell.color(lane),
-                                                icon: reference.kind == .tag
-                                                    ? "tag"
-                                                    : (reference.kind == .remoteBranch
-                                                        ? "cloud" : "arrow.triangle.branch"),
-                                                isCurrent: reference.name
-                                                    == model.repositoryHistoryHeadReference
-                                            )
-                                            .help(reference.name)
-                                        }
-                                        if references.count > 3 {
-                                            GitReferenceBadge(
-                                                title: "+\(references.count - 3)",
-                                                color: GraphCell.color(lane), icon: nil
-                                            )
-                                            .help(references.dropFirst(3).map(\.name).joined(separator: "\n"))
-                                        }
-                                        if let direction = model.repositoryHistoryFilter.direction
-                                            ?? model.graphLayout.rows[commit.id]?.direction
-                                        {
-                                            let incoming = direction == .incoming
-                                            Image(
-                                                systemName: incoming ? "arrow.down.circle" : "arrow.up.circle"
-                                            )
-                                            .foregroundStyle(incoming ? Color.teal : Color.indigo)
-                                            .accessibilityLabel(L10n.text(incoming ? "Incoming" : "Outgoing"))
-                                            .help(L10n.text(incoming ? "Incoming" : "Outgoing"))
-                                        }
-                                        Text(commit.subject).lineLimit(1).help(commit.subject)
-                                            .font(LoffoTypography.listRow)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                        Text(
-                                            commit.committedAt?.formatted(
-                                                date: .abbreviated, time: .shortened)
-                                                ?? ""
-                                        )
-                                        .monospacedDigit().lineLimit(1)
-                                        .frame(width: 149, alignment: .leading)
-                                        Text(commit.author).lineLimit(1).help(commit.author)
-                                            .frame(width: 84, alignment: .leading)
-                                        Text(String(commit.id.prefix(8)))
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .frame(width: 64, alignment: .leading)
-                                    }.padding(.horizontal, 10).frame(height: 26)
-                                        .background(
-                                            inspectedID == commit.id ? LoffoPalette.selection : Color.clear
-                                        )
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                                    .accessibilityIdentifier("commit-" + commit.id)
-                            }
-                            footer.padding(.horizontal, 10)
-                        } header: {
-                            HStack(spacing: 8) {
-                                Text(L10n.text("Graph")).frame(width: graphWidth, alignment: .leading)
-                                Text(L10n.text("Description")).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(L10n.text("Date")).frame(width: 149, alignment: .leading)
-                                Text(L10n.text("Author")).frame(width: 84, alignment: .leading)
-                                Text(L10n.text("Commit")).frame(width: 64, alignment: .leading)
-                            }.padding(.horizontal, 10).frame(height: 28)
-                                .font(LoffoTypography.section).foregroundStyle(LoffoPalette.secondary)
-                                .background(LoffoPalette.canvas).overlay(alignment: .bottom) { Divider() }
+                                }
+                            }.font(LoffoTypography.metadata).frame(width: tableWidth, alignment: .topLeading)
                         }
-                    }.font(LoffoTypography.metadata).frame(width: tableWidth, alignment: .topLeading)
-                }
-                .id(model.repositoryHistorySession.snapshotID)
-                if let inspectedID,
-                    let commit = model.repositoryHistory.first(where: { $0.id == inspectedID })
-                {
-                    Divider()
-                    CommitInspectionPanel(model: model, commit: commit) { self.inspectedID = nil }
-                        .id(commit.id).frame(height: min(360, geometry.size.height * 0.44))
+                        .id(model.repositoryHistorySession.snapshotID)
+                        .onAppear { if let returningTo { proxy.scrollTo(returningTo, anchor: .center) } }
+                    }
                 }
             }
-            .onChange(of: model.repositoryHistoryFilter) { inspectedID = nil }
-            .onChange(of: model.root) { inspectedID = nil }
         }.background(LoffoPalette.canvas)
     }
 
@@ -143,15 +166,23 @@ struct GitLogPanel: View {
         let branchReferences = model.repositoryReferences
             .filter { $0.kind != .tag && (filter.showsRemoteBranches || $0.kind != .remoteBranch) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        // Canonically equivalent spellings look identical in the menu; show their tips to distinguish them.
+        let repeatedNames = Dictionary(grouping: branchReferences, by: \.shortName).filter {
+            $0.value.count > 1
+        }
+        func title(for ref: RepositoryReference) -> String {
+            repeatedNames[ref.shortName] == nil
+                ? ref.shortName : ref.shortName + " · " + ref.targetCommit.prefix(8)
+        }
         let selectedReference = filter.referenceName.flatMap { name in
-            model.repositoryReferences.first(where: { $0.name == name })
+            model.repositoryReferences.first(where: { $0.matches(name) })
         }
         return HStack(spacing: 10) {
             if !compact { Text(L10n.text("Branches:")).foregroundStyle(LoffoPalette.secondary) }
             LoffoToolbarMenu(
                 L10n.text("Branches:"),
                 title: filter.direction.map { L10n.text($0 == .incoming ? "Incoming" : "Outgoing") }
-                    ?? selectedReference?.shortName ?? L10n.text("Show All"),
+                    ?? selectedReference.map(title) ?? L10n.text("Show All"),
                 items: [
                     ToolbarMenuItem(
                         "all", L10n.text("Show All"), icon: "point.3.connected.trianglepath.dotted",
@@ -159,14 +190,15 @@ struct GitLogPanel: View {
                 ]
                     + branchReferences.map { reference in
                         ToolbarMenuItem(
-                            reference.name, reference.shortName,
+                            reference.id.base64EncodedString(), title(for: reference),
                             icon: reference.kind == .remoteBranch ? "cloud" : "arrow.triangle.branch",
-                            selected: filter.referenceName == reference.name)
+                            selected: reference.matches(filter.referenceName))
                     }
             ) { id in
                 model.setRepositoryHistoryFilter(
                     RepositoryHistoryFilter(
-                        referenceName: id == "all" ? nil : id, showsRemoteBranches: filter.showsRemoteBranches
+                        referenceName: branchReferences.first { $0.id.base64EncodedString() == id }?.name,
+                        showsRemoteBranches: filter.showsRemoteBranches
                     ))
             }
             .disabled(model.repositoryHistoryIsLoading && model.repositoryReferences.isEmpty)
@@ -217,7 +249,7 @@ struct GitLogPanel: View {
                     .help(
                         L10n.text("Incoming and outgoing commits relative to the locally recorded upstream"))
             } else if model.repositoryReferences.first(where: {
-                $0.name == model.repositoryHistoryHeadReference
+                $0.matches(model.repositoryHistoryHeadReference)
             })?.upstream != nil {
                 Image(systemName: "cloud.slash")
                     .accessibilityLabel(L10n.text("Upstream comparison unavailable"))
@@ -242,7 +274,9 @@ struct GitLogPanel: View {
             if model.repositoryReferencesAreLimited {
                 Text(
                     String.localizedStringWithFormat(
-                        L10n.text("Only commits reachable from the first %ld references are included."),
+                        L10n.text(
+                            "Showing up to %ld references, including the current branch and its available upstream."
+                        ),
                         RepositoryHistoryPage.maximumReferenceCount)
                 )
                 .foregroundStyle(LoffoPalette.secondary)

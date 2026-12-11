@@ -2,6 +2,45 @@
 
 Measurements recorded 1–5 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
 
+## Markdown table column widths · 10 December 2026
+
+On macOS 26.7.1 arm64, a Debug layout probe used a 240-row, eight-column Chinese table. Sampling the header and first 16 rows took a mean of 14.54 ms on the main thread. Measuring inline code widths across the table took a mean of 15.26 ms on a background worker. The view reuses the sampled widths while scrolling.
+
+In a separate 1,210 × 790 pt Release window, a wheel event moved the 256-row table. At the bottom the last row intersected the viewport, and returning to the top made the first row visible again. Frame presentation times were not sampled.
+
+## Editor tabs and split panes · 10 December 2026
+
+On macOS 26.7.1 arm64, each test process opened 64 distinct Swift files in the same order. Each file had 1,025 lines and approximately 57 KiB of UTF-8 text. The single-window run used one 1,200 × 660 pt native window. The five-window run kept four additional projects open, each displaying one Swift file. All groups shared the syntax pool, preview cache, editor content indexes and read admission. The two modes either replaced one preview or kept every visited tab. The final step opened file 1 in a second pane.
+
+Physical footprint in MiB, median of three fresh processes per cell. File counts refer to the window doing the switching. CPU seconds cover the interval between the first and 64th samples and include the test runner.
+
+| Windows | Tabs in active window | 1 file | 8 files | 32 files | 64 files | With second pane | CPU seconds |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | preview | 50.3 | 58.7 | 88.2 | 116.3 | 130.4 | 3.11 |
+| 1 | pinned | 50.2 | 59.3 | 93.0 | 113.8 | 127.8 | 3.26 |
+| 5 | preview | 100.3 | 114.0 | 137.7 | 168.0 | 179.3 | 3.22 |
+| 5 | pinned | 100.3 | 114.5 | 143.2 | 171.8 | 180.6 | 3.42 |
+
+Native editor count stayed at one per project and increased by one after splitting. The preview cache defaults to 32 entries and 32 MiB. Process footprint also includes TextKit, SwiftUI, syntax work, allocator high-water marks and the test runtime. The paired runs measure the extra cost of keeping tabs for files visited in both cases.
+
+Elapsed milliseconds from file selection until the matching text could be read from the native text view. Each column reports the median of three per-run percentiles. The first pass contains 64 selections. The revisit covers eight recently opened files, so its p95 and p99 both pick the slowest of eight.
+
+| Windows | Tabs | First visit p50 / p95 / p99 | Revisit p50 / p95 / p99 |
+| ---: | --- | --- | --- |
+| 1 | preview | 42 / 61 / 79 | 34 / 38 / 38 |
+| 1 | pinned | 44 / 66 / 81 | 35 / 42 / 42 |
+| 5 | preview | 43 / 61 / 67 | 34 / 39 / 39 |
+| 5 | pinned | 47 / 63 / 81 | 36 / 43 / 43 |
+
+Swift Testing hosted the native workspace with Release optimization and test diagnostics enabled. The window reported a deterministic visible lifecycle. The desktop was locked and the display asleep. Readiness was sampled every 10 ms. These figures establish native text availability and process memory for this fixture. Foreground frame presentation, production app footprint and the G1–G4 release gates remain unverified.
+
+Reproduce from the repository root. Run each cell in a fresh process, choosing 1 or 5 for the window count and preview or pinned for the tab mode.
+
+```sh
+LOFFO_TAB_WINDOWS=5 LOFFO_TAB_MEMORY=pinned swift test -c release -Xswiftc -DDEBUG \
+  --package-path Packages/LoffoKit --no-parallel --filter nativeEditorCountFollows
+```
+
 **7 December current working-tree verification:** `scripts/check.sh` passed with **547 Swift tests**, formatting, module/dependency/localization checks, performance-tool regressions, Debug build and bundle-integrity validation; one optional system probe was skipped. After the indexed Changes-path lookup change, the arm64 ad-hoc Release passed strict local seal and designated-requirement verification; executable SHA-256 `80c4025b95a35f2fcd740a023931ef8c98ddf7ec5772c77f78f0643d1f91a1b0`, with 23,051,316 regular-file bytes. This Release is bound to five fresh standard fixtures under `/private/tmp/loffo-current-candidate-80c4025b-20261207/candidate.json`; its machine-generated empty matrix is `matrix.json` and reports 0 groups / 27 required rounds missing. A new read-only session probe returned `consoleAvailable: false`, `mainDisplayAwake: false`, `screenLocked: null`, and `sessionDictionaryAvailable: false`; the formal runner was not invoked, so no app or competitor was launched. No fresh runtime samples or supported 60% claim exist. This app is not Developer ID signed or notarized.
 
 **7 December Changes lookup path:** the selected-file Diff path now reads metadata through the repository Changes snapshot's path index. The former path searched the full array separately for conflict, unsupported Git type, deletion and mode-change checks; those checks now share one dictionary lookup. The index is rebuilt only when file contents of the listing change and is cleared with the listing. A regression exercises a 10,000-file snapshot and verifies lookup, snapshot retention and clearing. Full `scripts/check.sh` passed with 547 Swift tests; the Release hash above was rebuilt and passed strict ad-hoc seal, designated-requirement and bundle-integrity checks. This reduces repeated O(n) scans to one O(1) lookup per selected path by construction; no end-to-end latency improvement is claimed without runtime measurement.

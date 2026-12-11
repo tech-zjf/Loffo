@@ -23,7 +23,7 @@ allowed = {
         'UniformTypeIdentifiers', 'LoffoDomain', 'LoffoDocument', 'LoffoProcessing',
     },
     'LoffoDesignSystem': {'Foundation', 'SwiftUI'},
-    'LoffoEditorUI': {'AppKit', 'ImageIO', 'OSLog', 'SwiftUI', 'Foundation', 'LoffoDomain', 'LoffoProcessing', 'LoffoDesignSystem'},
+    'LoffoEditorUI': {'AppKit', 'CoreText', 'ImageIO', 'OSLog', 'SwiftUI', 'Foundation', 'LoffoDomain', 'LoffoProcessing', 'LoffoDesignSystem'},
     'LoffoFeatures': {
         'Foundation', 'Combine', 'SwiftUI', 'AppKit', 'AVKit', 'OSLog', 'UniformTypeIdentifiers', 'LoffoDomain', 'LoffoProcessing',
         'LoffoEditorUI', 'LoffoDesignSystem',

@@ -7,7 +7,7 @@
 
 Loffo is a native macOS reader for local code and Git changes. Keep it beside VS Code
 or Zed, save a file in your editor, and follow the change in Loffo. Each window has
-its own project, selection and reading position.
+its own project, tabs and reading positions.
 
 ![Swift syntax highlighted in Loffo’s own LineDiff.swift](assets/readme/reading.png)
 
@@ -43,7 +43,7 @@ The Changes row opens the working-tree comparison.
 The **Branches** menu filters by reachability. Type the start of a branch name or use
 the arrow keys, then press Return to select it. Escape keeps the current filter. **Show Remote Branches** includes
 locally stored remote-tracking refs. Scroll to the bottom to load the next 30 commits.
-The graph shows up to 200 commits.
+The graph shows up to 200 commits and 200 references. Larger repositories keep the current branch and its available upstream in the list.
 
 The upstream menu shows incoming (↓) and outgoing (↑) counts against the current
 branch’s configured upstream. In **Show All**, arrows mark commits unique to each
@@ -53,20 +53,33 @@ Counts use the remote-tracking refs from your last fetch in your editor or termi
 ![Branch lanes and a two-parent merge in Loffo’s own Git Graph](assets/readme/git-graph.png)
 
 Select a commit to inspect its full ID, parents, author, committer, timestamp,
-message and changed paths. Select a path to read its line-by-line patch. For a merge,
-the parent picker changes the comparison. Root commits show initial additions.
+message and changed paths. Selecting a path opens its line-by-line patch in a full-height editor tab.
+Return to **Git Graph** to choose another file from that commit. For a merge,
+the parent picker changes the comparison. Root commits show initial additions. At a shallow-clone boundary, Loffo shows when the parent is unavailable.
 Renames appear as a deletion and an addition. Binary entries have no line counts.
 
-![Historical patch with original line numbers in Loffo](assets/readme/commit-patch.png)
-
 ## Read source and documentation
+
+Click a file in the sidebar to open a preview tab. The next file replaces that preview.
+Double-click the tab, or choose **Keep tab open** from its context menu, to keep it in
+the strip. Clicking an already open file returns to its tab.
+
+Scroll the tab strip horizontally with a trackpad or mouse wheel. Drag a file from
+**Files**, **Changes**, or a commit’s file list into either pane. Dropping near the
+left or right edge of a single editor opens a second group on that side. Drag tabs
+between groups to move them, hold **Option** to copy, or drop before another tab
+to reorder. A dropped tab stays open.
+
+**Split editor** keeps the selected comparison, including its Git scope. Git Graph
+can occupy either pane. With two groups open, choosing a commit file displays its
+patch beside the graph so you can continue through the file list.
 
 Use **⌘P** to find a file by path. Outline jumps to declarations in Swift, Rust,
 Python, Go, Java, JavaScript, TypeScript, JSX, TSX and PHP. File History shows the
 latest commits for the selected path.
 
 Open a Markdown file and press **⇧⌘V** to switch between highlighted source and the
-native preview. Both views below show this repository’s `README.md`.
+native preview. Long tables have their own scroll area, so you can read across columns and down through rows. Both views below show this repository’s `README.md`.
 
 ![README.md as highlighted Markdown source](assets/readme/markdown-source.png)
 
