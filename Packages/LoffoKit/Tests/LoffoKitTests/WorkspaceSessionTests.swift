@@ -524,8 +524,8 @@ private actor SessionWorkspace: TestWorkspaceReading {
     #expect(model.historyError == nil)
 
     model.setDiff(true)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(5)) }
-    try #require(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(model.canReviewAfterUnifiedDraw)
     await fixture.pauseRepositoryHistory()
     model.setGitLogPresented(true)
     for _ in 0..<500 where !(await fixture.isWaitingForRepositoryHistory) {
@@ -583,8 +583,10 @@ private actor SessionWorkspace: TestWorkspaceReading {
     model.setDiff(true)
     for path in ["a.swift", "b.swift"] {
         model.select(path)
-        for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(model.canReview)
+        for _ in 0..<500 where !model.canReviewAfterUnifiedDraw {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(model.canReviewAfterUnifiedDraw)
         model.markReviewed()
     }
     #expect(model.isReviewed("a.swift") && model.isReviewed("b.swift"))
@@ -611,6 +613,9 @@ private actor SessionWorkspace: TestWorkspaceReading {
     #expect(session.revision == "head-1")
     #expect(session.listing === first)
     #expect(session.files == first.files)
+    #expect(session.file(atPath: "kept.swift") == first.files[0])
+    #expect(session.file(atPath: "conflict.swift") == first.files[1])
+    #expect(session.file(atPath: "missing.swift") == nil)
     #expect(session.warning != nil)
     #expect(session.isReviewed("kept.swift"))
     #expect(!session.isReviewed("conflict.swift"))
@@ -622,6 +627,7 @@ private actor SessionWorkspace: TestWorkspaceReading {
     #expect(session.listing === sameFiles)
     #expect(session.filesRevision == filesRevision)
     #expect(session.files == first.files)
+    #expect(session.file(atPath: "kept.swift") == first.files[0])
 
     session.reconcileReview(path: "kept.swift", head: "head-2", content: 42)
     #expect(!session.isReviewed("kept.swift"))
@@ -629,7 +635,14 @@ private actor SessionWorkspace: TestWorkspaceReading {
     #expect(session.revision == nil)
     #expect(session.listing == nil)
     #expect(session.files.isEmpty)
+    #expect(session.file(atPath: "kept.swift") == nil)
     #expect(session.warning == nil)
+
+    let largeFiles = (0..<10_000).map { ProjectFile(path: "files/group000/file\($0).ts") }
+    let largeListing = FileListing(
+        files: largeFiles, isLimited: false, usesGitIgnore: true, revision: "head-3")
+    session.publish(largeListing, filesChanged: true)
+    #expect(session.file(atPath: "files/group000/file9999.ts") == largeFiles[9_999])
 }
 
 @Test @MainActor func repositoryChangesSessionUpdatesWorkspaceModelObservers() {

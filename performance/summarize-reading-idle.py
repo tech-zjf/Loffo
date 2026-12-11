@@ -67,6 +67,18 @@ def validate_interval(idle, documents):
     require("companionPID" not in idle, "Combined-session resources require their own baseline")
     require(idle["resourceMethod"] == RESOURCE_METHOD, "Different process-tree sampling method")
     pid = idle["pid"]
+    activation = idle.get("activationWatch")
+    require(isinstance(activation, dict) and activation.get("status") == "verified",
+            "Foreground activation interval was not verified")
+    require(activation.get("targetPID") == pid and activation.get("initialForegroundPID") == pid,
+            "Foreground activation monitor belongs to another process")
+    activation_events = activation.get("events")
+    require(isinstance(activation_events, list)
+            and all(isinstance(event, dict) and type(event.get("pid")) is int and event["pid"] == pid
+                    and type(event.get("uptimeSeconds")) in (int, float)
+                    and math.isfinite(event["uptimeSeconds"]) and event["uptimeSeconds"] > 0
+                    for event in activation_events),
+            "Another application was activated during the idle cohort")
     is_cohort = len(documents) == 5
     policy = idle.get("windowPolicy")
     expected_policies = ({"foreground-document-cohort", "five-visible-unobstructed"}

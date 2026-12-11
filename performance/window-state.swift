@@ -107,6 +107,40 @@ if arguments.first == "--process-usage" {
     FileHandle.standardOutput.write(Data([0x0a]))
     exit(0)
 }
+if arguments == ["--watch-activations"] {
+    let center = NSWorkspace.shared.notificationCenter
+    let observer = center.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { notification in
+        guard
+            let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+                as? NSRunningApplication
+        else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let event: [String: Any] = [
+            "type": "activation",
+            "pid": application.processIdentifier,
+            "uptimeSeconds": uptime,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]) else {
+            return
+        }
+        FileHandle.standardOutput.write(data)
+        FileHandle.standardOutput.write(Data([0x0a]))
+    }
+    let event: [String: Any] = [
+        "type": "ready",
+        "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0,
+        "uptimeSeconds": ProcessInfo.processInfo.systemUptime,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: event, options: [.sortedKeys])
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(Data([0x0a]))
+    withExtendedLifetime(observer) {
+        RunLoop.current.run()
+    }
+    exit(0)
+}
 let session = CGSessionCopyCurrentDictionary() as NSDictionary?
 let consoleSessionOnConsole = session?[kCGSessionOnConsoleKey] as? Bool
 let screenLocked = session?["CGSSessionScreenIsLocked"] as? Bool

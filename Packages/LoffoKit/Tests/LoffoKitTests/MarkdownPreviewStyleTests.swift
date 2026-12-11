@@ -410,3 +410,56 @@ private struct MarkdownCollapseSurface: View {
         }
     }
 }
+
+@Test @MainActor func longMarkdownTableMountsVisibleRowsAndScrollsToItsLastCell() async throws {
+    _ = NSApplication.shared
+    let contents = (0..<256).map { row in
+        (0..<4).map { [MarkdownInline(text: "Cell \(row)-\($0)")] }
+    }
+    let table = MarkdownTable(
+        alignments: [.leading, .center, .trailing, .leading], header: contents[0], rows: contents)
+    let host = NSHostingView(rootView: MarkdownTableView(table: table).frame(width: 640))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    func texts() -> [RichTextParagraphView] { descendants(host).compactMap { $0 as? RichTextParagraphView } }
+    for _ in 0..<50 where texts().isEmpty {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let scroll = try #require(
+        descendants(host).compactMap { $0 as? NSScrollView }.first { $0.hasVerticalScroller })
+    #expect(texts().count > 0 && texts().count < 200)
+    #expect(!texts().contains { $0.string == "Cell 255-3" })
+    for _ in 0..<50 where !texts().contains(where: { $0.string == "Cell 255-3" }) {
+        let bottom = scroll.contentView.documentRect.maxY - scroll.contentView.bounds.height
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: bottom))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(texts().contains { $0.string == "Cell 255-3" })
+}
+
+@Test @MainActor func offscreenMarkdownCodeSpansKeepTheirColumnMinimums() async throws {
+    let code = ["namespace." + String(repeating: "member", count: 18), String(repeating: "代码", count: 30)]
+        .map { MarkdownInline(text: $0, styles: .code) }
+    let plain: [[MarkdownInline]] = [[.init(text: "First")], [.init(text: "Second")]]
+    let table = MarkdownTable(
+        alignments: [.leading, .trailing], header: plain,
+        rows: Array(repeating: plain, count: 100) + [code.map { [$0] }])
+    let initial = MarkdownTableColumns(table: table)
+    let fonts = MarkdownCodeWidths()
+    let widths = try await Task.detached { try initial.refined(for: table, fonts: fonts).widths(400) }.value
+    #expect(widths != initial.widths(400))
+    for (width, span) in zip(widths, code) {
+        #expect(
+            width >= ceil(MarkdownPreviewTypography.table(heading: false).attributed([span]).size().width)
+                + 30)
+    }
+}

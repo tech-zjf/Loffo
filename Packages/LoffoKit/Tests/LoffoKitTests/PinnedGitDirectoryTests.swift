@@ -151,7 +151,7 @@ import Testing
         worktree: linkedPin, gitDirectory: gitPin, commonDirectory: commonPin)
     let runner = GitRunner(executable: original.git)
     let indexURL = gitPin.aliasURL.appendingPathComponent("index")
-    let expectedIndexStamp = try await runner.indexStamp(at: indexURL)
+    let expectedIndexStamp = try await runner.metadataStamp(at: indexURL)
     let write = try await runner.updatePinnedIndex(
         in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
     ) { _, _ in Data("100644 \(originalObject) 0\tpinned-copy.txt\0".utf8) }
@@ -200,7 +200,7 @@ import Testing
 
     let row = Data("100644 \(object) 0\tpinned-after-lock.txt\0".utf8)
     let runner = GitRunner(executable: original.git)
-    let expectedIndexStamp = try await runner.indexStamp(
+    let expectedIndexStamp = try await runner.metadataStamp(
         at: gitDirectory.appendingPathComponent("index"))
     let output = try await runner.updatePinnedIndex(
         in: pinnedRepository, expectedIndexStamp: expectedIndexStamp
@@ -256,7 +256,7 @@ import Testing
     }
 
     let runner = GitRunner(executable: wrapper)
-    let expectedIndexStamp = try await runner.indexStamp(at: indexURL)
+    let expectedIndexStamp = try await runner.metadataStamp(at: indexURL)
     let proposed = Data(
         "100644 0000000000000000000000000000000000000000 0\tnew.txt\0".utf8)
     await #expect(throws: WorkspaceFailure.self) {
@@ -282,7 +282,7 @@ import Testing
     let indexPath = gitDirectory.appendingPathComponent("index")
     let originalIndex = try Data(contentsOf: indexPath)
     let runner = GitRunner(executable: fixture.git)
-    let expectedIndexStamp = try await runner.indexStamp(at: indexPath)
+    let expectedIndexStamp = try await runner.metadataStamp(at: indexPath)
     let lockURL = gitDirectory.appendingPathComponent("index.lock")
     let externalLock = Data("external lock owner".utf8)
     try externalLock.write(to: lockURL, options: .withoutOverwriting)
@@ -311,7 +311,7 @@ import Testing
     let indexPath = gitDirectory.appendingPathComponent("index")
     let originalIndex = try Data(contentsOf: indexPath)
     let runner = GitRunner(executable: fixture.git)
-    let expectedIndexStamp = try await runner.indexStamp(at: indexPath)
+    let expectedIndexStamp = try await runner.metadataStamp(at: indexPath)
 
     await #expect(throws: WorkspaceFailure.self) {
         _ = try await runner.updatePinnedIndex(
@@ -337,7 +337,7 @@ import Testing
     let originalIndex = try Data(contentsOf: indexPath)
     let gitExecutable = fixture.git
     let runner = GitRunner(executable: gitExecutable)
-    let expectedIndexStamp = try await runner.indexStamp(at: indexPath)
+    let expectedIndexStamp = try await runner.metadataStamp(at: indexPath)
     let startedPreparing = AsyncTestSignal()
     let update = Task {
         try await runner.updatePinnedIndex(
@@ -375,7 +375,7 @@ import Testing
     let record = batch
     let gitExecutable = fixture.git
     let runner = GitRunner(executable: gitExecutable)
-    let expectedIndexStamp = try await runner.indexStamp(
+    let expectedIndexStamp = try await runner.metadataStamp(
         at: repository.gitDirectory.aliasURL.appendingPathComponent("index"))
     let firstWrite = AsyncTestSignal()
     let update = Task {

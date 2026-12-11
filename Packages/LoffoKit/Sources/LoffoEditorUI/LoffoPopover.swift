@@ -62,6 +62,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     let arrowEdge: Edge
     let accessibilityTitle: String?
     let cornerRadius: CGFloat
+    let keyDown: ((NSEvent) -> Bool)?
     let content: () -> Panel
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -80,6 +81,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
         context.coordinator.arrowEdge = arrowEdge
         context.coordinator.accessibilityTitle = accessibilityTitle
         context.coordinator.cornerRadius = cornerRadius
+        context.coordinator.keyDown = keyDown
         context.coordinator.content = content
         context.coordinator.showIfNeeded(anchor: view)
     }
@@ -95,6 +97,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
         var accessibilityTitle: String?
         var cornerRadius: CGFloat = LoffoMetrics.cardRadius
         var content: (() -> Panel)?
+        var keyDown: ((NSEvent) -> Bool)?
         private var panel: PopoverWindow?
         private var host: NSHostingView<LoffoPopoverSurface<Panel>>?
         private var eventMonitor: Any?
@@ -162,9 +165,15 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                     matching: [.leftMouseDown, .rightMouseDown, .keyDown]
                 ) { [weak self] event in
                     guard let self, let panel = self.panel else { return event }
-                    if event.type == .keyDown && event.keyCode == 53 {
-                        self.dismiss()
-                        return nil
+                    if event.type == .keyDown {
+                        guard event.window === panel || event.window === self.parent else { return event }
+                        if event.keyCode == 53 {
+                            self.dismiss()
+                            return nil
+                        }
+                        if self.keyDown?(event) == true { return nil }
+                        if event.keyCode == 48 { self.dismiss() }
+                        return event
                     }
                     if event.type != .keyDown, event.window !== panel,
                         let anchor = self.anchor, let window = anchor.window
@@ -271,13 +280,13 @@ extension View {
     /// Anchors an application-styled panel to the source view and keeps it within the visible part of the parent window.
     public func loffoPopover<Content: View>(
         isPresented: Binding<Bool>, arrowEdge: Edge = .top, accessibilityTitle: String? = nil,
-        cornerRadius: CGFloat = LoffoMetrics.cardRadius,
+        cornerRadius: CGFloat = LoffoMetrics.cardRadius, keyDown: ((NSEvent) -> Bool)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         background(
             PopoverAnchor(
                 isPresented: isPresented, arrowEdge: arrowEdge, accessibilityTitle: accessibilityTitle,
-                cornerRadius: cornerRadius,
+                cornerRadius: cornerRadius, keyDown: keyDown,
                 content: content))
     }
 }

@@ -13,7 +13,7 @@ struct WorkspaceSidebar: View {
     @FocusState private var focusedStaging: Data?
     @State private var requestedStagingFocus: Data?
     @FocusState private var focusedChange: String?
-    @FocusState private var focusedFileTreeRow: Substring?
+    @FocusState private var focusedFileTreeRow: FileTreePathID?
     @State private var requestedChangeFocus: String?
     @State private var focusedChangeIndex: Int?
     @State private var expanded = ExpandedFileTreePaths()
@@ -27,15 +27,19 @@ struct WorkspaceSidebar: View {
     }
 
     private enum SidebarSelection: Equatable {
-        case file(Substring?)
+        case file(FileTreePathID?)
         case review(String?)
         case staging(Data?)
+    }
+
+    private var selectedFilePath: String? {
+        model.focusesSideEditor ? model.sideTabs.active?.path : model.selected
     }
 
     private var sidebarSelection: SidebarSelection {
         if model.staging.active { return .staging(model.staging.selection?.path) }
         if model.showsDiff { return .review(model.selected) }
-        return .file(model.selected.map { $0[...] })
+        return .file(selectedFilePath.map { FileTreePathID(value: $0[...]) })
     }
 
     private struct SidebarMatches {
@@ -62,14 +66,14 @@ struct WorkspaceSidebar: View {
                 focusedChange = nil
                 requestedChangeFocus = nil
                 focusedChangeIndex = nil
-                expanded = FileTreeNode.ancestors(of: model.selected)
+                expanded = FileTreeNode.ancestors(of: selectedFilePath)
                 rebuildVisibleFileRows()
             }
             .onChange(of: model.fileTreeRevision) { rebuildVisibleFileRows() }
             .onChange(of: model.showsDiff) { rebuildVisibleFileRows() }
             .onChange(of: isCollapsed) { rebuildVisibleFileRows() }
-            .onChange(of: model.selected, initial: true) {
-                let ancestors = FileTreeNode.ancestors(of: model.selected)
+            .onChange(of: selectedFilePath.map { Data($0.utf8) }, initial: true) {
+                let ancestors = FileTreeNode.ancestors(of: selectedFilePath)
                 if !ancestors.isSubset(of: expanded) {
                     expanded.formUnion(ancestors)
                     rebuildVisibleFileRows()
@@ -238,12 +242,13 @@ struct WorkspaceSidebar: View {
                     focusedChange = next
                     proxy.scrollTo(next)
                 },
-                changeKind: file.changeKind, isSelected: model.selected == file.path,
+                changeKind: file.changeKind, isSelected: selectedFilePath == file.path,
                 isReviewed: model.isReviewed(file.path),
                 focusChanged: { focusedChangeIndex = entry.index }
             ) {
                 openFile(file.path)
             }
+            .onDrag { model.editorDrag.begin(.file(EditorDestination(path: file.path, kind: .changes))) }
             .onChange(of: requestedChangeFocus == file.path, initial: true) {
                 if requestedChangeFocus == file.path {
                     focusedChange = file.path
@@ -277,6 +282,12 @@ struct WorkspaceSidebar: View {
                 let group = model.staging.selection?.group ?? model.staging.preferredGroup
                 model.staging.select(path: row.id, preferredGroup: group)
             }
+            .onDrag {
+                guard let id = rows.preferredRow(path: row.id, group: model.comparisonScope) else {
+                    return NSItemProvider()
+                }
+                return model.editorDrag.begin(.file(EditorDestination(path: row.path, kind: .index(id))))
+            }
             .onChange(of: requestedStagingFocus == row.id, initial: true) {
                 if requestedStagingFocus == row.id {
                     focusedStaging = row.id
@@ -294,21 +305,22 @@ struct WorkspaceSidebar: View {
         let node = row.node
         let path = node.path
         let isDirectory = node.isDirectory
+        let isSelected = selectedFilePath.map { row.id.value.utf8.elementsEqual($0.utf8) } ?? false
         let indentation = CGFloat(min(row.depth, 5)) * 20
         let background: Color = {
-            if model.selected == path { return LoffoPalette.selection }
+            if isSelected { return LoffoPalette.selection }
             if focusedFileTreeRow == row.id { return LoffoPalette.sidebarKeyboardFocus }
             return .clear
         }()
         let activateRow = {
             focusedFileTreeRow = row.id
             if isDirectory {
-                toggleDirectory(row.id)
+                toggleDirectory(row.id, visibleIndex: row.visibleIndex)
             } else {
                 openFile(path)
             }
         }
-        return Button(action: activateRow) {
+        let button = Button(action: activateRow) {
             HStack(spacing: 8) {
                 if isDirectory {
                     Image(systemName: !row.isExpanded ? "chevron.right" : "chevron.down")
@@ -356,7 +368,7 @@ struct WorkspaceSidebar: View {
         .onKeyPress(.rightArrow) {
             guard isDirectory else { return .handled }
             if !row.isExpanded {
-                toggleDirectory(row.id)
+                toggleDirectory(row.id, visibleIndex: row.visibleIndex)
             } else if rows.indices.contains(row.visibleIndex + 1),
                 rows[row.visibleIndex + 1].depth > row.depth
             {
@@ -366,12 +378,11 @@ struct WorkspaceSidebar: View {
         }
         .onKeyPress(.leftArrow) {
             if isDirectory, row.isExpanded {
-                toggleDirectory(row.id)
-            } else if let parent = row.parentID {
-                focusedFileTreeRow = parent
-                if let parentRow = rows.first(where: { $0.id == parent }) {
-                    keepTreeRowVisible(parentRow, proxy: proxy)
-                }
+                toggleDirectory(row.id, visibleIndex: row.visibleIndex)
+            } else if let parentIndex = row.parentIndex, rows.indices.contains(parentIndex) {
+                let parentRow = rows[parentIndex]
+                focusedFileTreeRow = parentRow.id
+                keepTreeRowVisible(parentRow, proxy: proxy)
             }
             return .handled
         }
@@ -384,7 +395,14 @@ struct WorkspaceSidebar: View {
             L10n.text(
                 isDirectory
                     ? (row.isExpanded ? "Expanded" : "Collapsed")
-                    : (model.selected == path ? "Selected" : "Not selected")))
+                    : (isSelected ? "Selected" : "Not selected")))
+        return Group {
+            if isDirectory {
+                button
+            } else {
+                button.onDrag { model.editorDrag.begin(.file(EditorDestination(path: path, kind: .source))) }
+            }
+        }
     }
 
     private func moveTreeFocus(
@@ -415,9 +433,9 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    private func toggleDirectory(_ path: Substring) {
-        if !expanded.insert(path) { expanded.remove(path) }
-        toggleVisibleFileRows(for: path)
+    private func toggleDirectory(_ path: FileTreePathID, visibleIndex: Int) {
+        if !expanded.insert(path.value) { expanded.remove(path.value) }
+        toggleVisibleFileRows(for: path, visibleIndex: visibleIndex)
     }
 
     private func rebuildVisibleFileRows() {
@@ -428,14 +446,23 @@ struct WorkspaceSidebar: View {
         visibleFileRows = FileTreeNode.visibleRows(model.fileTree, expanded: expanded)
     }
 
-    private func toggleVisibleFileRows(for path: Substring) {
-        guard let rowIndex = visibleFileRows.firstIndex(where: { $0.id == path }) else { return }
+    private func toggleVisibleFileRows(for path: FileTreePathID, visibleIndex rowIndex: Int) {
+        let index: Int
+        if filter.isEmpty {
+            guard visibleFileRows.indices.contains(rowIndex),
+                visibleFileRows[rowIndex].id == path
+            else { return }
+            index = rowIndex
+        } else {
+            guard let matchingIndex = visibleFileRows.firstIndex(where: { $0.id == path }) else { return }
+            index = matchingIndex
+        }
         let oldCount = visibleFileRows.count
         let scrollY = fileTreeScrollView?.contentView.bounds.minY ?? 0
-        FileTreeNode.updateExpansion(at: rowIndex, expanded: expanded, rows: &visibleFileRows)
+        FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &visibleFileRows)
         guard filter.isEmpty, let scroll = fileTreeScrollView else { return }
         let preservedOffset = FileTreeNode.preservedScrollOffset(
-            currentOffset: scrollY, changedRowIndex: rowIndex, oldRowCount: oldCount,
+            currentOffset: scrollY, changedRowIndex: index, oldRowCount: oldCount,
             newRowCount: visibleFileRows.count, rowHeight: LoffoMetrics.row)
         guard preservedOffset != scrollY else { return }
         var origin = scroll.contentView.bounds.origin
@@ -463,33 +490,22 @@ struct WorkspaceSidebar: View {
 
     private var comparisonScopeMenu: some View {
         let selectedGroup = model.comparisonScope
-        return Menu {
-            Button {
-                model.setComparisonScope(nil)
-            } label: {
-                scopeMenuLabel("Compare files to HEAD", selected: selectedGroup == nil)
-            }
-            Button {
-                model.setComparisonScope(.staged)
-            } label: {
-                scopeMenuLabel("HEAD → Index", selected: selectedGroup == .staged)
-            }
-            Button {
-                model.setComparisonScope(.unstaged)
-            } label: {
-                scopeMenuLabel(
-                    "Index → Working Tree", selected: selectedGroup != nil && selectedGroup != .staged)
-            }
-        } label: {
-            Image(systemName: "arrow.left.arrow.right")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(selectedGroup == nil ? LoffoPalette.secondary : LoffoPalette.accent)
-                .frame(width: 22, height: 24)
-                .contentShape(Rectangle())
+        return LoffoToolbarMenu(
+            L10n.text("Compare revisions"), icon: "arrow.left.arrow.right",
+            items: [
+                ToolbarMenuItem(
+                    "head", L10n.text("Compare files to HEAD"), icon: "arrow.triangle.branch",
+                    selected: selectedGroup == nil),
+                ToolbarMenuItem(
+                    "staged", L10n.text("HEAD → Index"), icon: "tray",
+                    selected: selectedGroup == .staged),
+                ToolbarMenuItem(
+                    "unstaged", L10n.text("Index → Working Tree"), icon: "doc",
+                    selected: selectedGroup != nil && selectedGroup != .staged),
+            ]
+        ) { id in
+            model.setComparisonScope(id == "head" ? nil : (id == "staged" ? .staged : .unstaged))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .accessibilityLabel(L10n.text("Compare revisions"))
         .help(
             L10n.text(
                 selectedGroup == .staged
@@ -497,12 +513,5 @@ struct WorkspaceSidebar: View {
                     : selectedGroup == nil ? "Compare files to HEAD" : "Index → Working Tree"
             )
         )
-    }
-
-    private func scopeMenuLabel(_ key: String, selected: Bool) -> some View {
-        HStack {
-            Text(L10n.text(key))
-            if selected { Image(systemName: "checkmark") }
-        }
     }
 }

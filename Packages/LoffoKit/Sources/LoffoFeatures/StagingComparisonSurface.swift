@@ -46,7 +46,10 @@ struct StagingComparisonSurface: View {
         } else if session.loading {
             ProgressView(L10n.text("Updating"))
         } else {
-            ContentUnavailableView(L10n.text("No files to review yet"), systemImage: "tray")
+            ContentUnavailableView(
+                session.preferredGroup == .staged
+                    ? L10n.text("No staged changes") : L10n.text("No working tree changes"),
+                systemImage: "tray")
         }
     }
 }

@@ -263,6 +263,13 @@ import Testing
     #expect(placement.edge == .trailing)
     #expect(visible.contains(placement.frame))
     #expect(placement.frame.maxX <= anchor.minX)
+
+    let availableAnchor = NSRect(x: 300, y: 300, width: 30, height: 30)
+    let rightPlacement = PopoverPlacement.resolve(
+        anchor: availableAnchor, size: NSSize(width: 240, height: 120), visibleFrame: visible,
+        preferredEdge: .leading)
+    #expect(rightPlacement.edge == .leading)
+    #expect(rightPlacement.frame.minX >= availableAnchor.maxX)
 }
 
 @Test @MainActor func toolbarPopoverStaysInItsParentWindow() throws {
@@ -285,6 +292,47 @@ import Testing
     let panel = try #require(parent.childWindows?.first)
     #expect(parent.frame.contains(panel.frame))
     #expect(panel.frame.width >= 300 && panel.frame.height >= 180)
+}
+
+@Test @MainActor func toolbarChoicesFitContentAndRevealCurrentSelection() async throws {
+    _ = NSApplication.shared
+    for count in [3, 200] {
+        let options = (0..<count).map { index in
+            let name = "feature/branch-\(index)"
+            return ToolbarMenuItem(name, name, icon: "arrow.triangle.branch", selected: index == count - 1)
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 40, y: 80, width: 900, height: 550),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(
+            rootView: LoffoToolbarMenu("Branches", title: "Branch", items: options) { _ in }.environment(
+                \.accessibilityEnabled, true))
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let trigger = try #require(accessibleButton(host, path: "Branches"))
+        try #require(trigger.accessibilityPerformPress?() == true)
+        for _ in 0..<100 where window.childWindows?.first == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let panel = try #require(window.childWindows?.first)
+        #expect(panel.frame.width < 300)
+        #expect(panel.frame.height <= (count == 3 ? 100 : 340))
+        let panelHost = try #require(panel.contentView)
+        if count == 200 {
+            let scroll = try #require(viewDescendants(panelHost).compactMap { $0 as? NSScrollView }.first)
+            let document = try #require(scroll.documentView)
+            for _ in 0..<100 where scroll.documentVisibleRect.maxY < document.bounds.height - 8 {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(scroll.documentVisibleRect.maxY >= document.bounds.height - 8)
+        }
+        try #require(trigger.accessibilityPerformPress?() == true)
+        for _ in 0..<100 where panel.isVisible { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!panel.isVisible)
+    }
 }
 
 @Test @MainActor func popoverSurfaceFittingSizeIsBoundedForLargeContent() {
@@ -578,7 +626,9 @@ import Testing
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         let scrolls = viewDescendants(host).compactMap { $0 as? NSScrollView }
-        #expect(scrolls.count == (logOpen ? 3 : 2), "Git Log adds its own scroll area only while open")
+        #expect(scrolls.count == 3, "Sidebar, tab strip and active editor or graph each own one scroll area")
+        let editors = viewDescendants(host).compactMap { $0 as? EditorSurface }
+        #expect(editors.count == (logOpen ? 0 : 1))
         #expect(model.selected == "src/email/send.ts")
         for scroll in scrolls {
             #expect(scroll.scrollerStyle == .legacy)
@@ -619,7 +669,16 @@ import Testing
     }
     let editor = try #require(surface)
     let scroll = editor.scroll
-    let card = RoundedRectangle(cornerRadius: LoffoMetrics.radius, style: .circular).path(in: editor.bounds)
+    let strip = try #require(
+        viewDescendants(host).compactMap { $0 as? NSScrollView }.first {
+            $0.hasHorizontalScroller && $0.bounds.height <= 32
+        })
+    let stripTop = editor.convert(strip.bounds, from: strip).minY
+    try #require(stripTop < editor.bounds.minY)
+    let cardBounds = NSRect(
+        x: editor.bounds.minX, y: stripTop, width: editor.bounds.width,
+        height: editor.bounds.maxY - stripTop)
+    let card = RoundedRectangle(cornerRadius: LoffoMetrics.radius, style: .circular).path(in: cardBounds)
     let bars = try [#require(scroll.verticalScroller), #require(scroll.horizontalScroller)]
     let clip = scroll.contentView
     for value in [0.0, 1.0] {
@@ -787,7 +846,7 @@ import Testing
     [view] + view.subviews.flatMap(viewDescendants)
 }
 
-@MainActor private func fileTreeButton(_ view: NSView, path: String) -> AnyObject? {
+@MainActor private func accessibleButton(_ view: NSView, path: String) -> AnyObject? {
     var elements = view.accessibilityChildren() ?? []
     var seen = Set<ObjectIdentifier>()
     while let next = elements.popLast() {
@@ -839,10 +898,10 @@ import Testing
     let targetPath = paths[30]
     for _ in 0..<200 {
         host.layoutSubtreeIfNeeded()
-        if fileTreeButton(host, path: firstPath) != nil { break }
+        if accessibleButton(host, path: firstPath) != nil { break }
         try await Task.sleep(for: .milliseconds(10))
     }
-    let first = try #require(fileTreeButton(host, path: firstPath))
+    let first = try #require(accessibleButton(host, path: firstPath))
     try #require(first.accessibilityPerformPress?() == true)
     #expect(model.selected == firstPath)
 
@@ -924,17 +983,17 @@ import Testing
 
     for _ in 0..<200 {
         host.layoutSubtreeIfNeeded()
-        if fileTreeButton(host, path: "src") != nil { break }
+        if accessibleButton(host, path: "src") != nil { break }
         try await Task.sleep(for: .milliseconds(10))
     }
-    let sourceFolder = try #require(fileTreeButton(host, path: "src"))
+    let sourceFolder = try #require(accessibleButton(host, path: "src"))
     try #require(sourceFolder.accessibilityPerformPress?() == true)
     let firstFile = "src/first.swift"
-    for _ in 0..<100 where fileTreeButton(host, path: firstFile) == nil {
+    for _ in 0..<100 where accessibleButton(host, path: firstFile) == nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
-    #expect(fileTreeButton(host, path: firstFile) != nil)
+    #expect(accessibleButton(host, path: firstFile) != nil)
 
     func send(_ keyCode: UInt16, character: String) async throws {
         let event = try #require(
@@ -948,28 +1007,28 @@ import Testing
     }
 
     try await send(123, character: "\u{F702}")
-    for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
+    for _ in 0..<100 where accessibleButton(host, path: firstFile) != nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
-    #expect(fileTreeButton(host, path: firstFile) == nil, "Left collapses the focused directory")
+    #expect(accessibleButton(host, path: firstFile) == nil, "Left collapses the focused directory")
 
     try await send(124, character: "\u{F703}")
-    for _ in 0..<100 where fileTreeButton(host, path: firstFile) == nil {
+    for _ in 0..<100 where accessibleButton(host, path: firstFile) == nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
-    #expect(fileTreeButton(host, path: firstFile) != nil, "Right expands the focused directory")
+    #expect(accessibleButton(host, path: firstFile) != nil, "Right expands the focused directory")
 
     try await send(124, character: "\u{F703}")
     try await send(123, character: "\u{F702}")
     try await send(123, character: "\u{F702}")
-    for _ in 0..<100 where fileTreeButton(host, path: firstFile) != nil {
+    for _ in 0..<100 where accessibleButton(host, path: firstFile) != nil {
         try await Task.sleep(for: .milliseconds(10))
         host.layoutSubtreeIfNeeded()
     }
     #expect(
-        fileTreeButton(host, path: firstFile) == nil,
+        accessibleButton(host, path: firstFile) == nil,
         "Left from a child returns to and collapses its parent")
     #expect(model.selected == nil, "Tree navigation never opens a file until Return")
 }
@@ -1196,11 +1255,11 @@ private struct LayoutWorkspace: TestWorkspaceReading {
     try #require(queriedWindow)
     await model.open(fixture.url)
     model.select(path)
-    for _ in 0..<200 where fileTreeButton(host, path: "Sources/Nested") == nil {
+    for _ in 0..<200 where accessibleButton(host, path: "Sources/Nested") == nil {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(10))
     }
-    let row = try #require(fileTreeButton(host, path: "Sources/Nested"))
+    let row = try #require(accessibleButton(host, path: "Sources/Nested"))
     try #require(row.accessibilityPerformPress?() == true)
     for _ in 0..<10 {
         host.layoutSubtreeIfNeeded()

@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 private enum InlineCodeAttributeKeys {
     static let padding = NSAttributedString.Key("Loffo.inlineCodePadding")
@@ -10,12 +11,16 @@ private enum InlineCodeAttributeKeys {
 /// Code padding is a presentation attachment, never a mutation of the Markdown source. Copy strips
 /// only marked padding; literal object-replacement characters in the document remain intact.
 @MainActor public enum InlineCodeDecoration {
+    fileprivate nonisolated static func horizontalPadding(fontSize: CGFloat) -> CGFloat {
+        fontSize * 0.38 + 1
+    }
+
     public static func decorate(_ text: NSAttributedString, fontSize: CGFloat, fill: NSColor, border: NSColor)
         -> NSAttributedString
     {
         let value = NSMutableAttributedString(string: "")
         let padding = NSTextAttachment()
-        padding.attachmentCell = InlineCodePaddingCell(width: fontSize * 0.38 + 1)
+        padding.attachmentCell = InlineCodePaddingCell(width: horizontalPadding(fontSize: fontSize))
         let spacer = NSMutableAttributedString(attachment: padding)
         if text.length > 0 {
             spacer.addAttributes(
@@ -98,5 +103,23 @@ private enum InlineCodeAttributeKeys {
             }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+}
+
+// Core Text documents immutable CTFont objects as safe to share across threads.
+// Each layout object and its attributed string stay local to one measurement.
+package struct InlineCodeWidth: @unchecked Sendable {
+    private let font: CTFont
+    private let padding: CGFloat
+
+    @MainActor package init(font: NSFont, size: CGFloat) {
+        self.font = font as CTFont
+        padding = 2 * InlineCodeDecoration.horizontalPadding(fontSize: size)
+    }
+
+    package func measure(_ text: String) -> CGFloat {
+        let attributed = NSAttributedString(string: text, attributes: [.font: font, .kern: 0])
+        let line = CTLineCreateWithAttributedString(attributed)
+        return CTLineGetTypographicBounds(line, nil, nil, nil) + padding
     }
 }

@@ -5,21 +5,85 @@
   <p>macOS 14+ target · <a href="#performance-in-numbers">Performance measurements</a> · <a href="#try-it">Build from source</a> · <a href="LICENSE">MIT</a></p>
 </div>
 
-Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. Current distribution packaging targets Apple silicon (arm64). arm64 and x86_64 Release binaries both cross-compile with a macOS 14 deployment target, but the minimum OS and Intel hardware have not been runtime-tested, so compatibility on either remains unverified. There is no signed and notarized public release yet, so the current path is to build from source.
+Loffo is a native macOS reader for local code and Git changes. Keep it beside VS Code
+or Zed, save a file in your editor, and follow the change in Loffo. Each window has
+its own project, tabs and reading positions.
 
-Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edits arrive from disk. When a change catches your eye, open its diff against Git HEAD and step through it before you stage anything in your editor. Loffo reads local folders and Git repositories without an account.
+![Swift syntax highlighted in Loffo’s own LineDiff.swift](assets/readme/reading.png)
 
-![Loffo reading its own Swift diff engine, with LineDiff.swift selected in the file tree](assets/readme/reading.png)
+## Review a Git project
 
-## What works today
+Open the repository folder with **⌘O** and select **Changes**. Use the comparison
+menu above the file list to choose which versions to read.
 
-- **Navigate a project.** Browse the file tree, search paths with fuzzy Quick Open, and use ↑, ↓ and Return to open a result. Outline jumps to parsed declarations in Swift, Rust, Python, Go, Java, JavaScript, TypeScript, JSX, TSX and PHP. It labels unsupported languages and partial results. History shows recent commits for the selected file.
-- **Review uncommitted work.** Switch between unified and side-by-side diffs. Use **⌥↓ / ⌥↑** to visit changed blocks. Mark individual files reviewed against the version you saw. A later content change makes that marker pending review again. The default **Review** view compares the working tree with a captured HEAD. Added and untracked files use an empty baseline, including before the first commit. Deleted text files show their removed lines.
-- **Inspect the staging area.** Choose **Staging** in the Changes sidebar. Select a file under **Staged** to see what would enter the next commit, or under **Unstaged** to see edits made since staging. A partially staged file can appear in both groups. Untracked files and unresolved conflicts have their own groups.
-- **Read related material.** Toggle native Markdown preview with **⇧⌘V**, inspect still images and the first frame of animated images, preview up to 12 PDF pages, or play supported local MP4, M4V and MOV files.
-- **Follow a project over time.** Git Graph shows commits reachable from local branches, remote-tracking refs and tags, with bounded paging and an explicit warning when the ref limit is reached. Each project window owns its selection and reading position. Import supported syntax colors from a VS Code or Zed theme in **Import Editor Theme…**.
+| Comparison | What you see |
+| --- | --- |
+| Compare files to HEAD | All saved changes since the checked-out commit |
+| HEAD → Index | Changes staged for the next commit |
+| Index → Working Tree | Changes made since staging, including untracked files |
 
-![Loffo comparing changes to UnifiedProjection.swift in its own working tree](assets/readme/changes.png)
+A partially staged file appears once in the sidebar. Switch scopes to read its two
+versions. If the file has no changes in the selected scope, Loffo selects another
+eligible file or shows the empty state.
+
+Use **⌥↓ / ⌥↑** to visit changed blocks. In the default comparison, **⌥⌘R** marks the
+displayed version reviewed. Saving another edit clears the mark. Switch between
+unified and side-by-side views in a wide window.
+
+![Side-by-side review of changes to Loffo’s Git reference model](assets/readme/changes.png)
+
+### Read the Git Graph
+
+Click the graph icon above the Changes list to see the opened repository’s history.
+Follow a line to a commit’s parent. Two lines leaving a merge commit lead to its two
+parents. Branch and tag labels identify references, and **HEAD** marks the
+checked-out commit with an open circle. Switching branches moves that marker.
+The Changes row opens the working-tree comparison.
+
+The **Branches** menu filters by reachability. Type the start of a branch name or use
+the arrow keys, then press Return to select it. Escape keeps the current filter. **Show Remote Branches** includes
+locally stored remote-tracking refs. Scroll to the bottom to load the next 30 commits.
+The graph shows up to 200 commits and 200 references. Larger repositories keep the current branch and its available upstream in the list.
+
+The upstream menu shows incoming (↓) and outgoing (↑) counts against the current
+branch’s configured upstream. In **Show All**, arrows mark commits unique to each
+side. Select a direction in the upstream menu to filter the graph.
+Counts use the remote-tracking refs from your last fetch in your editor or terminal.
+
+![Branch lanes and a two-parent merge in Loffo’s own Git Graph](assets/readme/git-graph.png)
+
+Select a commit to inspect its full ID, parents, author, committer, timestamp,
+message and changed paths. Selecting a path opens its line-by-line patch in a full-height editor tab.
+Return to **Git Graph** to choose another file from that commit. For a merge,
+the parent picker changes the comparison. Root commits show initial additions. At a shallow-clone boundary, Loffo shows when the parent is unavailable.
+Renames appear as a deletion and an addition. Binary entries have no line counts.
+
+## Read source and documentation
+
+Click a file in the sidebar to open a preview tab. The next file replaces that preview.
+Double-click the tab, or choose **Keep tab open** from its context menu, to keep it in
+the strip. Clicking an already open file returns to its tab.
+
+Scroll the tab strip horizontally with a trackpad or mouse wheel. Drag a file from
+**Files**, **Changes**, or a commit’s file list into either pane. Dropping near the
+left or right edge of a single editor opens a second group on that side. Drag tabs
+between groups to move them, hold **Option** to copy, or drop before another tab
+to reorder. A dropped tab stays open.
+
+**Split editor** keeps the selected comparison, including its Git scope. Git Graph
+can occupy either pane. With two groups open, choosing a commit file displays its
+patch beside the graph so you can continue through the file list.
+
+Use **⌘P** to find a file by path. Outline jumps to declarations in Swift, Rust,
+Python, Go, Java, JavaScript, TypeScript, JSX, TSX and PHP. File History shows the
+latest commits for the selected path.
+
+Open a Markdown file and press **⇧⌘V** to switch between highlighted source and the
+native preview. Long tables have their own scroll area, so you can read across columns and down through rows. Both views below show this repository’s `README.md`.
+
+![README.md as highlighted Markdown source](assets/readme/markdown-source.png)
+
+![README.md rendered in the native Markdown preview](assets/readme/markdown-preview.png)
 
 ### Syntax highlighting
 
@@ -30,11 +94,32 @@ Keep Loffo open beside VS Code, Zed or a coding agent. Pick a file and watch edi
 | Web and styles | Vue single-file components, HTML, CSS, SCSS and Less. Vue also highlights supported embedded scripts and styles. |
 | Data and documentation | JSON, JSONC, YAML, TOML and Markdown |
 
+<details>
+<summary>See Python, JSON and YAML from this repository</summary>
+
+**Python** · `performance/measure-bundles.py`
+
+![Python imports, a function and its loop in measure-bundles.py](assets/readme/python.png)
+
+**JSON** · `.vscode/launch.json`
+
+![Debug and Release launch configurations in launch.json](assets/readme/json.png)
+
+**YAML** · `.github/workflows/check.yml`
+
+![The triggers, permissions and jobs in Loffo’s CI workflow](assets/readme/yaml.png)
+
+</details>
+
+Loffo also previews still images, the first frame of animated images, up to 12 PDF pages, and supported local MP4, M4V and MOV files. Use **Import Editor Theme…** to read with supported syntax colors from a VS Code or Zed theme.
+
 The interface is available in English. Other UTF-8 source files open as plain text. The reader accepts files up to **2 MiB**, fewer than **30,000 lines** and up to **20,000 UTF-16 units per line**. Markdown preview accepts up to **512 KiB**. Files with CRLF or CR line endings are readable. Diff reports a limitation for those endings and for unsupported Git attributes or filters. Search currently matches file paths. Editing, saving and Git mutations stay in your editor. The reading surface works at **720 pt** and up. Narrower windows use a unified comparison view. Imported text colors are adjusted to remain readable on the light reading surface.
 
 ![Quick Open finding editor-related files by path in Loffo's own repository](assets/readme/quick-open.png)
 
 ## Try it
+
+Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. Current distribution packaging targets Apple silicon (arm64). arm64 and x86_64 Release binaries both cross-compile with a macOS 14 deployment target, but the minimum OS and Intel hardware have not been runtime-tested, so compatibility on either remains unverified. There is no signed and notarized public release yet, so the current path is to build from source.
 
 Build the Debug app on macOS 14 or later with a compatible Xcode that includes Swift 6. The first build downloads the pinned dependencies. No Apple signing certificate is required.
 

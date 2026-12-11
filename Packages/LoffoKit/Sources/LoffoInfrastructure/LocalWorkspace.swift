@@ -957,7 +957,7 @@ public actor LocalWorkspace: WorkspaceReading {
                 reference.last == "\n"
             else { throw WorkspaceFailure.unavailable("No readable HEAD commit.") }
             reference.removeLast()
-            guard reference.hasPrefix("refs/heads/") else {
+            guard RepositoryReferenceKind.localBranch.contains(reference) else {
                 throw WorkspaceFailure.unavailable("No readable HEAD commit.")
             }
             let valid = try await git.run(["check-ref-format", reference], at: root)
@@ -1028,14 +1028,17 @@ public actor LocalWorkspace: WorkspaceReading {
         let pageOffset = min(max(offset, 0), RepositoryHistoryPage.maximumCommitCount)
         let pageLimit = min(max(limit, 1), 40)
         let head = try await Self.headRevision(git, in: root)
-        guard !head.hasPrefix("unborn:") else {
-            let headReference = try await Self.symbolicHeadReference(git, in: root)
-            return RepositoryHistoryPage(
-                revision: head, commits: [], nextOffset: pageOffset, hasMore: false,
-                headReference: headReference)
-        }
+        let headCommit = head.hasPrefix("unborn:") ? nil : head
         let referenceSnapshot = try await Self.repositoryReferences(git, in: root)
-        let pageRevision = Self.historyRevision(head: head, references: referenceSnapshot, filter: filter)
+        let location = try await git.run(
+            ["rev-parse", "--path-format=absolute", "--git-path", "shallow"], at: root, limit: 8192)
+        guard location.status == 0, location.data.last == 10,
+            let path = String(data: location.data.dropLast(), encoding: .utf8), path.hasPrefix("/")
+        else { throw WorkspaceFailure.unavailable("Git metadata location is unavailable.") }
+        let shallowFile = URL(fileURLWithPath: path)
+        let shallow = try await git.metadataStamp(at: shallowFile)
+        let pageRevision = Self.historyRevision(
+            head: head, references: referenceSnapshot, filter: filter, shallow: shallow)
         if let expectedRevision, expectedRevision != pageRevision {
             throw WorkspaceFailure.unavailable(
                 "Repository history changed during the scan. Reload to retry.")
@@ -1044,12 +1047,44 @@ public actor LocalWorkspace: WorkspaceReading {
         guard remainingBudget > 0 else {
             return RepositoryHistoryPage(
                 revision: pageRevision, commits: [], nextOffset: pageOffset, hasMore: false,
-                headCommit: head)
+                headCommit: headCommit)
         }
         let boundedPageLimit = min(pageLimit, remainingBudget)
+        let upstreamName = referenceSnapshot.references.first { $0.matches(referenceSnapshot.headReference) }?
+            .upstream
+        let upstream = upstreamName.flatMap { name in referenceSnapshot.references.first { $0.matches(name) }
+        }
+        var tracking: RepositoryTracking?
+        if pageOffset == 0, let headCommit, let upstream {
+            if headCommit == upstream.targetCommit {
+                tracking = RepositoryTracking(name: upstream.shortName, ahead: 0, behind: 0)
+            } else {
+                do {
+                    let counts = try await git.run(
+                        [
+                            "rev-list", "--left-right", "--count", headCommit + "..." + upstream.targetCommit,
+                            "--",
+                        ],
+                        at: root, limit: 256)
+                    let values = String(decoding: counts.data, as: UTF8.self).split(whereSeparator: {
+                        $0.isWhitespace
+                    })
+                    if counts.status == 0, values.count == 2, let ahead = Int(values[0]),
+                        let behind = Int(values[1])
+                    {
+                        tracking = RepositoryTracking(name: upstream.shortName, ahead: ahead, behind: behind)
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // History remains readable when a bounded upstream comparison times out.
+                    tracking = nil
+                }
+            }
+        }
         let selectedReferences: [RepositoryReference]
         if let referenceName = filter.referenceName {
-            guard let reference = referenceSnapshot.references.first(where: { $0.name == referenceName }),
+            guard let reference = referenceSnapshot.references.first(where: { $0.matches(referenceName) }),
                 filter.showsRemoteBranches || reference.kind != .remoteBranch
             else {
                 throw WorkspaceFailure.unavailable("The selected Git reference is no longer available.")
@@ -1060,27 +1095,41 @@ public actor LocalWorkspace: WorkspaceReading {
                 filter.showsRemoteBranches || $0.kind != .remoteBranch
             }
         }
-        let revisions = Array(
-            Set((filter.referenceName == nil ? [head] : []) + selectedReferences.map(\.targetCommit))
-        ).sorted()
-        let output = try await git.run(
-            [
-                "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
-                "--topo-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00",
-            ] + revisions, at: root, limit: 128 * 1024)
-        guard output.status == 0 else {
-            throw WorkspaceFailure.unavailable("File history is unavailable.")
+        var targets = Set(selectedReferences.map(\.targetCommit))
+        if filter.referenceName == nil, let headCommit { targets.insert(headCommit) }
+        var revisions = targets.sorted()
+        if let direction = filter.direction {
+            guard let upstream, let headCommit else {
+                throw WorkspaceFailure.unavailable("The selected Git reference is no longer available.")
+            }
+            revisions =
+                direction == .incoming
+                ? [upstream.targetCommit, "^" + headCommit] : [headCommit, "^" + upstream.targetCommit]
+        }
+        var data = Data()
+        if !revisions.isEmpty {
+            let output = try await git.run(
+                [
+                    "log", "--max-count=\(boundedPageLimit + 1)", "--skip=\(pageOffset)",
+                    "--date-order", "--format=%H%x00%ct%x00%s%x00%an%x00%P%x00",
+                ] + revisions + ["--"], at: root, limit: 128 * 1024)
+            guard output.status == 0 else {
+                throw WorkspaceFailure.unavailable("File history is unavailable.")
+            }
+            data = output.data
         }
         let updatedHead = try await Self.headRevision(git, in: root)
         let updatedReferences = try await Self.repositoryReferences(git, in: root)
         guard updatedHead == head,
-            Self.historyRevision(head: updatedHead, references: updatedReferences, filter: filter)
+            Self.historyRevision(
+                head: updatedHead, references: updatedReferences, filter: filter,
+                shallow: try await git.metadataStamp(at: shallowFile))
                 == pageRevision
         else {
             throw WorkspaceFailure.unavailable(
                 "Repository history changed during the scan. Reload to retry.")
         }
-        let fields = output.data.split(separator: 0, omittingEmptySubsequences: false).map {
+        let fields = data.split(separator: 0, omittingEmptySubsequences: false).map {
             String(decoding: $0, as: UTF8.self)
         }
         var commits: [FileCommit] = []
@@ -1110,24 +1159,27 @@ public actor LocalWorkspace: WorkspaceReading {
             headReference: referenceSnapshot.headReference,
             references: referenceSnapshot.references,
             referencesAreLimited: referenceSnapshot.isLimited,
-            headCommit: head)
+            headCommit: headCommit, tracking: tracking)
     }
 
     private static func historyRevision(
         head: String,
         references: (headReference: String?, references: [RepositoryReference], isLimited: Bool),
-        filter: RepositoryHistoryFilter
+        filter: RepositoryHistoryFilter, shallow: StagingSnapshot.IndexStamp?
     ) -> String {
         var hasher = Hasher()
         hasher.combine(head)
-        hasher.combine(references.headReference)
+        hasher.combine(shallow)
+        hasher.combine(references.headReference.map { Data($0.utf8) })
         hasher.combine(references.isLimited)
-        hasher.combine(filter.referenceName)
+        hasher.combine(filter.direction)
+        hasher.combine(filter.referenceName.map { Data($0.utf8) })
         hasher.combine(filter.showsRemoteBranches)
         for reference in references.references {
-            hasher.combine(reference.name)
+            hasher.combine(reference.id)
             hasher.combine(reference.targetCommit)
             hasher.combine(reference.kind.rawValue)
+            hasher.combine(reference.upstream.map { Data($0.utf8) })
         }
         return "\(head):\(String(hasher.finalize(), radix: 16))"
     }
@@ -1136,9 +1188,8 @@ public actor LocalWorkspace: WorkspaceReading {
         let output = try await git.run(["symbolic-ref", "--quiet", "HEAD"], at: root, limit: 4 * 1024)
         if output.status == 1 { return nil }
         guard output.status == 0,
-            let reference = String(data: output.data, encoding: .utf8)?.trimmingCharacters(
-                in: .whitespacesAndNewlines),
-            reference.hasPrefix("refs/heads/"), reference.count <= 4_096
+            output.data.last == 10, let reference = String(data: output.data.dropLast(), encoding: .utf8),
+            RepositoryReferenceKind.localBranch.contains(reference), reference.count <= 4_096
         else { throw WorkspaceFailure.unavailable("Git returned an invalid HEAD reference.") }
         return reference
     }
@@ -1148,57 +1199,83 @@ public actor LocalWorkspace: WorkspaceReading {
     ) {
         let headReference = try await symbolicHeadReference(git, in: root)
         let maximum = RepositoryHistoryPage.maximumReferenceCount
-        let output = try await git.run(
-            [
-                "for-each-ref", "--sort=refname", "--count=\(maximum + 1)",
-                "--format=%(objectname)%00%(*objectname)%00%(refname)%00%(objecttype)%00%(*objecttype)",
-                "refs/heads", "refs/remotes", "refs/tags",
-            ], at: root, limit: 1024 * 1024)
-        guard output.status == 0 else {
-            throw WorkspaceFailure.unavailable("Git references could not be read.")
+        func read(_ names: [String], count: Int) async throws -> [Data] {
+            let output = try await git.run(
+                [
+                    "for-each-ref", "--sort=refname", "--count=\(count)",
+                    "--format=%(objectname)%00%(*objectname)%00%(refname)%00%(objecttype)%00%(*objecttype)%00%(upstream)",
+                ]
+                    + names, at: root, limit: 1024 * 1024)
+            guard output.status == 0 else {
+                throw WorkspaceFailure.unavailable("Git references could not be read.")
+            }
+            return output.data.split(separator: 10)
         }
-        let lines = output.data.split(separator: 10, omittingEmptySubsequences: true)
+        let lines = try await read(["refs/heads", "refs/remotes", "refs/tags"], count: maximum + 1)
         let isLimited = lines.count > maximum
         var references: [RepositoryReference] = []
-        references.reserveCapacity(min(lines.count, maximum))
         for line in lines.prefix(maximum) {
             try Task.checkCancellation()
-            let fields = line.split(separator: 0, omittingEmptySubsequences: false)
-            guard fields.count == 5 else {
-                throw WorkspaceFailure.unavailable("Git returned an invalid reference record.")
-            }
-            let object = String(decoding: fields[0], as: UTF8.self)
-            let peeledObject = String(decoding: fields[1], as: UTF8.self)
-            let name = String(decoding: fields[2], as: UTF8.self)
-            let objectType = String(decoding: fields[3], as: UTF8.self)
-            let peeledType = String(decoding: fields[4], as: UTF8.self)
-            let target: String
-            if objectType == "commit" {
-                target = object
-            } else if objectType == "tag" && peeledType == "commit" {
-                target = peeledObject
-            } else {
-                continue
-            }
-            guard target.count == 40 || target.count == 64, target.allSatisfy(\.isHexDigit) else {
-                throw WorkspaceFailure.unavailable("Git returned an invalid reference target.")
-            }
-            let kind: RepositoryReferenceKind
-            if name.hasPrefix("refs/heads/") {
-                kind = .localBranch
-            } else if name.hasPrefix("refs/remotes/") {
-                kind = .remoteBranch
-            } else if name.hasPrefix("refs/tags/") {
-                kind = .tag
-            } else {
-                throw WorkspaceFailure.unavailable("Git returned an unsupported reference name.")
-            }
-            references.append(RepositoryReference(name: name, targetCommit: target, kind: kind))
+            if let reference = try parseReference(line) { references.append(reference) }
         }
-        guard try await symbolicHeadReference(git, in: root) == headReference else {
+        if isLimited, let headReference {
+            func resolve(_ name: String) async throws -> RepositoryReference? {
+                if let retained = references.first(where: { $0.matches(name) }) { return retained }
+                guard let line = try await read([name], count: 1).first,
+                    let ref = try parseReference(line), ref.matches(name)
+                else { return nil }
+                return ref
+            }
+            if let current = try await resolve(headReference) {
+                var pinned = [current]
+                if let name = current.upstream, let upstream = try await resolve(name),
+                    upstream.id != current.id
+                {
+                    pinned.append(upstream)
+                }
+                let ids = Set(pinned.map(\.id))
+                // The first three labels on a commit are visible before the badge overflow.
+                references =
+                    pinned + references.filter { !ids.contains($0.id) }.prefix(maximum - pinned.count)
+            }
+        }
+        let finalHead = try await symbolicHeadReference(git, in: root)
+        guard finalHead.map({ Data($0.utf8) }) == headReference.map({ Data($0.utf8) }) else {
             throw WorkspaceFailure.unavailable("The current branch changed during the scan. Reload to retry.")
         }
         return (headReference, references, isLimited)
+    }
+
+    private static func parseReference(_ line: Data) throws -> RepositoryReference? {
+        let fields = line.split(separator: 0, omittingEmptySubsequences: false)
+        guard fields.count == 6 else {
+            throw WorkspaceFailure.unavailable("Git returned an invalid reference record.")
+        }
+        let object = String(decoding: fields[0], as: UTF8.self)
+        let peeledObject = String(decoding: fields[1], as: UTF8.self)
+        guard let name = String(data: fields[2], encoding: .utf8),
+            let upstreamName = String(data: fields[5], encoding: .utf8)
+        else {
+            throw WorkspaceFailure.unavailable("Git returned an invalid reference record.")
+        }
+        let objectType = String(decoding: fields[3], as: UTF8.self)
+        let peeledType = String(decoding: fields[4], as: UTF8.self)
+        let target: String
+        if objectType == "commit" {
+            target = object
+        } else if objectType == "tag" && peeledType == "commit" {
+            target = peeledObject
+        } else {
+            return nil
+        }
+        guard target.count == 40 || target.count == 64, target.allSatisfy(\.isHexDigit) else {
+            throw WorkspaceFailure.unavailable("Git returned an invalid reference target.")
+        }
+        guard let kind = RepositoryReferenceKind.allCases.first(where: { $0.contains(name) }) else {
+            throw WorkspaceFailure.unavailable("Git returned an unsupported reference name.")
+        }
+        let upstream = upstreamName.isEmpty ? nil : upstreamName
+        return RepositoryReference(name: name, targetCommit: target, kind: kind, upstream: upstream)
     }
 
     public func branch(in root: URL) async throws -> String {
@@ -1275,8 +1352,9 @@ public actor LocalWorkspace: WorkspaceReading {
                 continue
             }
             let canonicalPath = url.resolvingSymlinksInPath().path
-            if properties.isRegularFile == true, canonicalPath.hasPrefix(prefix) {
-                files.append(ProjectFile(path: String(canonicalPath.dropFirst(prefix.count))))
+            if properties.isRegularFile == true, canonicalPath.utf8.starts(with: prefix.utf8) {
+                let suffix = canonicalPath.utf8.dropFirst(prefix.utf8.count)
+                files.append(ProjectFile(path: String(decoding: suffix, as: UTF8.self)))
             }
             if files.count >= 20_000 {
                 return FileListing(

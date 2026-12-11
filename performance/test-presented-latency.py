@@ -33,11 +33,12 @@ def main():
             str(PERFORMANCE / "PresentedLatencyClock.swift"),
             str(PERFORMANCE / "PresentedLatencyInput.swift"),
             str(PERFORMANCE / "PresentedLatencyState.swift"),
+            str(PERFORMANCE / "PresentedLatencyVisibility.swift"),
             str(PERFORMANCE / "PresentedLatencyWindowIdentity.swift"),
             str(PERFORMANCE / "test-presented-latency-state.swift"), "-o", str(state_test),
         ])
         result = run([str(state_test)])
-        if "9 cases passed" not in result.stdout:
+        if "10 cases passed" not in result.stdout:
             raise AssertionError(f"State regression output missing: {result.stdout}")
 
         run([
@@ -47,6 +48,7 @@ def main():
             str(PERFORMANCE / "PresentedLatencyClock.swift"),
             str(PERFORMANCE / "PresentedLatencyInput.swift"),
             str(PERFORMANCE / "PresentedLatencyState.swift"),
+            str(PERFORMANCE / "PresentedLatencyVisibility.swift"),
             str(PERFORMANCE / "PresentedLatencyWindowIdentity.swift"),
             str(PERFORMANCE / "capture-presented-latency.swift"),
             "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "CoreMedia",

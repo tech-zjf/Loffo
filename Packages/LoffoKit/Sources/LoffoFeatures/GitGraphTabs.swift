@@ -1,4 +1,5 @@
 import LoffoDesignSystem
+import LoffoEditorUI
 import SwiftUI
 
 struct CommitGraphIcon: View {
@@ -35,64 +36,131 @@ struct CommitGraphIcon: View {
     }
 }
 
-struct GitGraphTabs: View {
-    @ObservedObject var model: WorkspaceModel
+struct EditorTabStrip: View, Equatable {
+    let model: WorkspaceModel
+    let side: Bool
+    private let group: EditorTabs
+    private let tabRevision: UUID
+    private let history: WorkspaceModel.HistoryTab
+    private let stagedRow: StagingRow.ID?
+    private let staging: Bool
+    private let focused: Bool
+
+    init(model: WorkspaceModel, side: Bool = false) {
+        self.model = model
+        self.side = side
+        self.group = side ? model.sideTabs : model.tabs
+        self.tabRevision = group.revision
+        self.history = side == model.graphOnSide ? model.historyTab : .closed
+        self.stagedRow = side ? nil : model.staging.selection
+        self.staging = !side && model.staging.active
+        self.focused = model.hasSideGroup && model.focusesSideEditor == side
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.side == rhs.side && lhs.tabRevision == rhs.tabRevision
+            && lhs.history == rhs.history && lhs.staging == rhs.staging && lhs.stagedRow == rhs.stagedRow
+            && lhs.focused == rhs.focused
+    }
+
+    private var graphSelected: Bool { history == .active }
     var body: some View {
         HStack(spacing: 2) {
-            let documentSelected = !model.isGitLogPresented
-            Button {
-                model.showDocumentTab()
-            } label: {
-                Label(
-                    model.displayedDocumentPath.map { ($0 as NSString).lastPathComponent }
-                        ?? L10n.text("Changes"),
-                    systemImage: "doc"
-                )
-                .lineLimit(1).padding(.horizontal, 10).frame(height: 32)
-                .foregroundStyle(documentSelected ? LoffoPalette.text : LoffoPalette.secondary)
-                .background(
-                    documentSelected ? LoffoPalette.selection : .clear,
-                    in: RoundedRectangle(cornerRadius: 6))
-            }
-            .accessibilityAddTraits(documentSelected ? [.isSelected] : [])
-            HStack(spacing: 0) {
-                Button {
-                    model.setGitLogPresented(true)
-                } label: {
-                    HStack(spacing: 5) {
-                        CommitGraphIcon(multicolor: true).frame(width: 15, height: 15)
-                        Text(L10n.text("Git Graph"))
+            HorizontalTabViewport(selection: graphSelected ? nil : group.active) {
+                HStack(spacing: 2) {
+                    ForEach(group.items) { item in
+                        tab(item).modifier(
+                            EditorDropArea(model: model, side: side, before: item.id, tab: true))
                     }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 8)
-                    .frame(height: 32, alignment: .leading)
-                    .foregroundStyle(model.isGitLogPresented ? LoffoPalette.text : LoffoPalette.secondary)
+                    if history != .closed { graphTab }
+                }.font(LoffoTypography.metadata).buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false).frame(height: 27)
+            }.frame(minWidth: 0, maxWidth: .infinity).clipped()
+            if side {
+                tool("rectangle.split.2x1.slash", "Close editor group") { model.closeSideEditor() }
+            } else if graphSelected {
+                tool("rectangle.split.2x1", "Split editor") { model.placeGraph(toSide: true) }
+            } else if staging, let row = stagedRow,
+                let path = model.staging.rows.byID[row]?.path
+            {
+                tool("rectangle.split.2x1", "Split editor") {
+                    model.openEditor(EditorDestination(path: path, kind: .index(row)), toSide: true)
                 }
-                .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
-                .buttonStyle(.plain)
-                Button {
-                    model.setGitLogPresented(false)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(LoffoPalette.secondary)
-                        .frame(width: 24, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.text("Close Git Graph"))
-                .help(L10n.text("Close Git Graph"))
+            } else if let target = group.active {
+                tool("rectangle.split.2x1", "Split editor") { model.openEditor(target, toSide: true) }
             }
-            .padding(.trailing, 2)
-            .frame(minWidth: 124, minHeight: 32, alignment: .leading)
-            .frame(height: 32)
-            .background(
-                model.isGitLogPresented ? LoffoPalette.selection : .clear,
-                in: RoundedRectangle(cornerRadius: 6)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-            Spacer(minLength: 0)
-        }.font(.system(size: 11)).buttonStyle(.plain)
+        }.frame(height: 32).font(LoffoTypography.metadata).buttonStyle(.plain)
             .background(LoffoPalette.sidebarSurface)
+            .overlay(alignment: .bottom) {
+                if focused {
+                    LoffoPalette.accent.opacity(0.55).frame(height: 1).allowsHitTesting(false)
+                }
+            }
+    }
+
+    private func tab(_ item: EditorTabs.Item) -> some View {
+        let active = item.id == group.active && !graphSelected && !staging
+        return HStack(spacing: 0) {
+            Button {
+                model.openEditor(item.id, toSide: side)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: item.id.kind == .source ? "doc" : "doc.text.magnifyingglass")
+                    Text(verbatim: item.id.title).italic(!item.pinned).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: 186)
+                }.padding(.leading, 8).padding(.trailing, 4).frame(height: 27).contentShape(Rectangle())
+            }.simultaneousGesture(TapGesture(count: 2).onEnded { pin(item.id) })
+                .accessibilityIdentifier((side ? "side-tab-" : "tab-") + item.id.path)
+                .accessibilityLabel(Text(verbatim: item.id.title))
+                .accessibilityAddTraits(active ? [.isSelected] : [])
+                .accessibilityAction(named: Text(L10n.text("Keep tab open"))) { pin(item.id) }
+                .help(item.id.path)
+            tool("xmark", "Close tab") { model.closeEditor(item.id, side: side) }
+        }.fixedSize(horizontal: true, vertical: false)
+            .background { if active { SelectedTabMarker() } }
+            .onDrag { model.editorDrag.begin(.tab(item.id, side: side)) }
+            .foregroundStyle(active ? LoffoPalette.text : LoffoPalette.secondary)
+            .background(active ? LoffoPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contextMenu {
+                Button(L10n.text("Keep tab open")) { pin(item.id) }.disabled(item.pinned)
+                if !side {
+                    Button(
+                        L10n.text("Split editor")
+                    ) {
+                        model.openEditor(item.id, toSide: true)
+                    }
+                }
+                Button(L10n.text("Close tab")) { model.closeEditor(item.id, side: side) }
+            }
+    }
+
+    private func pin(_ id: EditorDestination) {
+        if side { model.sideTabs.pin(id) } else { model.tabs.pin(id) }
+    }
+
+    private var graphTab: some View {
+        HStack(spacing: 0) {
+            Button {
+                model.placeGraph(toSide: side)
+            } label: {
+                HStack(spacing: 5) {
+                    CommitGraphIcon(multicolor: true).frame(width: 15, height: 15)
+                    Text(L10n.text("Git Graph"))
+                }.padding(.horizontal, 10).frame(height: 27)
+            }.accessibilityAddTraits(graphSelected ? [.isSelected] : [])
+            tool("xmark", "Close Git Graph") { model.setGitLogPresented(false) }
+        }.frame(minWidth: 124, minHeight: 27)
+            .background(
+                graphSelected ? LoffoPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 6)
+            )
+            .background { if graphSelected { SelectedTabMarker() } }
+            .onDrag { model.editorDrag.begin(.graph) }
+    }
+
+    private func tool(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 10))
+                .frame(width: 24, height: 27).contentShape(Rectangle())
+        }.accessibilityLabel(L10n.text(label)).help(L10n.text(label))
     }
 }

@@ -15,11 +15,13 @@ final class FrameOutput: NSObject, SCStreamOutput {
     let ownerPID: pid_t
     let windowID: UInt32
     let windowFrame: CGRect
+    let permittedSurfaceIDs: Set<UInt32>
     let machClock: PresentedLatencyClock
 
     init(
         state: CaptureState, resetTarget: String, endTarget: String, ownerPID: pid_t,
-        windowID: UInt32, windowFrame: CGRect, machClock: PresentedLatencyClock
+        windowID: UInt32, windowFrame: CGRect, permittedSurfaceIDs: Set<UInt32>,
+        machClock: PresentedLatencyClock
     ) {
         self.state = state
         self.resetTarget = resetTarget
@@ -27,6 +29,7 @@ final class FrameOutput: NSObject, SCStreamOutput {
         self.ownerPID = ownerPID
         self.windowID = windowID
         self.windowFrame = windowFrame
+        self.permittedSurfaceIDs = permittedSurfaceIDs
         self.machClock = machClock
     }
 
@@ -74,8 +77,13 @@ final class FrameOutput: NSObject, SCStreamOutput {
             let targetPID = ownerPID
             let targetWindowID = windowID
             let targetFrame = windowFrame
+            let permittedSurfaceIDs = self.permittedSurfaceIDs
             DispatchQueue.main.async {
-                guard focusedWindowMatches(pid: targetPID, windowID: targetWindowID, frame: targetFrame)
+                guard
+                    focusedWindowMatches(pid: targetPID, windowID: targetWindowID, frame: targetFrame)
+                        && targetWindowIsUnobstructed(
+                            windowID: targetWindowID, frame: targetFrame,
+                            permittedSurfaceIDs: permittedSurfaceIDs)
                 else {
                     return
                 }
@@ -136,6 +144,130 @@ func targetWindowFrameIsUnique(pid: pid_t, windowID: UInt32, expectedFrame: CGRe
     }
     return PresentedLatencyWindowIdentity.uniquelyMatches(
         windowID: windowID, frame: expectedFrame, among: windows)
+}
+
+func titlebarSurfaceIDs(pid: pid_t, documentFrame: CGRect) -> Set<UInt32> {
+    guard
+        let entries = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]],
+        AXIsProcessTrusted()
+    else { return [] }
+    let owned = entries.compactMap { entry -> (id: UInt32, frame: CGRect)? in
+        guard (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+            (entry[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+            let id = entry[kCGWindowNumber as String] as? UInt32,
+            let rawBounds = entry[kCGWindowBounds as String] as? NSDictionary,
+            let frame = CGRect(dictionaryRepresentation: rawBounds)
+        else { return nil }
+        return (id, frame)
+    }
+    guard owned.count >= 2 else { return [] }
+    func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+    func frame(_ element: AXUIElement) -> CGRect? {
+        guard let position = attribute(element, kAXPositionAttribute),
+            CFGetTypeID(position) == AXValueGetTypeID(),
+            let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID()
+        else { return nil }
+        var origin = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &origin),
+            AXValueGetValue(unsafeDowncast(size, to: AXValue.self), .cgSize, &dimensions)
+        else { return nil }
+        return CGRect(origin: origin, size: dimensions)
+    }
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 0.2)
+    guard let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement],
+        let document = windows.first(where: { frame($0)?.equalTo(documentFrame) == true })
+    else { return [] }
+    let buttons = [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute].compactMap {
+        name -> CGRect? in
+        guard let value = attribute(document, name), CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return frame(unsafeDowncast(value, to: AXUIElement.self))
+    }
+    guard buttons.count == 3 else { return [] }
+    let left = buttons.map(\.minX).min()
+    let top = buttons.map(\.minY).min()
+    let right = buttons.map(\.maxX).max()
+    let bottom = buttons.map(\.maxY).max()
+    guard let left, let top, let right, let bottom else { return [] }
+    let cluster = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    return Set(
+        owned.compactMap { surface in
+            guard surface.frame != documentFrame, documentFrame.contains(surface.frame),
+                surface.frame.contains(cluster),
+                cluster.insetBy(dx: -5, dy: -5).contains(surface.frame)
+            else { return nil }
+            return surface.id
+        })
+}
+
+func targetWindowIsUnobstructed(
+    windowID: UInt32, frame targetFrame: CGRect, permittedSurfaceIDs: Set<UInt32>
+) -> Bool {
+    guard
+        let entries = CGWindowListCopyWindowInfo(
+            [.optionOnScreenAboveWindow, .excludeDesktopElements], windowID)
+            as? [[String: Any]]
+    else { return false }
+    let windows = entries.compactMap { entry -> PresentedLatencySurface? in
+        guard let id = entry[kCGWindowNumber as String] as? UInt32,
+            let rawBounds = entry[kCGWindowBounds as String] as? NSDictionary,
+            let bounds = CGRect(dictionaryRepresentation: rawBounds)
+        else { return nil }
+        let alpha = (entry[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+        return PresentedLatencySurface(windowID: id, frame: bounds, alpha: alpha)
+    }
+    // Fail closed if a WindowServer entry can't be parsed. Invisible windows don't occlude content.
+    guard windows.count == entries.count else { return false }
+    var permitted = permittedSurfaceIDs
+    while let obstruction = PresentedLatencyVisibility.firstObstruction(
+        targetFrame: targetFrame, windowsAboveTarget: windows, permittedSurfaceIDs: permitted)
+    {
+        guard
+            let blocked = entries.first(where: {
+                ($0[kCGWindowNumber as String] as? UInt32) == obstruction
+            })
+        else { return false }
+        guard isSafeDockBackdrop(blocked, targetFrame: targetFrame) else { return false }
+        permitted.insert(obstruction)
+    }
+    return true
+}
+
+func isSafeDockBackdrop(_ entry: [String: Any], targetFrame: CGRect) -> Bool {
+    guard
+        let dockPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+            .first?.processIdentifier,
+        (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == dockPID,
+        (entry[kCGWindowLayer as String] as? NSNumber)?.intValue == 20,
+        let rawBounds = entry[kCGWindowBounds as String] as? NSDictionary,
+        let backdrop = CGRect(dictionaryRepresentation: rawBounds)
+    else { return false }
+    return NSScreen.screens.contains { screen in
+        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32
+        else { return false }
+        let frame = CGDisplayBounds(displayID)
+        let cocoaFrame = screen.frame
+        let visible = CGRect(
+            x: frame.minX + screen.visibleFrame.minX - cocoaFrame.minX,
+            y: frame.minY + cocoaFrame.maxY - screen.visibleFrame.maxY,
+            width: screen.visibleFrame.width,
+            height: screen.visibleFrame.height)
+        return approximatelyEqual(frame, backdrop) && !approximatelyEqual(frame, visible)
+            && visible.contains(targetFrame)
+    }
+}
+
+func approximatelyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+    abs(lhs.minX - rhs.minX) <= 1 && abs(lhs.minY - rhs.minY) <= 1
+        && abs(lhs.width - rhs.width) <= 1 && abs(lhs.height - rhs.height) <= 1
 }
 
 func postCommandKey(_ keyCode: UInt16) {
@@ -213,7 +345,10 @@ private func keyTapCallback(
     return Unmanaged.passUnretained(event)
 }
 
-func runEventTapLoop(for seconds: Double, ownerPID: pid_t) throws {
+func runEventTapLoop(
+    for seconds: Double, ownerPID: pid_t, windowID: UInt32, windowFrame: CGRect,
+    permittedSurfaceIDs: Set<UInt32>
+) throws {
     let deadline = Date().addingTimeInterval(seconds)
     while Date() < deadline {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID else {
@@ -222,6 +357,17 @@ func runEventTapLoop(for seconds: Double, ownerPID: pid_t) throws {
                 userInfo: [
                     NSLocalizedDescriptionKey:
                         "Target application lost keyboard focus during capture; discard this run"
+                ])
+        }
+        guard targetWindowFrameIsUnique(pid: ownerPID, windowID: windowID, expectedFrame: windowFrame),
+            targetWindowIsUnobstructed(
+                windowID: windowID, frame: windowFrame, permittedSurfaceIDs: permittedSurfaceIDs)
+        else {
+            throw NSError(
+                domain: "PresentedLatency", code: 10,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Target window became covered or changed identity during capture; discard this run"
                 ])
         }
         _ = CFRunLoopRunInMode(.defaultMode, 0.05, true)
@@ -262,6 +408,19 @@ struct PresentedLatencyCapture {
                 userInfo: [
                     NSLocalizedDescriptionKey:
                         "Target window must exist, be on screen and belong to the frontmost application"
+                ])
+        }
+
+        let permittedSurfaceIDs = titlebarSurfaceIDs(pid: ownerPID, documentFrame: window.frame)
+        guard
+            targetWindowIsUnobstructed(
+                windowID: window.windowID, frame: window.frame, permittedSurfaceIDs: permittedSurfaceIDs)
+        else {
+            throw NSError(
+                domain: "PresentedLatency", code: 10,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "Target window is covered by another on-screen window; move it into view and retry"
                 ])
         }
 
@@ -319,7 +478,7 @@ struct PresentedLatencyCapture {
         let output = FrameOutput(
             state: state, resetTarget: arguments.resetTarget, endTarget: arguments.target,
             ownerPID: ownerPID, windowID: window.windowID, windowFrame: window.frame,
-            machClock: machClock)
+            permittedSurfaceIDs: permittedSurfaceIDs, machClock: machClock)
         try stream.addStreamOutput(
             output, type: .screen,
             sampleHandlerQueue: DispatchQueue(label: "loffo.presented-latency.frames"))
@@ -328,7 +487,9 @@ struct PresentedLatencyCapture {
         fputs(
             "Capturing window \(arguments.windowID); automated Command+Up/Down cycles will start when the top line is visible. No keystroke text or image data is saved.\n",
             stderr)
-        try runEventTapLoop(for: arguments.seconds, ownerPID: ownerPID)
+        try runEventTapLoop(
+            for: arguments.seconds, ownerPID: ownerPID, windowID: window.windowID,
+            windowFrame: window.frame, permittedSurfaceIDs: permittedSurfaceIDs)
         let captureEndedAt = DispatchTime.now().uptimeNanoseconds
         try await stream.stopCapture()
         let captureDuration = captureEndedAt - captureStartedAt

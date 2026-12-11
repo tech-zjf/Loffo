@@ -14,6 +14,24 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 | LoffoEditorUI | Draw text and diff decorations in AppKit and TextKit 2, manage selection and restore the reading position. |
 | LoffoFeatures | Own the workspace state, navigation, review and preview lifecycles for each window. |
 
+## Editor groups and tabs
+
+Each workspace owns a primary tab group and an optional companion group. A file tab
+identifies the relative path by its original UTF-8 bytes. A historical patch also
+identifies the commit and comparison parent. Each group has one replaceable preview.
+A pinned tab keeps its identity and a small reading bookmark. Inactive tabs own no
+TextKit view, file subscription, decoder or parser. Reopening a file reads its current
+version through the workspace services.
+
+A main workspace document session and an optional companion serve the window. The
+companion reader shares the window’s read admission and the application’s
+versioned preview and syntax caches. Closing the group cancels its subscription.
+Historical patches use the same editor surface and compare immutable Git objects.
+Refreshing the graph on return preserves loaded pages when the revision still matches.
+The interaction follows the preview and editor-group conventions described by
+[VS Code](https://code.visualstudio.com/docs/editing/getting-started/userinterface#_preview-mode)
+and [Zed](https://zed.dev/docs/reference/all-settings#preview-tabs).
+
 ## Language support
 
 | Change | Location |
@@ -35,10 +53,12 @@ Workspace providers expose focused capabilities for root identity, file catalogs
 - `RepositoryHistorySession` owns commit paging and graph projection.
 - `FileTreeSession` owns the current immutable tree snapshot, completeness and stable tree revision.
 - `StagingSession` owns the read-only HEAD/index and index/worktree rows, selected comparison and its split projection in each window.
+- `WorkspaceComparisonSession` owns the selected baseline revision, comparison freshness token, confirmed document generation, revision-validated baseline loading/caching, and cancellable ordinary-Diff worker. The worker retains its baseline lease until execution exits; invalidating the session cancels it.
+- `WorkspaceOpenSession` owns one window's initial-open task and epoch-scoped changes observed during the first listing, including bounded structural restarts and content-change follow-up decisions.
 - `RepositoryChangesSession` owns the immutable Changes snapshot, per-file review marks and their revision.
 - `WorkspaceObservationSession` owns the window's workspace, repository-file and selected-file leases, readiness, retry and cancellation.
 
-`WorkspaceModel` mirrors session updates to preserve existing view observation, retains root identity validation and cross-session Diff invalidation where workspace epochs are owned. Keep these boundaries when extracting other flows: a child session may own its work and canonical state, but it must receive explicit validation callbacks and must not copy root identity or become a generic service facade.
+`WorkspaceModel` mirrors session updates to preserve existing view observation, retains root identity validation, presentation orchestration and cross-session invalidation where workspace epochs are owned. `WorkspaceComparisonSession` receives focused reader and Diff capabilities and validates its per-request callback after asynchronous boundaries; it does not own workspace identity or publish UI state. Keep these boundaries when extracting other flows: a child session may own its work and canonical state, but it must receive explicit validation callbacks and must not copy root identity or become a generic service facade.
 
 `WorkAdmission.acquire(bytes:)` returns a unique reference `WorkPermit`. Keep that permit for the exact lifetime of the admitted work or resident allocation, then call `release()` on it. Do not reconstruct release amounts at cleanup sites: permits bind release to the original reservation, explicit release is idempotent, and dropping the last permit reference also returns its reservation. Detached or queued work must retain the permit until its worker actually exits.
 

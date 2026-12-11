@@ -7,6 +7,7 @@ import LoffoDomain
     private var workspaceLeases: [any ObservationLease] = []
     private var repositoryFileLeases: [URL: any ObservationLease] = [:]
     private var repositoryFileGenerations: [URL: UUID] = [:]
+    private var companion: (id: UUID, lease: any ObservationLease)?
     private var selectedFileLease: (any ObservationLease)?
     private var rootTemporarilyUnavailable = false
     private var generation = UUID()
@@ -16,7 +17,7 @@ import LoffoDomain
         !rootTemporarilyUnavailable && !workspaceLeases.isEmpty
             && workspaceLeases.allSatisfy(\.isActive)
             && repositoryFileLeases.values.allSatisfy(\.isActive)
-            && (selectedFileLease?.isActive ?? true)
+            && (selectedFileLease?.isActive ?? true) && (companion?.lease.isActive ?? true)
     }
 
     init(observer: any FileObserving) {
@@ -108,22 +109,38 @@ import LoffoDomain
         rootTemporarilyUnavailable = false
     }
 
+    func trackCompanion(_ lease: any ObservationLease, id: UUID) {
+        companion?.lease.cancel()
+        companion = (id, lease)
+    }
+
+    func clearCompanion(_ id: UUID) {
+        if companion?.id == id { companion = nil }
+    }
+
     func retryAll() async {
+        await companion?.lease.retry()
         for lease in workspaceLeases { await lease.retry() }
         for lease in repositoryFileLeases.values { await lease.retry() }
         await selectedFileLease?.retry()
     }
 
+    func clearSelectedFile() {
+        selectedFileGeneration = UUID()
+        selectedFileLease?.cancel()
+        selectedFileLease = nil
+    }
+
     func cancelAll() {
         generation = UUID()
-        selectedFileGeneration = UUID()
+        companion?.lease.cancel()
+        companion = nil
+        clearSelectedFile()
         for lease in workspaceLeases { lease.cancel() }
         workspaceLeases = []
         for lease in repositoryFileLeases.values { lease.cancel() }
         repositoryFileLeases = [:]
         repositoryFileGenerations = [:]
-        selectedFileLease?.cancel()
-        selectedFileLease = nil
         rootTemporarilyUnavailable = false
     }
 }

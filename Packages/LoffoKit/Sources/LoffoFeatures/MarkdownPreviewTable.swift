@@ -2,20 +2,79 @@ import AppKit
 import LoffoDesignSystem
 import LoffoDomain
 import LoffoEditorUI
+import LoffoProcessing
 import SwiftUI
+
+extension EnvironmentValues {
+    private static let defaultTableAdmission = WorkAdmission()
+    @Entry var markdownTableAdmission = EnvironmentValues.defaultTableAdmission
+}
+
+@MainActor private final class MarkdownTableMeasurement: ObservableObject {
+    @Published private(set) var columns: MarkdownTableColumns
+    private var finished = false
+
+    init(_ table: MarkdownTable) { columns = MarkdownTableColumns(table: table) }
+
+    func refine(_ table: MarkdownTable, admission: WorkAdmission) async {
+        guard !finished, table.rows.count > MarkdownTableView.inlineRowLimit else { return }
+        let sampled = columns
+        let fonts = MarkdownCodeWidths()
+        do {
+            let result = try await admission.run(bytes: MarkdownPreviewLimits.maximumSourceBytes) {
+                try sampled.refined(for: table, fonts: fonts)
+            }
+            try Task.checkCancellation()
+            finished = true
+            if columns.minimum != result.minimum { columns = result }
+        } catch is CancellationError {
+            return
+        } catch {
+            assertionFailure("Unexpected table width calculation failure: \(error)")
+        }
+    }
+}
 
 struct MarkdownTableView: View {
     let table: MarkdownTable
 
+    @Environment(\.markdownTableAdmission) private var admission
+    @StateObject private var measurement: MarkdownTableMeasurement
+
+    init(table: MarkdownTable) {
+        self.table = table
+        _measurement = StateObject(wrappedValue: MarkdownTableMeasurement(table))
+    }
+
     var body: some View {
-        let columns = MarkdownTableColumns(table: table)
-        LoffoScrollView(axes: .horizontal) {
-            content(columns: columns).containerRelativeFrame(.horizontal) { viewport, _ in
-                max(viewport, columns.minimumWidth)
+        let columns = measurement.columns
+        Group {
+            if table.rows.count > Self.inlineRowLimit {
+                LoffoScrollView(axes: [.horizontal, .vertical]) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(0...table.rows.count, id: \.self) { index in
+                            row(index, columns: columns)
+                        }
+                    }
+                    .containerRelativeFrame(.horizontal) { width, _ in max(width, columns.minimumWidth) }
+                }
+                .frame(height: 400)
+                .loffoScrollCornerClearance(9, edges: [.horizontal, .vertical])
+                .accessibilityIdentifier("markdown-table-scroll")
+            } else {
+                LoffoScrollView(axes: .horizontal) {
+                    VStack(spacing: 0) {
+                        ForEach(0...table.rows.count, id: \.self) { index in
+                            row(index, columns: columns)
+                        }
+                    }
+                    .containerRelativeFrame(.horizontal) { width, _ in max(width, columns.minimumWidth) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .loffoScrollCornerClearance(9, edges: .horizontal)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .loffoScrollCornerClearance(9, edges: .horizontal)
+        .task { await measurement.refine(table, admission: admission) }
         .clipShape(.rect(cornerRadius: 9))
         .overlay {
             RoundedRectangle(cornerRadius: 9).strokeBorder(MarkdownPreviewPalette.color(0xE5E6EB))
@@ -23,37 +82,37 @@ struct MarkdownTableView: View {
         }
     }
 
-    private func content(columns: MarkdownTableColumns) -> some View {
-        MarkdownTableGrid(metrics: columns) {
-            let rows = [table.header] + table.rows
-            ForEach(rows.indices, id: \.self) { row in
-                ForEach(rows[row].indices, id: \.self) { column in
-                    let alignment = cellAlignment(column)
-                    MarkdownInlineText(
-                        content: rows[row][column], typography: .table(heading: row == 0),
-                        alignment: alignment
-                    )
-                    .frame(
-                        maxWidth: .infinity,
-                        alignment: frameAlignment(alignment)
-                    )
-                    .padding(.horizontal, 14).padding(.vertical, row == 0 ? 11 : 12)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .background(background(row))
-                    .overlay(alignment: .trailing) {
-                        if column + 1 < table.header.count {
-                            Rectangle().fill(MarkdownPreviewPalette.color(0xF0F0F3)).frame(width: 1)
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if row + 1 < rows.count {
-                            Rectangle().fill(MarkdownPreviewPalette.color(row == 0 ? 0xE5E6EB : 0xEEEEF2))
-                                .frame(height: 1)
-                        }
-                    }
-                    .accessibilityAddTraits(row == 0 ? .isHeader : [])
+    // Keep ordinary tables inline. Long tables own a bounded viewport in the document.
+    nonisolated static let inlineRowLimit = 16
 
+    private func row(_ row: Int, columns: MarkdownTableColumns) -> some View {
+        let cells = row == 0 ? table.header : table.rows[row - 1]
+        return MarkdownTableRow(metrics: columns) {
+            ForEach(cells.indices, id: \.self) { column in
+                let alignment = cellAlignment(column)
+                MarkdownInlineText(
+                    content: cells[column], typography: .table(heading: row == 0),
+                    alignment: alignment
+                )
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: frameAlignment(alignment)
+                )
+                .padding(.horizontal, 14).padding(.vertical, row == 0 ? 11 : 12)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(background(row))
+                .overlay(alignment: .trailing) {
+                    if column + 1 < table.header.count {
+                        Rectangle().fill(MarkdownPreviewPalette.color(0xF0F0F3)).frame(width: 1)
+                    }
                 }
+                .overlay(alignment: .bottom) {
+                    if row < table.rows.count {
+                        Rectangle().fill(MarkdownPreviewPalette.color(row == 0 ? 0xE5E6EB : 0xEEEEF2))
+                            .frame(height: 1)
+                    }
+                }
+                .accessibilityAddTraits(row == 0 ? .isHeader : [])
             }
         }
     }
@@ -81,9 +140,8 @@ struct MarkdownTableView: View {
     }
 }
 
-/// Headers and code spans remain unbroken. Ordinary cell prose may wrap, while the entire
-/// table scrolls once those per-column minima no longer fit the preview.
-private struct MarkdownTableColumns {
+/// Sample preferred prose widths. Headers and inline code still set the minimum for their entire column.
+struct MarkdownTableColumns: Sendable {
     var preferred: [CGFloat]
     var minimum: [CGFloat]
     var minimumWidth: CGFloat { minimum.reduce(0, +) }
@@ -91,7 +149,9 @@ private struct MarkdownTableColumns {
     @MainActor init(table: MarkdownTable) {
         preferred = Array(repeating: 40, count: table.header.count)
         minimum = Array(repeating: 116, count: table.header.count)
-        for (rowIndex, row) in ([table.header] + table.rows).enumerated() {
+        for (rowIndex, row) in ([table.header] + table.rows.prefix(MarkdownTableView.inlineRowLimit))
+            .enumerated()
+        {
             let typography = MarkdownPreviewTypography.table(heading: rowIndex == 0)
             for (column, content) in row.enumerated() where column < preferred.count {
                 let full = ceil(typography.attributed(content).size().width) + 30
@@ -103,6 +163,32 @@ private struct MarkdownTableColumns {
                 }
             }
         }
+    }
+
+    func refined(for table: MarkdownTable, fonts: MarkdownCodeWidths) throws -> Self {
+        var result = self
+        var longest = Array(repeating: [UInt8: MarkdownInline](), count: minimum.count)
+        for row in table.rows.dropFirst(MarkdownTableView.inlineRowLimit) {
+            try Task.checkCancellation()
+            for (column, cell) in row.enumerated() where minimum.indices.contains(column) {
+                for code in cell where code.styles.contains(.code) {
+                    let style = fonts.index(code.styles)
+                    if code.text.utf8.allSatisfy({ (32...126).contains($0) }) {
+                        if code.text.utf8.count > (longest[column][style]?.text.utf8.count ?? 0) {
+                            longest[column][style] = code
+                        }
+                    } else {
+                        result.minimum[column] = max(result.minimum[column], fonts.width(code))
+                    }
+                }
+            }
+        }
+        for (column, styles) in longest.enumerated() {
+            for code in styles.values {
+                result.minimum[column] = max(result.minimum[column], fonts.width(code))
+            }
+        }
+        return result
     }
 
     func widths(_ proposed: CGFloat?) -> [CGFloat] {
@@ -120,44 +206,61 @@ private struct MarkdownTableColumns {
     }
 }
 
-/// Shared widths and row heights keep headers and wrapped cells in one scrolling grid.
-private struct MarkdownTableGrid: Layout {
+/// Cache the visible row's measurement across size and placement at the same width.
+private struct MarkdownTableRow: Layout {
     let metrics: MarkdownTableColumns
-    private var columns: Int { metrics.preferred.count }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let widths = metrics.widths(proposal.width)
-        guard !widths.isEmpty else { return .zero }
+    struct Cache {
+        var widths: [CGFloat] = []
         var height: CGFloat = 0
-        for start in stride(from: 0, to: subviews.count, by: columns) {
-            height +=
-                (start..<min(start + columns, subviews.count)).map {
-                    subviews[$0].sizeThatFits(ProposedViewSize(width: widths[$0 % columns], height: nil))
-                        .height
+    }
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let widths = metrics.widths(proposal.width)
+        if cache.widths != widths {
+            cache.widths = widths
+            cache.height =
+                zip(subviews, widths).map { view, width in
+                    view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
                 }.max() ?? 0
         }
-        return CGSize(width: widths.reduce(0, +), height: height)
+        return CGSize(width: widths.reduce(0, +), height: cache.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let widths = metrics.widths(bounds.width)
-        guard !widths.isEmpty else { return }
-        var y = bounds.minY
-        for start in stride(from: 0, to: subviews.count, by: columns) {
-            let indices = start..<min(start + columns, subviews.count)
-            let height =
-                indices.map {
-                    subviews[$0].sizeThatFits(ProposedViewSize(width: widths[$0 % columns], height: nil))
-                        .height
-                }.max() ?? 0
-            var x = bounds.minX
-            for index in indices {
-                let width = widths[index % columns]
-                subviews[index].place(
-                    at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: height))
-                x += width
-            }
-            y += height
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache)
+    {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, metrics.widths(bounds.width)) {
+            view.place(
+                at: CGPoint(x: x, y: bounds.minY),
+                proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width
         }
+    }
+}
+
+// Resolve the four AppKit font variants once on the UI actor. Core Text can shape the
+// offscreen spans on a bounded worker without creating views or text attachments.
+struct MarkdownCodeWidths: Sendable {
+    private let fonts: [InlineCodeWidth]
+
+    @MainActor init() {
+        let typography = MarkdownPreviewTypography.table(heading: false)
+        let size = typography.codeSize ?? typography.size * 0.84
+        fonts = (0..<4).map { index in
+            var styles: MarkdownInlineStyle = .code
+            if index & 1 != 0 { styles.insert(.strong) }
+            if index & 2 != 0 { styles.insert(.emphasis) }
+            return InlineCodeWidth(font: typography.runFont(styles: styles), size: size)
+        }
+    }
+
+    func index(_ styles: MarkdownInlineStyle) -> UInt8 {
+        (styles.contains(.strong) ? 1 : 0)
+            + (styles.contains(.emphasis) || styles.contains(.imageAlternative) ? 2 : 0)
+    }
+
+    func width(_ inline: MarkdownInline) -> CGFloat {
+        ceil(fonts[Int(index(inline.styles))].measure(inline.text)) + 30
     }
 }

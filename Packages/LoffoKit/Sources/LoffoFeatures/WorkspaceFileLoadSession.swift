@@ -17,12 +17,19 @@ import LoffoProcessing
 
     init(
         workspace: any WorkspaceReading, videoProvider: (any VideoPreviewProviding)?,
-        appAdmission: WorkAdmission
+        appAdmission: WorkAdmission,
+        windowAdmission: WorkAdmission = WorkAdmission(maximumJobs: 2, maximumBytes: 2)
     ) {
         self.workspace = workspace
         self.videoProvider = videoProvider
-        self.windowAdmission = WorkAdmission(maximumJobs: 2, maximumBytes: 2)
+        self.windowAdmission = windowAdmission
         self.appAdmission = appAdmission
+    }
+
+    func sibling() -> WorkspaceFileLoadSession {
+        WorkspaceFileLoadSession(
+            workspace: workspace, videoProvider: videoProvider, appAdmission: appAdmission,
+            windowAdmission: windowAdmission)
     }
 
     func readText(

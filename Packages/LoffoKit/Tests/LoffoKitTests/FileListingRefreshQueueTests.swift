@@ -57,3 +57,44 @@ import Testing
     queue.clear()
     #expect(queue.pending == nil)
 }
+
+@Test @MainActor func listingSessionDrainsARefreshQueuedWhileItsWorkerIsRunning() async {
+    let session = WorkspaceListingSession()
+    session.enqueue(immediate: true, initialListing: nil, full: true, supersedeActive: false)
+    var processed = 0
+    var finished = false
+
+    session.startWorker(
+        isVisible: { true },
+        run: { workerID in
+            while let work = await session.nextRequest(
+                workerID: workerID, epochIsCurrent: { true }, isVisible: { true })
+            {
+                processed += 1
+                session.finishRequest(workerID: workerID)
+                if processed == 1 {
+                    session.enqueue(immediate: true, initialListing: nil, full: true, supersedeActive: false)
+                }
+                #expect(work.request.immediate)
+            }
+        }, onFinish: { finished = true })
+
+    for _ in 0..<100 where !finished { await Task.yield() }
+
+    #expect(finished)
+    #expect(processed == 2)
+    #expect(!session.isRunning)
+    #expect(!session.hasPendingWork)
+}
+
+@Test @MainActor func listingSessionCancellationDropsPendingRefreshesAndInvalidatesGeneration() {
+    let session = WorkspaceListingSession()
+    let generation = session.generation
+    session.enqueue(immediate: false, initialListing: nil, full: false, supersedeActive: false)
+
+    session.cancel()
+
+    #expect(session.generation != generation)
+    #expect(!session.isRunning)
+    #expect(!session.hasPendingWork)
+}

@@ -5,6 +5,17 @@ import LoffoProcessing
 import OSLog
 import SwiftUI
 
+private enum EditorFocusAction: EnvironmentKey {
+    static let defaultValue: (@MainActor @Sendable () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    public var loffoEditorFocused: (@MainActor @Sendable () -> Void)? {
+        get { self[EditorFocusAction.self] }
+        set { self[EditorFocusAction.self] = newValue }
+    }
+}
+
 public struct CodeEditor: NSViewRepresentable {
     public let presentation: CodePresentation
     public let navigation: CodeNavigation?
@@ -14,13 +25,16 @@ public struct CodeEditor: NSViewRepresentable {
     public let diffSide: CodeDiffSide?
     public let viewportLink: LinkedEditorViewport?
     public let processingAdmission: WorkAdmission
+    private let onDisplayChange: (@MainActor (UUID, UUID?) -> Void)?
     public let editorContentIndexCache: EditorContentIndexCache?
     public init(
         presentation: CodePresentation, navigation: CodeNavigation? = nil, accessibilityName: String = "Code",
         syntaxTheme: EditorSyntaxTheme = .standard, diffSide: CodeDiffSide? = nil,
         viewportLink: LinkedEditorViewport? = nil, processingAdmission: WorkAdmission = WorkAdmission(),
-        editorContentIndexCache: EditorContentIndexCache? = nil, readingSession: EditorReadingSession? = nil
+        editorContentIndexCache: EditorContentIndexCache? = nil, readingSession: EditorReadingSession? = nil,
+        onDisplayChange: (@MainActor (UUID, UUID?) -> Void)? = nil
     ) {
+        self.onDisplayChange = onDisplayChange
         self.readingSession = readingSession
         self.presentation = presentation
         self.navigation = navigation
@@ -67,6 +81,7 @@ public struct CodeEditor: NSViewRepresentable {
         scroll.documentView = text
         let surface = EditorSurface(scroll: scroll, gutterWidth: Self.gutterWidth(diffSide))
         surface.diffSide = diffSide
+        context.coordinator.onDisplayChange = onDisplayChange
         context.coordinator.readingSession = readingSession
         context.coordinator.connect(text, surface: surface, diffSide: diffSide, viewportLink: viewportLink)
         return surface
@@ -76,6 +91,7 @@ public struct CodeEditor: NSViewRepresentable {
     }
     public func updateNSView(_ view: NSView, context: Context) {
         (view as? EditorSurface)?.scrollBehavior.trackInsets = context.environment.loffoScrollTrackInsets
+        context.coordinator.textView?.onFocus = context.environment.loffoEditorFocused
         context.coordinator.name(accessibilityName)
         context.coordinator.link(diffSide: diffSide, viewportLink: viewportLink)
         context.coordinator.submit(presentation, theme: syntaxTheme)
@@ -89,7 +105,7 @@ public struct CodeEditor: NSViewRepresentable {
     @MainActor public final class Coordinator {
         private let processingAdmission: WorkAdmission
         private let contentIndexCache: EditorContentIndexCache
-        private weak var textView: TrackingTextView?
+        fileprivate weak var textView: TrackingTextView?
         private weak var scrollView: NSScrollView?
         private weak var ruler: LineGutter?
         private weak var surface: EditorSurface?
@@ -104,10 +120,13 @@ public struct CodeEditor: NSViewRepresentable {
         private var latestRequestedID: UUID?
         private var syntaxTheme = EditorSyntaxTheme.standard
         fileprivate var readingSession: EditorReadingSession?
+        private let displayOwner = UUID()
+        fileprivate var onDisplayChange: (@MainActor (UUID, UUID?) -> Void)?
         private var applying = false
         private var preparationTask: Task<Void, Never>?
         private var preparationID = UUID()
         private var decorating = false
+        private var replacingText = false
         private var decoratedRange: NSRange?
         private var pendingNavigation: CodeNavigation?
         private var lastNavigation: UUID?
@@ -287,6 +306,14 @@ public struct CodeEditor: NSViewRepresentable {
                         self.decoratedRange = nil
                         self.decorate()
                     }
+                    if let onDisplayChange = self.onDisplayChange, let text = self.textView {
+                        let id = next.id
+                        text.afterVisibleDraw = { [weak self] in
+                            guard let self, self.current?.id == id else { return }
+                            onDisplayChange(self.displayOwner, id)
+                        }
+                        text.needsDisplay = true
+                    }
                     if let savedPosition {
                         self.readingSession?.position = nil
                         self.lastNavigation = savedPosition.navigationID
@@ -330,6 +357,7 @@ public struct CodeEditor: NSViewRepresentable {
             }
             // Establish the document extent before changing the text storage. Otherwise TextKit
             // may lay out every paragraph while the document still has its old viewport-sized frame.
+            replacingText = true
             ruler?.lineCount = starts.count
             surface?.updateDocumentHeight()
             storage.beginEditing()
@@ -355,6 +383,7 @@ public struct CodeEditor: NSViewRepresentable {
             current = next
             syntaxIndex = index
             lineStarts = starts
+            replacingText = false
             decoratedRange = nil
             relocatedLine = nil
             text.needsDisplay = true
@@ -403,7 +432,7 @@ public struct CodeEditor: NSViewRepresentable {
             _ = manager.textViewportLayoutController.relocateViewport(to: location)
         }
         private func decorate() {
-            guard !decorating else { return }
+            guard !decorating, !replacingText else { return }
             decorating = true
             defer { decorating = false }
             guard let text = textView, current != nil, let scroll = scrollView,
@@ -418,7 +447,9 @@ public struct CodeEditor: NSViewRepresentable {
             let next = min(lineStarts.count, Int(bottom / LoffoMetrics.line) + 2)
             let start = lineStarts[first]
             let end = next < lineStarts.count ? lineStarts[next] : storage.length
-            let visible = NSRange(location: max(0, start), length: max(0, end - start))
+            let lower = min(max(0, start), storage.length)
+            let upper = min(max(lower, end), storage.length)
+            let visible = NSRange(location: lower, length: upper - lower)
             guard decoratedRange != visible else { return }
             var dirty = [visible]
             if let previous = decoratedRange {
@@ -464,7 +495,8 @@ public struct CodeEditor: NSViewRepresentable {
                 let hasSource =
                     rows.flatMap { $0.indices.contains(anchor.line) ? $0[anchor.line].line : nil } != nil
                 readingSession.position = EditorReadingSession.Position(
-                    text: current.text, contentID: current.readingContentID ?? current.id,
+                    text: readingSession.retainsSourceForMapping ? current.text : nil,
+                    contentID: current.readingContentID ?? current.id,
                     anchor: anchor, hasSourceLine: hasSource, horizontalOffset: origin.x,
                     selection: textView.selectedRange(),
                     hadFocus: textView.window?.firstResponder === textView || textView.focusedWhenDetached,
@@ -488,6 +520,9 @@ public struct CodeEditor: NSViewRepresentable {
             latestRequestedID = nil
             pendingNavigation = nil
             lastNavigation = nil
+            textView?.afterVisibleDraw = nil
+            onDisplayChange?(displayOwner, nil)
+            onDisplayChange = nil
             textView?.selectionEnded = nil
             textView = nil
             scrollView = nil
@@ -510,6 +545,16 @@ public struct CodeEditor: NSViewRepresentable {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    var afterVisibleDraw: (() -> Void)?
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let notify = afterVisibleDraw, dirtyRect.intersects(visibleRect),
+            window?.isVisible == true, !isHiddenOrHasHiddenAncestor
+        else { return }
+        afterVisibleDraw = nil
+        notify()
+    }
+
     var isTrackingSelection = false
     var diffDisplay: (rows: [PresentedLine], lineStarts: [Int])?
     override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
@@ -525,8 +570,16 @@ public struct CodeEditor: NSViewRepresentable {
         }
         return pboard.setString(copied, forType: .string)
     }
+    var onFocus: (@MainActor @Sendable () -> Void)?
+    override func becomeFirstResponder() -> Bool {
+        let focused = super.becomeFirstResponder()
+        if focused { onFocus?() }
+        return focused
+    }
+
     var selectionEnded: (() -> Void)?
     override func mouseDown(with event: NSEvent) {
+        onFocus?()
         isTrackingSelection = true
         super.mouseDown(with: event)
         isTrackingSelection = false

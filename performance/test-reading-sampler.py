@@ -184,6 +184,61 @@ class ReadingSamplerTests(unittest.TestCase):
         self.assertIn("Dock", sampler.visibility_issue(
             state, 3, [1, 2, 3, 4, 5], allow_document_cohort=True))
 
+    def test_activation_trace_rejects_a_transient_foreground_change(self):
+        trace = [dict(type="ready", frontmostPID=123, uptimeSeconds=10.0),
+                 dict(type="activation", pid=456, uptimeSeconds=20.0),
+                 dict(type="activation", pid=123, uptimeSeconds=20.2)]
+        result = sampler.activation_watch_result(trace, 123)
+        self.assertEqual(result["status"], "foreground-changed")
+        self.assertEqual(result["otherForegroundPIDs"], [456])
+
+    def test_activation_trace_rejects_an_unbound_or_incomplete_event(self):
+        for trace in ([], [dict(type="ready", frontmostPID=456, uptimeSeconds=10.0)],
+                      [dict(type="ready", frontmostPID=123, uptimeSeconds=10.0),
+                       dict(type="activation", pid=456)]):
+            with self.subTest(trace=trace), self.assertRaises(ValueError):
+                sampler.activation_watch_result(trace, 123)
+
+    def test_activation_trace_rejects_non_object_and_out_of_order_events(self):
+        for trace in (["ready"],
+                      [dict(type="ready", frontmostPID=123, uptimeSeconds=10.0), ["activation"]],
+                      [dict(type="ready", frontmostPID=123, uptimeSeconds=10.0),
+                       dict(type="activation", pid=123, uptimeSeconds=9.0)]):
+            with self.subTest(trace=trace), self.assertRaises(ValueError):
+                sampler.activation_watch_result(trace, 123)
+
+    def test_activation_watch_start_failure_reaps_the_monitor(self):
+        process = Mock()
+        process.poll.return_value = None
+
+        for index, readiness in enumerate(("{invalid json}\n", '["ready"]\n', '"ready"\n')):
+            process.reset_mock()
+            process.poll.return_value = None
+
+            def launch(_command, *, stdout, **_kwargs):
+                stdout.write(readiness)
+                stdout.flush()
+                return process
+
+            with tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / f"activation-{index}.jsonl"
+                expected = "invalid readiness data" if index == 0 else "Target was not foreground"
+                with patch.object(sampler.subprocess, "Popen", side_effect=launch), \
+                        self.assertRaisesRegex(ValueError, expected):
+                    sampler.start_activation_watch("probe", output, 123)
+            process.terminate.assert_called_once()
+            process.wait.assert_called_once_with(timeout=3)
+
+    def test_activation_watch_timeout_kills_and_reaps_the_monitor(self):
+        process = Mock()
+        process.poll.return_value = None
+        process.wait.side_effect = [subprocess.TimeoutExpired("probe", 3), None]
+        with self.assertRaisesRegex(ValueError, "forced stop"):
+            sampler.stop_activation_watch(process, Path("unused"), 123)
+        process.terminate.assert_called_once()
+        process.kill.assert_called_once()
+        self.assertEqual(process.wait.call_count, 2)
+
     def test_titlebar_control_requires_matching_ax_buttons_and_preserves_occlusion(self):
         state = visible()
         document = state["windows"][0]
@@ -225,7 +280,8 @@ class ReadingSamplerTests(unittest.TestCase):
         self.assertIsNone(sampler.visibility_issue(visible(), 3))
         self.assertIn("expected display 2", sampler.visibility_issue(visible(), 2))
 
-    def trial(self, *, endpoint="ok", wall_gap=0, transient_start=False, replaced_pid=False):
+    def trial(self, *, endpoint="ok", wall_gap=0, transient_start=False, replaced_pid=False,
+              activation_result=None):
         clock = [0.]
         def sleep(seconds):
             clock[0] += seconds
@@ -246,6 +302,10 @@ class ReadingSamplerTests(unittest.TestCase):
                 for obj, attr, options in [
                     (sys, "argv", {"new": ["sample", "123", "probe", str(output), "--wait-foreground", "2"]}),
                     (sampler, "snapshot", {"side_effect": snapshots}),
+                    (sampler, "start_activation_watch", {"return_value": object()}),
+                    (sampler, "stop_activation_watch", {"return_value": dict(
+                        status="verified", targetPID=123, initialForegroundPID=123, events=[])
+                        if activation_result is None else activation_result}),
                     (sampler, "visible_window", {"return_value": (visible(), None)}),
                     (sampler, "resources", {"side_effect": lambda _, pid: reading(
                         own_ticks=int(clock[0] * 120000), reaped_ticks=int(clock[0] * 120000), pid=pid,
@@ -263,7 +323,15 @@ class ReadingSamplerTests(unittest.TestCase):
         report = self.trial()
         self.assertEqual(report["status"], "sampled")
         self.assertEqual(len(report["samples"]), 13)
+        self.assertEqual(report["activationWatch"]["status"], "verified")
         self.assertAlmostEqual(report["singleCorePercent"], 1.0)
+
+    def test_transient_foreground_change_invalidates_the_interval(self):
+        report = self.trial(activation_result=dict(
+            status="foreground-changed", targetPID=123, initialForegroundPID=123,
+            events=[dict(pid=456, uptimeSeconds=20.0)], otherForegroundPIDs=[456]))
+        self.assertEqual(report["status"], "incomplete")
+        self.assertIn("became foreground", report["reason"])
 
     def test_discontinuous_wall_time(self):
         report = self.trial(wall_gap=30)

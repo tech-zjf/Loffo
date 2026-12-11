@@ -1,6 +1,56 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Close tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close tab"
+          }
+        }
+      }
+    },
+    "Keep tab open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep tab open"
+          }
+        }
+      }
+    },
+    "Split editor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split editor"
+          }
+        }
+      }
+    },
+    "Open working file to the side": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open working file to the side"
+          }
+        }
+      }
+    },
+    "Close editor group": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close editor group"
+          }
+        }
+      }
+    },
     "%ld file changed": {
       "localizations": {
         "en": {
@@ -831,12 +881,12 @@
         }
       }
     },
-    "Only commits reachable from the first %ld references are included.": {
+    "Showing up to %ld references, including the current branch and its available upstream.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only commits reachable from the first %ld references are included."
+            "value": "Showing up to %ld references, including the current branch and its available upstream."
           }
         }
       }
@@ -847,6 +897,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "No diff from the last commit"
+          }
+        }
+      }
+    },
+    "No staged changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No staged changes"
+          }
+        }
+      }
+    },
+    "No working tree changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No working tree changes"
           }
         }
       }
@@ -1798,6 +1868,176 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plain text"
+          }
+        }
+      }
+    },
+    "Back to commit details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to commit details"
+          }
+        }
+      }
+    },
+    "Binary": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binary"
+          }
+        }
+      }
+    },
+    "Close commit details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close commit details"
+          }
+        }
+      }
+    },
+    "Committer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Committer"
+          }
+        }
+      }
+    },
+    "Compare with parent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare with parent"
+          }
+        }
+      }
+    },
+    "Incoming": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incoming"
+          }
+        }
+      }
+    },
+    "Incoming (%ld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incoming (%ld)"
+          }
+        }
+      }
+    },
+    "Incoming and outgoing commits relative to the locally recorded upstream": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incoming and outgoing commits relative to the locally recorded upstream"
+          }
+        }
+      }
+    },
+    "No files changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No files changed"
+          }
+        }
+      }
+    },
+    "Outgoing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outgoing"
+          }
+        }
+      }
+    },
+    "Outgoing (%ld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outgoing (%ld)"
+          }
+        }
+      }
+    },
+    "Parent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parent"
+          }
+        }
+      }
+    },
+    "Uncommitted changes (%ld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uncommitted changes (%ld)"
+          }
+        }
+      }
+    },
+    "Reload Git Graph": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Git Graph"
+          }
+        }
+      }
+    },
+    "Upstream comparison unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upstream comparison unavailable"
+          }
+        }
+      }
+    },
+    "No incoming commits": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No incoming commits"
+          }
+        }
+      }
+    },
+    "No outgoing commits": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No outgoing commits"
           }
         }
       }

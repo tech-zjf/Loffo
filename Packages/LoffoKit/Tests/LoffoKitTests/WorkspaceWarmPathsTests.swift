@@ -296,11 +296,13 @@ private actor CountingWarmSyntax: TestSyntaxProviding {
         model.setDiff(true)
         for _ in 0..<200 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(5)) }
         model.select("source.swift")
-        for _ in 0..<200 where !model.canReview { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(model.canReview)
+        for _ in 0..<200 where !model.canReviewAfterUnifiedDraw {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(model.canReviewAfterUnifiedDraw)
     }
     for _ in 0..<200 where await admission.activeJobs > 0 { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(models.allSatisfy { $0.canReview })
+    #expect(models.allSatisfy { $0.canReviewAfterUnifiedDraw })
     #expect(await fixture.baselineCaptures == 1)
     #expect(await admission.admittedBytes == 0)
     #expect(await admission.queuedJobs == 0)

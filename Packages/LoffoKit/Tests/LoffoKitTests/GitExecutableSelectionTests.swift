@@ -53,7 +53,9 @@ import Testing
             [ -f "$READY" ] || exit 129
             printf 'git version compatible\\n'
             """)
-    let runner = GitRunner(candidates: [git], environment: ["PROBE_LOG": log.path, "READY": ready.path])
+    let runner = GitRunner(
+        candidates: [git], environment: ["PROBE_LOG": log.path, "READY": ready.path],
+        probeTimeoutNanoseconds: 5_000_000_000)
     #expect(try await !runner.isAvailable())
     try Data().write(to: ready)
     #expect(try await !runner.isAvailable())
@@ -225,7 +227,7 @@ import Testing
         first.setDiff(true)
         for _ in 0..<400 where first.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(first.changesError == WorkspaceFailure.gitUnavailable.localizedDescription)
-        #expect(first.changesIndicator == .unavailable && !first.canReview)
+        #expect(first.changesIndicator == .unavailable && !first.canReviewAfterUnifiedDraw)
 
         // Install the executable at the originally missing candidate and reopen this folder in the same window.
         try FileManager.default.createSymbolicLink(at: missing, withDestinationURL: fixture.git)
@@ -235,7 +237,9 @@ import Testing
         for _ in 0..<400 where first.changedFiles.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         try #require(first.changedFiles.map(\.path) == [path])
         first.select(path)
-        for _ in 0..<400 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<400 where !first.canReviewAfterUnifiedDraw {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         try #require(
             first.presentation?.diff?.lines.contains { $0.kind == .added && $0.text == latest } == true)
         first.markReviewed()
@@ -250,7 +254,9 @@ import Testing
     for _ in 0..<400 where relaunched.changedFiles.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     try #require(relaunched.changedFiles.map(\.path) == [path])
     relaunched.select(path)
-    for _ in 0..<400 where !relaunched.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !relaunched.canReviewAfterUnifiedDraw {
+        try await Task.sleep(for: .milliseconds(10))
+    }
     try #require(
         relaunched.presentation?.diff?.lines.contains { $0.kind == .added && $0.text == latest } == true)
     relaunched.markReviewed()

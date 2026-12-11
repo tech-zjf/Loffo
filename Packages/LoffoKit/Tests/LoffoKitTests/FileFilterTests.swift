@@ -10,10 +10,10 @@ import Testing
         .map { ProjectFile(path: $0) }
     let tree = try FileTreeNode.build(files)
     let matches = try FileTreeNode.filteredRows(tree, query: "SEND")
-    #expect(matches.map(\.id) == ["src", "src/email", "src/email/send.ts"])
+    #expect(matches.map(\.id.value) == ["src", "src/email", "src/email/send.ts"])
     #expect(try FileTreeNode.filteredRows(tree, query: "missing").isEmpty)
     #expect(
-        try FileTreeNode.filteredRows(tree, query: "src/email").map(\.id) == [
+        try FileTreeNode.filteredRows(tree, query: "src/email").map(\.id.value) == [
             "src", "src/email", "src/email/send.ts", "src/email/types.ts",
         ])
     #expect(
@@ -190,21 +190,23 @@ import Testing
         ProjectFile(path: "src/ui/view.ts"), ProjectFile(path: "README.md"),
     ])
     let collapsed = FileTreeNode.visibleRows(tree, expanded: [])
-    #expect(collapsed.map(\.id) == ["src", "README.md"])
+    #expect(collapsed.map(\.id.value) == ["src", "README.md"])
     let selected = FileTreeNode.visibleRows(
         tree, expanded: FileTreeNode.ancestors(of: "src/email/send.ts"))
     #expect(
-        selected.map(\.id) == [
+        selected.map(\.id.value) == [
             "src", "src/email", "src/email/send.ts", "src/email/types.ts", "src/ui", "README.md",
         ])
     #expect(selected.map(\.depth) == [0, 1, 2, 2, 1, 0])
     #expect(selected.map(\.visibleIndex) == Array(selected.indices))
     #expect(selected.map(\.parentID) == [nil, "src", "src/email", "src/email", "src", nil])
+    #expect(selected.map(\.parentIndex) == [nil, 0, 1, 1, 0, nil])
     let filtered = try FileTreeNode.filteredRows(tree, query: "VIEW")
-    #expect(filtered.map(\.id) == ["src", "src/ui", "src/ui/view.ts"])
+    #expect(filtered.map(\.id.value) == ["src", "src/ui", "src/ui/view.ts"])
     #expect(filtered.map(\.isExpanded) == [true, true, false])
     #expect(filtered.map(\.visibleIndex) == Array(filtered.indices))
     #expect(filtered.map(\.parentID) == [nil, "src", "src/ui"])
+    #expect(filtered.map(\.parentIndex) == [nil, 0, 1])
 }
 
 @Test func incrementalExpansionMatchesFullTreeIncludingRememberedNestedFolders() throws {
@@ -214,14 +216,15 @@ import Testing
     var rows = FileTreeNode.visibleRows(nodes, expanded: expanded)
     let paths: [Substring] = ["a", "a/inner", "b", "a", "a", "a/inner", "a/inner/last", "b", "b/inner"]
     for path in paths {
-        let index = try #require(rows.firstIndex { $0.id == path })
+        let index = try #require(rows.firstIndex { $0.id.value == path })
         if !expanded.insert(path) { expanded.remove(path) }
         FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &rows)
         let full = FileTreeNode.visibleRows(nodes, expanded: expanded)
-        #expect(rows.map(\.id) == full.map(\.id))
+        #expect(rows.map(\.id.value) == full.map(\.id.value))
         #expect(rows.map(\.depth) == full.map(\.depth))
         #expect(rows.map(\.isExpanded) == full.map(\.isExpanded))
         #expect(rows.map(\.visibleIndex) == Array(rows.indices))
+        #expect(rows.map(\.parentIndex) == full.map(\.parentIndex))
     }
 }
 
@@ -265,7 +268,7 @@ import Testing
     let tree = try FileTreeNode.build(paths.map { ProjectFile(path: $0) })
     #expect(FileTreeNode.ancestors(of: marked) == ["src"])
     let rows = FileTreeNode.visibleRows(tree, expanded: ["src", "src/inner"])
-    #expect(rows.map(\.id) == ["src", "src/inner", "src/inner/file", marked[...], "doc2", "doc10"])
+    #expect(rows.map(\.id.value) == ["src", "src/inner", "src/inner/file", marked[...], "doc2", "doc10"])
     #expect(rows.map(\.depth) == [0, 1, 2, 1, 0, 0])
 }
 
@@ -277,12 +280,12 @@ import Testing
     #expect(rows.map(\.depth) == [0, 0, 1, 2])
     #expect(rows.map(\.isExpanded) == [false, true, true, false])
     #expect(Array(rows[2].node.name.utf8) == Array("\u{301}notes".utf8))
-    #expect(Array(rows[2].id.utf8) == Array("caf\u{e9}/\u{301}notes".utf8))
-    let selected = try #require(rows.first { $0.id == second[...] })
+    #expect(Array(rows[2].id.value.utf8) == Array("caf\u{e9}/\u{301}notes".utf8))
+    let selected = try #require(rows.first { $0.id.value == second[...] })
     #expect(Array(selected.node.path.utf8) == Array(second.utf8))
     let matching = try FileTreeNode.filteredRows(tree, query: "notes/本文")
     #expect(
-        matching.map { Array($0.id.utf8) } == [
+        matching.map { Array($0.id.value.utf8) } == [
             Array("caf\u{e9}".utf8), Array("caf\u{e9}/\u{301}notes".utf8), Array(second.utf8),
         ])
 }
@@ -292,7 +295,8 @@ import Testing
     let composed = "caf\u{e9}/right/file.swift"
     let tree = try FileTreeNode.build([decomposed, composed].map { ProjectFile(path: $0) })
     let rows = FileTreeNode.visibleRows(tree, expanded: FileTreeNode.ancestors(of: composed))
-    let rowBytes = rows.map { Array($0.id.utf8) }
+    #expect(Set(rows.map(\.id)).count == rows.count)
+    let rowBytes = rows.map { Array($0.id.value.utf8) }
 
     #expect(rowBytes.contains(Array("cafe\u{301}".utf8)))
     #expect(rowBytes.contains(Array("caf\u{e9}".utf8)))
@@ -304,7 +308,7 @@ import Testing
     let path = "/src//inner/note/"
     let tree = try FileTreeNode.build([ProjectFile(path: path)])
     let rows = FileTreeNode.visibleRows(tree, expanded: FileTreeNode.ancestors(of: path))
-    #expect(rows.map(\.id) == ["src", "src/inner", "src/inner/note"])
+    #expect(rows.map(\.id.value) == ["src", "src/inner", "src/inner/note"])
 }
 
 @Test func compressedDirectoryChainsRemainIndividuallyExpandableAfterBranchSplits() throws {
@@ -320,7 +324,7 @@ import Testing
     let tree = try FileTreeNode.build(paths.map { ProjectFile(path: $0) })
     let matching = try FileTreeNode.filteredRows(tree, query: "src")
     #expect(
-        matching.map(\.id) == [
+        matching.map(\.id.value) == [
             "src", "src/core", "src/core/internal", "src/core/internal/handlers",
             "src/core/internal/handlers/action2.swift", "src/core/internal/handlers/action10.swift",
             "src/core/internal/models", "src/core/internal/models/model.swift",
@@ -331,15 +335,15 @@ import Testing
     var expanded: ExpandedFileTreePaths = ["src", "src/core", "src/core/internal"]
     var visible = FileTreeNode.visibleRows(tree, expanded: expanded)
     let handlers: Substring = "src/core/internal/handlers"
-    let index = try #require(visible.firstIndex { $0.id == handlers })
+    let index = try #require(visible.firstIndex { $0.id.value == handlers })
     let didExpand = expanded.insert(handlers)
     #expect(didExpand)
     FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &visible)
-    #expect(visible[index + 1].id == "src/core/internal/handlers/action2.swift")
-    #expect(visible.map(\.id) == FileTreeNode.visibleRows(tree, expanded: expanded).map(\.id))
+    #expect(visible[index + 1].id.value == "src/core/internal/handlers/action2.swift")
+    #expect(visible.map(\.id.value) == FileTreeNode.visibleRows(tree, expanded: expanded).map(\.id.value))
     expanded.remove(handlers)
     FileTreeNode.updateExpansion(at: index, expanded: expanded, rows: &visible)
-    #expect(visible[index + 1].id == "src/core/internal/models")
+    #expect(visible[index + 1].id.value == "src/core/internal/models")
 }
 
 @Test func fileIndexTracksListingCompletenessEvenWhenPathsDoNotChange() throws {
@@ -347,7 +351,7 @@ import Testing
     let complete = FileListing(files: files, isLimited: false, usesGitIgnore: true)
     let limited = FileListing(files: files, isLimited: true, usesGitIgnore: true)
     let initial = try FileTreeSnapshot(limited, previous: nil)
-    #expect(initial.nodes.map(\.id) == ["root"])
+    #expect(initial.nodes.map(\.id.value) == ["root"])
     #expect(initial.completePaths == nil)
     let promoted = try FileTreeSnapshot(complete, previous: initial)
     #expect(promoted.treeID == initial.treeID)

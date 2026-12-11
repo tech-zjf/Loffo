@@ -296,7 +296,7 @@ private struct DenseProjectionSyntax: TestSyntaxProviding {
     }
     #expect(model.presentation?.diff != nil)
     #expect(!model.monitoringAvailable)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(!model.reviewed)
 }
@@ -505,24 +505,24 @@ private struct DenseProjectionSyntax: TestSyntaxProviding {
     await model.open(root)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.monitoringAvailable && model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.monitoringAvailable && model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try FileManager.default.moveItem(at: root, to: fixture.folder.url.appendingPathComponent("moved"))
     for _ in 0..<800 where model.monitoringAvailable { try await Task.sleep(for: .milliseconds(10)) }
     #expect(!model.monitoringAvailable)
-    #expect(!model.reviewed && !model.canReview)
+    #expect(!model.reviewed && !model.canReviewAfterUnifiedDraw)
     let moved = fixture.folder.url.appendingPathComponent("moved", isDirectory: true)
     try "changed while away\n".write(
         to: moved.appendingPathComponent("sample.swift"), atomically: true, encoding: .utf8)
     try FileManager.default.moveItem(at: moved, to: root)
     for _ in 0..<1000
-    where !model.monitoringAvailable || !model.canReview
+    where !model.monitoringAvailable || !model.canReviewAfterUnifiedDraw
         || model.presentation?.text.contains("changed while away") != true
     {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.monitoringAvailable && model.canReview && !model.reviewed)
+    #expect(model.monitoringAvailable && model.canReviewAfterUnifiedDraw && !model.reviewed)
     #expect(model.presentation?.text.contains("changed while away") == true)
 }
 
@@ -873,33 +873,33 @@ private actor RetiredDiffRace: DiffComputing {
     #expect(await slowSyntax.started)
     #expect(await budget.admittedBytes == 8 * 1_024 * 1_024)
     first.refreshFiles(immediate: true)
-    #expect(!first.canReview)
-    for _ in 0..<400 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(first.canReview)
+    #expect(!first.canReviewAfterUnifiedDraw)
+    for _ in 0..<400 where !first.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(first.canReviewAfterUnifiedDraw)
     #expect(await firstDiff.callCount() == 1)
     #expect(await budget.queuedJobs == 0)
     second.select("second.swift")
     for _ in 0..<400 where await budget.queuedJobs == 0 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await budget.queuedJobs == 1)
-    #expect(!second.canReview)
+    #expect(!second.canReviewAfterUnifiedDraw)
     #expect(await budget.activeJobs == 1)
     first.setDiff(false)
     try await Task.sleep(for: .milliseconds(50))
     #expect(await budget.activeJobs == 1)
-    #expect(!second.canReview)
+    #expect(!second.canReviewAfterUnifiedDraw)
     await slowSyntax.resume()
-    for _ in 0..<600 where !second.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(second.canReview)
+    for _ in 0..<600 where !second.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(second.canReviewAfterUnifiedDraw)
     for _ in 0..<400 where await budget.activeJobs != 0 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await budget.admittedBytes == 0)
     first.setDiff(true)
-    for _ in 0..<600 where !first.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    for _ in 0..<600 where !second.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(first.canReview)
-    #expect(second.canReview)
+    for _ in 0..<600 where !first.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<600 where !second.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(first.canReviewAfterUnifiedDraw)
+    #expect(second.canReviewAfterUnifiedDraw)
     second.reload()
-    for _ in 0..<600 where !second.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(second.canReview)
+    for _ in 0..<600 where !second.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(second.canReviewAfterUnifiedDraw)
     second.close()
     for _ in 0..<400 where await budget.activeJobs != 0 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await budget.activeJobs == 0)
@@ -937,13 +937,13 @@ private actor RetiredDiffRace: DiffComputing {
     if restricted {
         for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(model.error == WorkspaceFailure.binary.localizedDescription)
-        #expect(model.presentation == nil && !model.canReview)
+        #expect(model.presentation == nil && !model.canReviewAfterUnifiedDraw)
         #expect(!publishedSyntax)
     } else {
-        for _ in 0..<400 where !publishedSyntax || !model.canReview {
+        for _ in 0..<400 where !publishedSyntax || !model.canReviewAfterUnifiedDraw {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(model.canReview && model.error == nil)
+        #expect(model.canReviewAfterUnifiedDraw && model.error == nil)
         #expect(publishedSyntax)
     }
 }
@@ -1362,7 +1362,7 @@ private struct LimitedSyntax: TestSyntaxProviding {
     #expect(offline.status != 0)
     #expect(!FileManager.default.fileExists(atPath: marker.path))
     model.setDiff(true)
-    #expect(!model.canReview && model.presentation == nil)
+    #expect(!model.canReviewAfterUnifiedDraw && model.presentation == nil)
     model.setDiff(false)
     for _ in 0..<500 where model.isRefreshingFiles { try await Task.sleep(for: .milliseconds(10)) }
     #expect(!model.isRefreshingFiles)
@@ -1454,8 +1454,8 @@ private struct LimitedSyntax: TestSyntaxProviding {
     await model.open(folder)
     model.setDiff(true)
     model.select("staged.swift")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    let initialComparisonAvailable = model.canReview
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    let initialComparisonAvailable = model.canReviewAfterUnifiedDraw
     #expect(initialComparisonAvailable, "An unborn repository should compare staged and untracked files")
     #expect(model.isInitialComparison)
     #expect(model.presentation?.diff?.added == 1)
@@ -1463,11 +1463,11 @@ private struct LimitedSyntax: TestSyntaxProviding {
     try fixture.run(["add", "-u"])
     try fixture.run(["commit", "-m", "first commit"])
     try "let a = 2\n".write(to: staged, atomically: true, encoding: .utf8)
-    for _ in 0..<800 where model.isInitialComparison || !model.canReview {
+    for _ in 0..<800 where model.isInitialComparison || !model.canReviewAfterUnifiedDraw {
         try await Task.sleep(for: .milliseconds(10))
     }
     let transitionedToCommittedBaseline = !model.isInitialComparison
-    let comparisonAvailableAfterCommit = model.canReview
+    let comparisonAvailableAfterCommit = model.canReviewAfterUnifiedDraw
     #expect(transitionedToCommittedBaseline, "The first commit should replace the empty baseline")
     #expect(comparisonAvailableAfterCommit, "Changes should remain reviewable after the first commit")
     #expect(!model.reviewed)
@@ -1606,7 +1606,7 @@ private struct LimitedSyntax: TestSyntaxProviding {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.error != nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(!model.reviewed)
     try "echo changed\n".write(to: file, atomically: false, encoding: .utf8)
@@ -1616,13 +1616,13 @@ private struct LimitedSyntax: TestSyntaxProviding {
     }
     #expect(model.changedFiles.first?.hasModeChange == true)
     #expect(model.error != nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
     model.refreshFiles(immediate: true)
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changedFiles.first?.hasModeChange == false)
     #expect(model.error == nil)
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
 }
 
 @Test @MainActor func changedSymlinkIsExplicitlyUnavailableForReview() async throws {
@@ -1647,7 +1647,7 @@ private struct LimitedSyntax: TestSyntaxProviding {
     for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error?.contains("Symbolic links and submodules") == true)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
 }
 
 @Test func initialRepositoryRetainsStagedSymlinkType() async throws {
@@ -1682,19 +1682,19 @@ private struct LimitedSyntax: TestSyntaxProviding {
     model.select("changed.txt")
     for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error?.contains("Symbolic links and submodules") == true)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.select("untracked.txt")
     for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error?.contains("Symbolic links cannot be opened") == true)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     try FileManager.default.removeItem(at: changed)
     try "modified\n".write(to: changed, atomically: true, encoding: .utf8)
     model.refreshFiles(immediate: true)
     model.select("changed.txt")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.presentation?.diff?.added == 1)
     #expect(model.presentation?.diff?.removed == 1)
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
 }
 
 @Test func workspaceReadsCannotFollowParentSymlinksOrEscapeRoot() async throws {
@@ -1754,7 +1754,7 @@ private struct LimitedSyntax: TestSyntaxProviding {
     for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error?.contains("Symbolic links and submodules") == true)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
 }
 
 @Test func updatedSubmoduleGitlinkIsExplicitlyUnavailableForTextDiff() async throws {
@@ -1873,7 +1873,7 @@ private struct LimitedSyntax: TestSyntaxProviding {
     for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error?.contains("Symbolic links and submodules") == true)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(!model.reviewed)
 }
@@ -1968,17 +1968,17 @@ private struct LimitedSyntax: TestSyntaxProviding {
     }
     #expect(model.error != nil)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(!model.reviewed)
     try "let value = 3\n".write(to: file, atomically: true, encoding: .utf8)
     try fixture.run(["add", "conflict.swift"])
     model.refreshFiles(immediate: true)
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changedFiles.first?.changeKind == .modified)
     #expect(model.error == nil)
     #expect(model.presentation?.text.contains("let value = 3") == true)
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
 }
 
 @Test @MainActor func conflictTransitionsConvergeAcrossTwoWindows() async throws {
@@ -2011,10 +2011,10 @@ private struct LimitedSyntax: TestSyntaxProviding {
         model.setDiff(true)
         model.select("conflict.swift")
     }
-    for _ in 0..<600 where models.contains(where: { !$0.canReview }) {
+    for _ in 0..<600 where models.contains(where: { !$0.canReviewAfterUnifiedDraw }) {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(models.allSatisfy { $0.canReview })
+    #expect(models.allSatisfy { $0.canReviewAfterUnifiedDraw })
     for model in models { model.markReviewed() }
     #expect(models.allSatisfy { $0.reviewed })
     try fixture.run(["checkout", "--", "conflict.swift"])
@@ -2024,13 +2024,16 @@ private struct LimitedSyntax: TestSyntaxProviding {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(models.allSatisfy { $0.changedFiles.first?.changeKind == .conflicted })
-    #expect(models.allSatisfy { !$0.reviewed && !$0.canReview && $0.presentation == nil && $0.error != nil })
+    #expect(
+        models.allSatisfy {
+            !$0.reviewed && !$0.canReviewAfterUnifiedDraw && $0.presentation == nil && $0.error != nil
+        })
     try "resolved\n".write(to: file, atomically: true, encoding: .utf8)
     try fixture.run(["add", "conflict.swift"])
-    for _ in 0..<800 where models.contains(where: { !$0.canReview }) {
+    for _ in 0..<800 where models.contains(where: { !$0.canReviewAfterUnifiedDraw }) {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(models.allSatisfy { $0.canReview && !$0.reviewed && $0.error == nil })
+    #expect(models.allSatisfy { $0.canReviewAfterUnifiedDraw && !$0.reviewed && $0.error == nil })
     #expect(models.allSatisfy { $0.presentation?.text.contains("resolved") == true })
 }
 
@@ -2048,29 +2051,29 @@ private struct LimitedSyntax: TestSyntaxProviding {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("review.swift")
-    for _ in 0..<300 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<300 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(model.reviewed)
 
     let attributes = fixture.folder.url.appendingPathComponent(".gitattributes")
     try "review.swift filter=example\n".write(to: attributes, atomically: true, encoding: .utf8)
     model.refreshFiles(immediate: true)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     for _ in 0..<500 where model.changesWarning == nil || model.error == nil {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.changesWarning != nil)
     #expect(model.error != nil)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(!model.reviewed)
     try FileManager.default.removeItem(at: attributes)
     model.refreshFiles(immediate: true)
-    for _ in 0..<300 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<300 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changesError == nil)
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
     #expect(model.presentation?.diff != nil)
 }
 
@@ -2972,7 +2975,7 @@ private actor RootReplacedDuringChangesWorkspace: TestWorkspaceReading {
     try #require(model.error == "Loffo needs permission to read this folder.")
     model.setDiff(true)
     #expect(!model.showsDiff && model.error != nil)
-    #expect(model.files.isEmpty && model.selected == nil && !model.canReview)
+    #expect(model.files.isEmpty && model.selected == nil && !model.canReviewAfterUnifiedDraw)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path)
     model.reload()
     for _ in 0..<400 where model.files.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
@@ -2985,8 +2988,8 @@ private actor RootReplacedDuringChangesWorkspace: TestWorkspaceReading {
     for _ in 0..<400 where model.changedFiles.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     try #require(model.changedFiles.map(\.path) == [path] && model.error == nil)
     model.select(path)
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    try #require(model.canReview && model.presentation?.diff?.added == 1)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(model.canReviewAfterUnifiedDraw && model.presentation?.diff?.added == 1)
     model.markReviewed()
     #expect(model.reviewed)
 }
@@ -3059,7 +3062,7 @@ private actor RootReplacedDuringChangesWorkspace: TestWorkspaceReading {
     defer { model.close() }
     await model.open(folder.url)
     #expect(model.error != nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
 }
 
 @MainActor private final class MutatingObservationPaths: TestFileObserving {
@@ -3093,12 +3096,13 @@ private func selectedFileFilterConfig(in external: TemporaryFolder) throws -> St
 }
 
 @MainActor private func expectOnlySelectedFileRestricted(_ model: WorkspaceModel) async throws {
-    for _ in 0..<500 where model.changesWarning == nil || model.isRefreshingFiles || model.canReview {
+    for _ in 0..<500
+    where model.changesWarning == nil || model.isRefreshingFiles || model.canReviewAfterUnifiedDraw {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.changesWarning != nil && model.changesError == nil)
     #expect(model.changedFiles.map(\.path) == ["plain.txt"])
-    #expect(!model.reviewed && !model.canReview)
+    #expect(!model.reviewed && !model.canReviewAfterUnifiedDraw)
 }
 
 @Test @MainActor func realGitIncludeAddedBeforeWatcherInstallationIsObserved() async throws {
@@ -3126,8 +3130,8 @@ private func selectedFileFilterConfig(in external: TemporaryFolder) throws -> St
     #expect(observer.attempted && observer.failure == nil)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try filter.write(to: second, atomically: true, encoding: .utf8)
     try await expectOnlySelectedFileRestricted(model)
@@ -3240,33 +3244,33 @@ private actor FailingListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     await workspace.setFail(true)
     model.refreshFiles(immediate: true)
     for _ in 0..<400 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.presentation == nil)
     #expect(model.changedFiles.isEmpty)
-    #expect(!model.reviewed && !model.canReview)
+    #expect(!model.reviewed && !model.canReviewAfterUnifiedDraw)
     await workspace.setFail(false)
     model.refreshFiles(immediate: true)
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changesError == nil)
-    #expect(model.presentation?.diff != nil && model.canReview)
+    #expect(model.presentation?.diff != nil && model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     await workspace.setIncompleteChanges(true)
     model.refreshFiles(immediate: true)
     for _ in 0..<400 where model.changesError == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.presentation == nil)
     #expect(model.changedFiles.isEmpty)
-    #expect(!model.reviewed && !model.canReview)
+    #expect(!model.reviewed && !model.canReviewAfterUnifiedDraw)
     model.select("sample.swift")
     #expect(model.presentation == nil)
     await workspace.setIncompleteChanges(false)
     model.refreshFiles(immediate: true)
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.presentation?.diff != nil && model.canReview)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.presentation?.diff != nil && model.canReviewAfterUnifiedDraw)
 }
 
 @Test @MainActor func fileTreeProjectionChangesOnlyWhenListingChanges() async throws {
@@ -3806,8 +3810,8 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
 
     let blob = String(decoding: try fixture.runCapture(["rev-parse", "HEAD:sample.swift"]), as: UTF8.self)
@@ -3825,15 +3829,15 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     #expect(model.changesError != nil)
     #expect(model.presentation == nil)
     #expect(model.changedFiles.isEmpty)
-    #expect(!model.canReview && !model.reviewed)
+    #expect(!model.canReviewAfterUnifiedDraw && !model.reviewed)
     var removal = Data("0 \(String(repeating: "0", count: blob.count))\tinvalid-".utf8)
     removal.append(0xff)
     removal.append(contentsOf: ".swift\0".utf8)
     try fixture.runInput(["update-index", "-z", "--index-info"], data: removal)
     try fixture.run(["commit", "-m", "remove raw Git path"])
-    for _ in 0..<1_000 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<1_000 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.changesError == nil)
-    #expect(model.canReview && model.presentation?.diff != nil)
+    #expect(model.canReviewAfterUnifiedDraw && model.presentation?.diff != nil)
 }
 
 @Test func realGitListingOverLimitIsExplicitlyIncomplete() async throws {
@@ -3879,10 +3883,10 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
         model.setDiff(true)
         model.select("revision.swift")
     }
-    for _ in 0..<400 where !first.canReview || !second.canReview {
+    for _ in 0..<400 where !first.canReviewAfterUnifiedDraw || !second.canReviewAfterUnifiedDraw {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(first.canReview && second.canReview)
+    #expect(first.canReviewAfterUnifiedDraw && second.canReviewAfterUnifiedDraw)
     first.markReviewed()
     second.markReviewed()
     #expect(first.reviewed && second.reviewed)
@@ -3900,14 +3904,14 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     second.refreshFiles(immediate: true)
     #expect(!first.reviewed && !second.reviewed)
     for _ in 0..<400
-    where !first.canReview || !second.canReview
+    where !first.canReviewAfterUnifiedDraw || !second.canReviewAfterUnifiedDraw
         || first.baselineLabel != String(commit.prefix(7))
         || second.baselineLabel != String(commit.prefix(7))
     {
         try await Task.sleep(for: .milliseconds(10))
     }
     for model in [first, second] {
-        #expect(model.canReview)
+        #expect(model.canReviewAfterUnifiedDraw)
         #expect(model.baselineLabel == String(commit.prefix(7)))
         #expect(model.presentation?.text.contains("let value = 1") == true)
         #expect(model.presentation?.text.contains("let value = 2") == true)
@@ -3929,17 +3933,18 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("revision.swift")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try fixture.run(["commit", "--allow-empty", "-m", "new HEAD"])
     let commit = String(decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    for _ in 0..<800 where model.baselineLabel != String(commit.prefix(7)) || !model.canReview {
+    for _ in 0..<800 where model.baselineLabel != String(commit.prefix(7)) || !model.canReviewAfterUnifiedDraw
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.baselineLabel == String(commit.prefix(7)))
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
     #expect(!model.reviewed)
 }
 
@@ -3959,17 +3964,18 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(folder)
     model.setDiff(true)
     model.select("revision.swift")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try fixture.run(["commit", "--allow-empty", "-m", "new HEAD"])
     let commit = String(decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    for _ in 0..<500 where model.baselineLabel != String(commit.prefix(7)) || !model.canReview {
+    for _ in 0..<500 where model.baselineLabel != String(commit.prefix(7)) || !model.canReviewAfterUnifiedDraw
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.baselineLabel == String(commit.prefix(7)))
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
     #expect(!model.reviewed)
 }
 
@@ -3991,19 +3997,20 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(linked)
     model.setDiff(true)
     model.select("revision.swift")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try fixture.run(["-C", linked.path, "commit", "--allow-empty", "-m", "new HEAD"])
     let commit = String(
         decoding: try fixture.runCapture(["-C", linked.path, "rev-parse", "HEAD"]), as: UTF8.self
     )
     .trimmingCharacters(in: .whitespacesAndNewlines)
-    for _ in 0..<500 where model.baselineLabel != String(commit.prefix(7)) || !model.canReview {
+    for _ in 0..<500 where model.baselineLabel != String(commit.prefix(7)) || !model.canReviewAfterUnifiedDraw
+    {
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(model.baselineLabel == String(commit.prefix(7)))
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
     #expect(!model.reviewed)
 }
 
@@ -4028,26 +4035,32 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     let firstDirectory = external.url.appendingPathComponent("missing", isDirectory: true)
     try FileManager.default.createDirectory(at: firstDirectory, withIntermediateDirectories: false)
-    for _ in 0..<500 where model.reviewed || !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed)
+    for _ in 0..<500 where model.reviewed || !model.canReviewAfterUnifiedDraw {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed)
     model.markReviewed()
     try FileManager.default.createDirectory(
         at: config.deletingLastPathComponent(), withIntermediateDirectories: false)
-    for _ in 0..<500 where model.reviewed || !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed)
+    for _ in 0..<500 where model.reviewed || !model.canReviewAfterUnifiedDraw {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed)
     model.markReviewed()
     try filter.write(to: config, atomically: true, encoding: .utf8)
     try await expectOnlySelectedFileRestricted(model)
     try FileManager.default.removeItem(at: config)
-    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw || model.changesWarning != nil {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
+    #expect(
+        model.canReviewAfterUnifiedDraw && !model.reviewed && model.changesWarning == nil
+            && model.changesError == nil)
 }
 
 @Test func defaultAttributePathsMatchGitForHomeAndRelativeXDG() async throws {
@@ -4104,8 +4117,8 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try FileManager.default.createDirectory(
         at: attributes.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -4114,10 +4127,10 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     let result = try await git.run(["check-attr", "diff", "--", "sample.swift"], at: fixture.folder.url)
     #expect(String(decoding: result.data, as: UTF8.self).contains("diff: unset"))
     for _ in 0..<500 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.error != nil && !model.reviewed && !model.canReview)
+    #expect(model.error != nil && !model.reviewed && !model.canReviewAfterUnifiedDraw)
     try FileManager.default.removeItem(at: attributes)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.error == nil)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed && model.error == nil)
 }
 
 @Test @MainActor func creatingMissingAttributesDirectoryInvalidatesReview() async throws {
@@ -4137,14 +4150,14 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try FileManager.default.createDirectory(
         at: attributes.deletingLastPathComponent(), withIntermediateDirectories: false)
     try "*.swift -diff\n".write(to: attributes, atomically: true, encoding: .utf8)
     for _ in 0..<500 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.error != nil && !model.reviewed && !model.canReview)
+    #expect(model.error != nil && !model.reviewed && !model.canReviewAfterUnifiedDraw)
 }
 
 @Test @MainActor func externalIncludedConfigChangesInvalidateReview() async throws {
@@ -4167,16 +4180,18 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try filter.write(to: config, atomically: true, encoding: .utf8)
     try await expectOnlySelectedFileRestricted(model)
     try "[example]\n value = restored\n".write(to: config, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw || model.changesWarning != nil {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
+    #expect(
+        model.canReviewAfterUnifiedDraw && !model.reviewed && model.changesWarning == nil
+            && model.changesError == nil)
 }
 
 @Test @MainActor func danglingIncludedConfigTargetAndRetargetInvalidateReview() async throws {
@@ -4202,16 +4217,18 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try filter.write(to: first, atomically: true, encoding: .utf8)
     try await expectOnlySelectedFileRestricted(model)
     try FileManager.default.removeItem(at: first)
-    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw || model.changesWarning != nil {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
+    #expect(
+        model.canReviewAfterUnifiedDraw && !model.reviewed && model.changesWarning == nil
+            && model.changesError == nil)
     model.markReviewed()
     try filter.write(to: second, atomically: true, encoding: .utf8)
     try FileManager.default.removeItem(at: link)
@@ -4219,10 +4236,12 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
         atPath: link.path, withDestinationPath: second.lastPathComponent)
     try await expectOnlySelectedFileRestricted(model)
     try FileManager.default.removeItem(at: link)
-    for _ in 0..<500 where !model.canReview || model.changesWarning != nil {
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw || model.changesWarning != nil {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview && !model.reviewed && model.changesWarning == nil && model.changesError == nil)
+    #expect(
+        model.canReviewAfterUnifiedDraw && !model.reviewed && model.changesWarning == nil
+            && model.changesError == nil)
 }
 
 @Test func policyObservationHandlesDanglingDirectoryLinksAndRejectsCycles() async throws {
@@ -4273,17 +4292,17 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     try FileManager.default.createDirectory(
         at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
     try "*.swift -diff\n".write(to: target, atomically: true, encoding: .utf8)
     for _ in 0..<500 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.error != nil && !model.reviewed && !model.canReview)
+    #expect(model.error != nil && !model.reviewed && !model.canReviewAfterUnifiedDraw)
     try FileManager.default.removeItem(at: target)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.error == nil)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed && model.error == nil)
 }
 
 @Test @MainActor func externalAttributeChangesInvalidateReview() async throws {
@@ -4309,29 +4328,31 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(model.reviewed)
     try "*.swift -diff\n".write(to: attributes, atomically: true, encoding: .utf8)
     for _ in 0..<500 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.error != nil && !model.reviewed && !model.canReview && model.presentation == nil)
+    #expect(
+        model.error != nil && !model.reviewed && !model.canReviewAfterUnifiedDraw && model.presentation == nil
+    )
     try "".write(to: attributes, atomically: true, encoding: .utf8)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.error == nil)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed && model.error == nil)
 
     let replacement = external.url.appendingPathComponent("replacement attributes")
     try "".write(to: replacement, atomically: true, encoding: .utf8)
     model.markReviewed()
     try fixture.run(["config", "core.attributesFile", replacement.path])
-    for _ in 0..<500 where model.reviewed || !model.canReview {
+    for _ in 0..<500 where model.reviewed || !model.canReviewAfterUnifiedDraw {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview && !model.reviewed)
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed)
     model.markReviewed()
     try "*.swift -diff\n".write(to: replacement, atomically: true, encoding: .utf8)
     for _ in 0..<500 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.error != nil && !model.reviewed && !model.canReview)
+    #expect(model.error != nil && !model.reviewed && !model.canReviewAfterUnifiedDraw)
 }
 
 @Test func relativeAttributesFileIsResolvedFromWorktreeRoot() async throws {
@@ -4363,19 +4384,19 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(nested)
     model.setDiff(true)
     model.select("sample.swift")
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw)
     model.markReviewed()
     #expect(model.reviewed)
 
     try "nested/*.swift -diff\n".write(to: attributes, atomically: true, encoding: .utf8)
     for _ in 0..<500 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error != nil)
-    #expect(!model.reviewed && !model.canReview && model.presentation == nil)
+    #expect(!model.reviewed && !model.canReviewAfterUnifiedDraw && model.presentation == nil)
 
     try FileManager.default.removeItem(at: attributes)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(model.canReview && !model.reviewed && model.error == nil)
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.canReviewAfterUnifiedDraw && !model.reviewed && model.error == nil)
 }
 
 @Test func comparisonPolicyIsRecheckedAfterAttributeChanges() async throws {
@@ -4477,7 +4498,7 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     await model.open(fixture.folder.url)
     model.setDiff(true)
     model.select("sample.txt")
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.presentation?.diff != nil)
     let scope = try #require(model.previewWorkspace)
     #expect(
@@ -4490,7 +4511,7 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
     for _ in 0..<400 where model.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error != nil)
     #expect(model.presentation == nil)
-    #expect(!model.canReview)
+    #expect(!model.canReviewAfterUnifiedDraw)
     #expect(
         previews.value(
             workspace: scope, path: "sample.txt", comparison: true,
@@ -4498,10 +4519,10 @@ private actor CancellableListingWorkspace: TestWorkspaceReading {
             == nil)
     try "after again\n".write(to: file, atomically: true, encoding: .utf8)
     model.refreshFiles(immediate: true)
-    for _ in 0..<400 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<400 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.error == nil)
     #expect(model.presentation?.text.contains("after again") == true)
-    #expect(model.canReview)
+    #expect(model.canReviewAfterUnifiedDraw)
 }
 
 @Test @MainActor func fiveWindowsConvergeAndReleaseEverySubscription() async throws {
@@ -5068,8 +5089,8 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(model.changedFiles.allSatisfy { $0.changeKind == .modified })
     // A delayed filesystem signal while hidden deliberately disables review until revalidation.
     model.setVisible(true)
-    for _ in 0..<200 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
-    let ready = model.canReview
+    for _ in 0..<200 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
+    let ready = model.canReviewAfterUnifiedDraw
     #expect(ready)
 }
 
@@ -5129,6 +5150,34 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
         try await workspace.repositoryHistory(
             in: fixture.folder.url, revision: first.revision, offset: first.nextOffset, limit: 30)
     }
+}
+
+@Test func repositoryHistorySeparatesRevisionArgumentsFromWorktreePaths() async throws {
+    let fixture = try GitFixture()
+    try fixture.run(["commit", "--allow-empty", "-qm", "baseline"])
+    let hash = String(decoding: try fixture.runCapture(["rev-parse", "HEAD"]), as: UTF8.self)
+        .trimmingCharacters(in: .newlines)
+    try Data().write(to: fixture.folder.url.appendingPathComponent(hash))
+    let page = try await LocalWorkspace(gitExecutable: fixture.git).repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 30)
+    #expect(page.commits.map(\.id) == [hash])
+}
+
+@Test func graphRecognizesRefNamespacesBeforeACombiningMark() async throws {
+    let fixture = try GitFixture()
+    let name = "\u{301}topic"
+    try fixture.run(["symbolic-ref", "HEAD", "refs/heads/" + name])
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let root = fixture.folder.url
+    let empty = try await workspace.repositoryHistory(in: root, revision: nil, offset: 0, limit: 30)
+    #expect(empty.headReference == "refs/heads/" + name && empty.commits.isEmpty)
+    try fixture.run(["commit", "--allow-empty", "-qm", "baseline"])
+    try fixture.run(["tag", name])
+    try fixture.run(["update-ref", "refs/remotes/" + name, "HEAD"])
+    let page = try await workspace.repositoryHistory(in: root, revision: nil, offset: 0, limit: 30)
+    #expect(page.commits.map(\.subject) == ["baseline"])
+    #expect(Set(page.references.map(\.kind)) == [.localBranch, .remoteBranch, .tag])
+    #expect(page.references.allSatisfy { $0.shortName.utf8.elementsEqual(name.utf8) })
 }
 
 @Test func repositoryHistoryWorksWithDetachedHead() async throws {
@@ -5334,6 +5383,33 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(page.nextOffset == 0 && !page.hasMore)
 }
 
+@Test func unbornBranchStillPagesHistoryReachableFromOtherReferences() async throws {
+    let fixture = try GitFixture()
+    try fixture.run(["commit", "--allow-empty", "-m", "base"])
+    try fixture.run(["tag", "baseline"])
+    try fixture.run(["commit", "--allow-empty", "-m", "tip"])
+    try fixture.run(["switch", "--orphan", "pending"])
+    let workspace = LocalWorkspace(gitExecutable: fixture.git)
+    let page = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: nil, offset: 0, limit: 1)
+    #expect(page.headCommit == nil)
+    #expect(page.references.contains { $0.name == "refs/tags/baseline" })
+    #expect(page.commits.map(\.subject) == ["tip"] && page.hasMore)
+    let next = try await workspace.repositoryHistory(
+        in: fixture.folder.url, revision: page.revision, offset: page.nextOffset, limit: 1)
+    #expect(next.commits.map(\.subject) == ["base"] && !next.hasMore)
+}
+
+@Test func plainFolderListsPathsBeginningWithACombiningMark() async throws {
+    let folder = try TemporaryFolder()
+    let path = "\u{301}note.swift"
+    try Data("body".utf8).write(to: folder.url.appendingPathComponent(path))
+    let workspace = LocalWorkspace(gitExecutable: nil)
+    let listing = try await workspace.files(in: folder.url)
+    #expect(listing.files.map { Data($0.path.utf8) } == [Data(path.utf8)])
+    #expect(try await workspace.read(in: folder.url, path: path, allowMissing: false).text == "body")
+}
+
 @Test func repositoryHistoryReportsMissingHeadObject() async throws {
     let fixture = try GitFixture()
     try "baseline\n".write(
@@ -5477,6 +5553,18 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(Set(model.repositoryHistory.map(\.subject)) == ["base commit", "feature commit"])
     #expect(Set(model.graphLayout.rows.keys) == Set(model.repositoryHistory.map(\.id)))
     #expect(model.repositoryHistoryError == nil)
+
+    let nextProject = try GitFixture()
+    try nextProject.run(["commit", "--allow-empty", "-m", "other project"])
+    await model.open(nextProject.folder.url)
+    model.setDiff(true)
+    model.setGitLogPresented(true)
+    for _ in 0..<500 where model.repositoryHistory.isEmpty || model.repositoryHistoryIsLoading {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.repositoryHistoryFilter == RepositoryHistoryFilter())
+    #expect(model.repositoryHistory.map(\.subject) == ["other project"])
+    #expect(model.repositoryHistoryError == nil)
 }
 
 @Test @MainActor func changesPanelLoadsNextRepositoryHistoryPage() async throws {
@@ -5507,7 +5595,32 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
     #expect(model.repositoryHistoryHasMore)
     #expect(!model.repositoryHistoryIsLoading)
 
-    model.loadMoreRepositoryHistory()
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 920, height: 460), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: GitLogPanel(model: model))
+    window.contentView = host
+    window.orderFront(nil)
+    defer { window.close() }
+    func graphScroll(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        for child in view.subviews {
+            if let scroll = graphScroll(in: child) { return scroll }
+        }
+        return nil
+    }
+    host.layoutSubtreeIfNeeded()
+    let scroll = try #require(graphScroll(in: host))
+    let document = try #require(scroll.documentView)
+    let clip = scroll.contentView
+    try #require(document.bounds.height > clip.bounds.height)
+    for _ in 0..<3 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.repositoryHistory.count == 30)
+    #expect(!model.repositoryHistoryIsLoading)
+    let bottom = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
+    clip.scroll(to: NSPoint(x: 0, y: bottom))
+    scroll.reflectScrolledClipView(clip)
     for _ in 0..<1_000
     where
         (model.repositoryHistory.count != 42 || model.repositoryHistoryIsLoading)
@@ -5535,6 +5648,8 @@ private actor HeldCancellableReadWorkspace: TestWorkspaceReading {
 
     try fixture.run(["add", "sample.swift"])
     try fixture.run(["commit", "-m", "new head"])
+    clip.scroll(to: .zero)
+    scroll.reflectScrolledClipView(clip)
     model.refreshFiles(immediate: true)
     for _ in 0..<1_000 where model.isRefreshingFiles || model.repositoryHistoryIsLoading {
         try await Task.sleep(for: .milliseconds(10))
@@ -5846,7 +5961,7 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
     }
     try #require(model.changedFiles.map(\.path) == [path])
     model.select(path)
-    for _ in 0..<500 where !model.canReview { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<500 where !model.canReviewAfterUnifiedDraw { try await Task.sleep(for: .milliseconds(10)) }
     try #require(
         model.presentation?.diff?.lines.contains { $0.kind == .added && $0.text == firstEdit } == true)
     model.markReviewed()
@@ -5854,14 +5969,14 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
 
     try secondEdit.write(to: file, atomically: true, encoding: .utf8)
     for _ in 0..<500
-    where !model.canReview
+    where !model.canReviewAfterUnifiedDraw
         || model.presentation?.diff?.lines.contains(where: {
             $0.kind == .added && $0.text == secondEdit
         }) != true
     {
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(model.canReview && !model.isReviewed(path))
+    #expect(model.canReviewAfterUnifiedDraw && !model.isReviewed(path))
     let lines = try #require(model.presentation?.diff?.lines)
     #expect(lines.contains { $0.kind == .added && $0.text == secondEdit })
     #expect(lines.contains { $0.kind == .removed && $0.text == original })
@@ -5995,7 +6110,7 @@ private actor HeldFullListingWorkspace: TestWorkspaceReading {
     await firstOpen.value
     await secondOpen.value
     #expect(first.fileTree.isEmpty && first.error == nil)
-    #expect(second.fileTree.map(\.id) == ["base.swift"])
+    #expect(second.fileTree.map(\.id.value) == ["base.swift"])
 }
 
 private actor FileTreeIdentityProbe: TestWorkspaceReading {

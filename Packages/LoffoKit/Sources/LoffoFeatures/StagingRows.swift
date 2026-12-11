@@ -96,6 +96,24 @@ struct StagingRows: Sendable {
         return ordered.last
     }
 
+    /// A comparison-menu request must stay on that side of the index, even for an empty scope.
+    func selection(in scope: StagingGroup, near path: Data?) -> StagingRow.ID? {
+        let groups: [StagingGroup] = scope == .unstaged ? [.unstaged, .untracked, .conflicts] : [scope]
+        if let path {
+            for group in groups {
+                if let row = byID[.init(group: group, path: path)] { return row.id }
+            }
+        }
+        for group in groups {
+            if let section = sections[group], let first = section.first {
+                return path.map { nearest(in: section, to: $0) } ?? first.id
+            }
+        }
+        return nil
+    }
+
+    func rawPath(_ relative: String) -> Data { prefix + Data(relative.utf8) }
+
     private func nearest(in section: [StagingRow], to path: Data) -> StagingRow.ID {
         var lower = 0
         var upper = section.count
@@ -129,12 +147,12 @@ struct StagingRows: Sendable {
     }
 
     func searchResult(_ path: String, group: StagingGroup?) -> StagingRow.ID? {
-        preferredRow(path: prefix + Data(path.utf8), group: group)
+        preferredRow(path: rawPath(path), group: group)
     }
 
     init() {}
 
-    init(_ snapshot: StagingSnapshot) throws {
+    init(_ snapshot: StagingSnapshot, previousSearch: FileListing? = nil) throws {
         prefix = snapshot.version.prefix
         var searchPaths = Set<Data>()
         var searchFiles: [ProjectFile] = []
@@ -185,7 +203,15 @@ struct StagingRows: Sendable {
             filePositions[path] = files.count
             files.append(file)
         }
-        searchableFiles = FileListing(files: searchFiles, isLimited: filtered, usesGitIgnore: true)
+        // Pending Quick Open submissions and its shared index belong to the path inventory.
+        // A new Git content version can leave every searchable filename unchanged.
+        if let previousSearch, previousSearch.isLimited == filtered,
+            try previousSearch.containsSameFiles(as: searchFiles)
+        {
+            searchableFiles = previousSearch
+        } else {
+            searchableFiles = FileListing(files: searchFiles, isLimited: filtered, usesGitIgnore: true)
+        }
     }
 
     private static func kind(_ change: StagingRecord.Change) -> FileChangeKind? {

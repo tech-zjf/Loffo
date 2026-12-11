@@ -59,6 +59,7 @@ struct MarkdownPreviewPanel: View {
                         )
                         .accessibilityIdentifier("markdown-preview-content")
                     }
+                    .id(source)
                 case .limited, .unavailable:
                     let title = L10n.text(
                         rendered.result.isLimited
