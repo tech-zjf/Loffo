@@ -1292,3 +1292,13 @@ private struct LayoutWorkspace: TestWorkspaceReading {
     #expect(bluePixels == 0, "System focus outline must not cover the row or its indentation")
     #expect(model.selected == path, "Moving directory focus must not change the selected document")
 }
+
+@Test func changedFileFocusDoesNotFollowAReplacementWithAnotherUnicodeSpelling() {
+    let composed = ProjectFile(path: "Changes/é.swift")
+    let decomposed = ProjectFile(path: "Changes/e\u{301}.swift")
+    let before = ChangedFileRows(files: [composed])
+    let after = ChangedFileRows(files: [decomposed])
+    #expect(before[0].id != after[0].id)
+    #expect(after.matchingIndex(0, path: composed.path) == nil)
+    #expect(after.matchingIndex(0, path: decomposed.path) == 0)
+}

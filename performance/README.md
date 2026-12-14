@@ -1,6 +1,60 @@
 # Loffo performance measurements
 
-Measurements recorded 1–5 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
+Measurements recorded 1–13 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
+
+## Editor groups and wide tables · 13 December 2026
+
+[Per-process measurements](editor-groups-2026-12-13.json) include 48 runs of the 64-file workload
+and six single-window diagnostics with 256 files. All runs used an Apple M5 with 16 GiB of RAM,
+macOS 26.7.1 (25G241) and Swift 6.4. The comparison starts from local changes on top of `511b753`.
+It covers three stages of the same implementation. We first isolated tab controls, then limited
+mounted tabs to the viewport, reused the active TextKit surface, and avoided rebuilding unchanged
+sidebar rows. The last 12 processes repeat the workload after the file history, bookmark and Git fixes.
+
+Use the Swift Testing command in the 10 December section. Each fresh process hosts 1,200 × 660 pt
+AppKit windows with Release optimization, test diagnostics and deterministic visibility. One window
+visits 64 different 1,025-line Swift files of about 57 KiB each. Preview replaces one tab and pinned
+keeps all tabs. In the five-window runs, four other projects each keep one file open. Splitting
+displays file 1 beside file 64. All runs counted one native editor per window and one more after splitting.
+
+Medians across three fresh processes per row in the final verification run. Physical footprint includes the
+test host. CPU is process time between samples 1 and 64. Timings start at model selection and
+end when the native text view contains the target text, checking every 10 ms with a layout pass.
+The table reports the median of each process's nearest-rank p50 / p95 / p99. With eight revisits
+both upper percentiles pick the slowest sample.
+
+| Windows | Mode | 1 / 8 / 32 / 64 files (MiB) | Split (MiB) | CPU (s) | 64 first visits (ms) | 8 revisits (ms) |
+| ---: | --- | --- | ---: | ---: | --- | --- |
+| 1 | Preview | 50.6 / 52.6 / 59.0 / 61.3 | 79.4 | 2.00 | 25 / 51 / 76 | 24 / 25 / 25 |
+| 1 | Pinned | 50.7 / 53.8 / 59.4 / 61.0 | 78.2 | 2.05 | 25 / 54 / 76 | 24 / 25 / 25 |
+| 5 | Preview | 101.2 / 103.0 / 109.8 / 113.0 | 132.7 | 2.10 | 25 / 49 / 61 | 25 / 26 / 26 |
+| 5 | Pinned | 101.0 / 104.8 / 111.2 / 116.5 | 133.1 | 2.18 | 25 / 58 / 64 | 25 / 25 / 25 |
+
+Isolating tab controls alone left the 64-tab footprint at 130.4 MiB in one window and 179.8 MiB
+in five. After editor reuse and the viewport and sidebar changes, those medians fell to 61.3 MiB
+and 116.3 MiB. CPU time fell from 3.53 and 3.65 s to 2.03 and 2.19 s. Revisit p50 fell from 43
+to 25 ms in both configurations. The table above gives the independent final rerun. Differences
+between pinned tabs and previews include run-to-run variation.
+
+For a longer diagnostic run set `LOFFO_TAB_EXTENDED=1` with `LOFFO_TAB_WINDOWS=1`. These runs
+include a count of live editors via weak references and discard caches after file 256 before
+splitting. There was one process per mode per stage. With 256 pinned tabs, footprint before
+discard fell from 257.33 MiB with only the tab viewport change to 80.34 MiB after reusing the
+editor and 64.58 MiB after limiting sidebar updates. CPU time between files 1 and 256 went from
+19.51 to 18.53 to 8.10 s. The final preview run used 62.16 MiB and 7.81 s. These diagnostics
+do not establish a long-term memory ceiling.
+
+A separate Debug component probe mounted a 128-column, 16-row Markdown table in a 640 × 800 pt
+native window. From host creation to layout of the first column, the number of mounted rich text views
+went from 2,048 on `511b753` to 112 with column virtualization. Incremental footprint went from
+173.83 to 18.55 MiB and CPU time from 5,427 to 305 ms. One sample per version. The subsequent
+Release-optimized tests exercised the last column, the bottom right corner and the return trip.
+
+The [Release preflight](matrix-preflight-2026-12-13.json) verified the executable after
+ZIP extraction and five distinct Git fixtures with 10,000 tracked paths and 100 changes each.
+The collector stopped before launch on battery power. The console was locked and the display
+asleep. All 27 foreground idle rounds remain outstanding. The test host figures above cannot
+establish production app footprint, foreground frame times or G1–G4 acceptance.
 
 ## Markdown table column widths · 10 December 2026
 

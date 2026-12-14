@@ -1171,6 +1171,47 @@ final class TemporaryFolder: Sendable {
     await #expect(throws: (any Error).self) { try await store.read(link) }
 }
 
+@Test func workspaceReadsCoalesceOnlyByteIdenticalPaths() async throws {
+    let folder = try TemporaryFolder()
+    let root = folder.url
+    let composed = "caf\u{E9}.swift"
+    let decomposed = "cafe\u{301}.swift"
+    // Identical bytes on purpose: even a volume that aliases both names must not mask
+    // accidental sharing of an in-flight read or the snapshot's version.
+    for path in [composed, decomposed] {
+        try "let x = 1".write(to: root.appendingPathComponent(path), atomically: true, encoding: .utf8)
+    }
+    let io = BoundedIO(concurrency: 1)
+    let store = DocumentStore(io: io)
+    let (entered, signalEntered) = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let blocker = Task {
+        try await io.run {
+            signalEntered.yield()
+            release.wait()
+        }
+    }
+    defer { release.signal() }
+    var iterator = entered.makeAsyncIterator()
+    _ = await iterator.next()
+    let reads = [composed, decomposed, composed].map { path in
+        Task { try await store.read(in: root, path: path, allowMissing: false) }
+    }
+    for _ in 0..<400 where await store.activeReadSubscribers < 3 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(await store.activeReadSubscribers == 3)
+    release.signal()
+    try await blocker.value
+    let first = try await reads[0].value
+    let second = try await reads[1].value
+    #expect(first.version != second.version)
+    #expect(first.content.id != second.content.id)
+    #expect(try await reads[2].value.version == first.version)
+    #expect(try await store.read(in: root, path: composed, allowMissing: false).version == first.version)
+    #expect(try await store.read(in: root, path: decomposed, allowMissing: false).version == second.version)
+}
+
 @Test func sharedDocumentReadCancellationDoesNotCancelAnotherSubscriber() async throws {
     let folder = try TemporaryFolder()
     let file = folder.url.appendingPathComponent("shared.swift")

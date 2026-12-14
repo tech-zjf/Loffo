@@ -8,5 +8,6 @@ public enum LoffoTypography {
     public static let section = Font.system(size: 11, weight: .semibold)
     public static let listRow = Font.system(size: 12)
     public static let listEmphasis = Font.system(size: 12, weight: .medium)
-    public static let metadata = Font.system(size: 11)
+    public static let metadataSize: CGFloat = 11
+    public static let metadata = Font.system(size: metadataSize)
 }

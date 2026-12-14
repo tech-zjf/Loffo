@@ -40,7 +40,9 @@ import Testing
     let folder = try TemporaryFolder()
     let probe = ProcessInfo.processInfo.environment["LOFFO_TAB_MEMORY"]
     let pins = probe != "preview"
-    let pathCount = probe == nil ? 12 : 64
+    let extended = probe != nil && ProcessInfo.processInfo.environment["LOFFO_TAB_EXTENDED"] == "1"
+    let pathCount = probe == nil ? 12 : extended ? 256 : 64
+    let previouslyMounted = NSHashTable<NSTextView>.weakObjects()
     func source(_ index: Int) -> String {
         let header = "let index = \(index)\n"
         guard probe != nil else { return header }
@@ -113,6 +115,7 @@ import Testing
             tabs: model.tabs.items.count + model.sideTabs.items.count + companions.count,
             editors: count, windows: companions.count + 1, cacheBytes: snapshots.bytes)
     }
+    weak var firstEditor: NSTextView?
     var timings: [Double] = []
     for (index, path) in paths.enumerated() {
         let expected = source(index)
@@ -121,13 +124,32 @@ import Testing
         model.openEditor(tab)
         try await ready(expected)
         timings.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        if index == 0 { firstEditor = editors(host).first }
         if pins { model.tabs.pin(tab) }
-        if let probe, [1, 8, 32, 64].contains(index + 1) {
+        if extended {
+            for editor in editors(host) { previouslyMounted.add(editor) }
+        }
+        if let probe, [1, 8, 32, 64, 128, 256].contains(index + 1) {
             try await Task.sleep(for: .milliseconds(300))
             try sample(probe, index + 1)
+            if extended {
+                let indexBytes = await indices.cachedEstimatedBytes
+                let live = previouslyMounted.allObjects.count
+                print("EXTENDED visited=\(index + 1) liveEditors=\(live) indexBytes=\(indexBytes)")
+            }
         }
     }
+    if extended {
+        // Exercise the same cache pressure path as the app, without releasing the current document.
+        snapshots.removeAll()
+        await indices.discardAll()
+        await workspace.discardCachedSnapshots()
+        await syntax.discardCachedTrees()
+        try sample("discarded", pathCount)
+        #expect(editors(host).first?.string == source(pathCount - 1))
+    }
     #expect(model.tabs.items.count == (pins ? pathCount : 1) && editors(host).count == 1)
+    #expect(firstEditor != nil && firstEditor === editors(host).first)
     let first = EditorDestination(path: paths[0], kind: .source)
     model.openEditor(first, toSide: true)
     try await ready(source(0))
@@ -411,11 +433,12 @@ private func sampleFootprint(
 
 @Test @MainActor func horizontalTabsRevealSelectionAndKeepRowHeightOnResize() async throws {
     func strip(_ active: Int) -> some View {
-        HorizontalTabViewport(selection: active) {
+        HorizontalTabViewport(
+            widths: Array(repeating: 120, count: 8), spacing: 0, selection: active, selectedIndex: active
+        ) { range in
             HStack(spacing: 0) {
-                ForEach(0..<8) { i in
+                ForEach(range, id: \.self) { i in
                     Text("Tab \(i)").frame(width: 120, height: 27)
-                        .background { if active == i { SelectedTabMarker() } }
                 }
             }.fixedSize()
         }
@@ -456,4 +479,69 @@ private func sampleFootprint(
     }
     #expect(scroller.contentView.bounds.minX <= 120 && scroller.contentView.bounds.maxX >= 240)
     #expect(scroller.contentView.bounds.height >= 27)
+}
+
+@Test @MainActor func virtualTabStripTracksScrollingAndMovesAnUnchangedSelection() async throws {
+    // Widths are deliberately unequal to exercise both searches across the gaps.
+    let widths: [CGFloat] = (0..<256).map { $0.isMultiple(of: 2) ? 98 : 198 }
+    let layout = TabStripLayout(widths: widths, spacing: 2)
+    #expect(layout.width == 38_398)
+    #expect(layout.visibleRange(in: .zero).isEmpty)
+    #expect(layout.visibleRange(in: CGRect(x: 300, y: 0, width: 100, height: 27)) == 1..<4)
+
+    func strip(_ selectedIndex: Int) -> some View {
+        HorizontalTabViewport(widths: widths, spacing: 2, selection: "same", selectedIndex: selectedIndex) {
+            range in
+            HStack(spacing: 2) {
+                ForEach(range, id: \.self) { i in
+                    Text("Tab \(i)").frame(width: widths[i], height: 27)
+                }
+            }
+        }
+    }
+    let host = NSHostingView(rootView: strip(0))
+    let window = EditorHostWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 380, height: 32),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func scroll(_ view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        return view.subviews.lazy.compactMap(scroll).first
+    }
+    host.layoutSubtreeIfNeeded()
+    let scroller = try #require(scroll(host))
+    let document = try #require(scroller.documentView)
+    func verifySlice(containing index: Int) throws {
+        host.layoutSubtreeIfNeeded()
+        #expect(document.frame.width == layout.width)
+        let clip = scroller.contentView.bounds
+        #expect(clip.minX <= layout.frames[index].minX && clip.maxX >= layout.frames[index].maxX)
+        let mounted = try #require(document.subviews.first)
+        #expect(document.subviews.count == 1)
+        let slice = layout.visibleRange(in: clip)
+        let first = try #require(slice.first)
+        let last = try #require(slice.last)
+        #expect(mounted.frame == layout.frames[first].union(layout.frames[last]))
+        #expect(slice.count <= 7)
+    }
+    try verifySlice(containing: 0)
+    scroller.contentView.scroll(to: CGPoint(x: 15_000, y: 0))
+    scroller.reflectScrolledClipView(scroller.contentView)
+    host.rootView = strip(0)
+    try verifySlice(containing: 100)
+    host.rootView = strip(255)
+    for _ in 0..<50 where scroller.contentView.bounds.maxX < layout.width {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try verifySlice(containing: 255)
+    host.rootView = strip(0)
+    for _ in 0..<50 where scroller.contentView.bounds.minX > 0 {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try verifySlice(containing: 0)
 }

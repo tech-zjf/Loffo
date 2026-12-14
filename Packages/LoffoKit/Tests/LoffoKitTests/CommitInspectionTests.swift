@@ -7,6 +7,52 @@ import Testing
 
 @testable import LoffoFeatures
 
+@Test func inspectorComparesTwoIndependentTipsWithoutChangingCheckout() async throws {
+    let fixture = try GitFixture()
+    let root = fixture.folder.url
+    let file = "分支对比 [a].swift"
+    let url = root.appendingPathComponent(file)
+    try Data("base\n".utf8).write(to: url)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-qm", "base"])
+    try fixture.run(["branch", "-M", "main"])
+    try fixture.run(["switch", "-c", "feature"])
+    try Data("feature\n".utf8).write(to: url)
+    try fixture.run(["commit", "-qam", "feature"])
+    try fixture.run(["switch", "main"])
+    try Data("main\n".utf8).write(to: url)
+    try Data("unrelated\n".utf8).write(to: root.appendingPathComponent("another.txt"))
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-qm", "main"])
+    try Data("working\n".utf8).write(to: url)
+    let service = LocalWorkspace(gitExecutable: fixture.git)
+    let page = try await service.repositoryHistory(in: root, revision: nil, offset: 0, limit: 30)
+    let base = try #require(page.commits.first { $0.subject == "feature" })
+    let tip = try #require(page.commits.first { $0.subject == "main" })
+    #expect(!tip.parents.contains(base.id))
+    let details = try await service.compareCommits(in: root, from: base.id, to: tip.id)
+    #expect(Set(details.files.map(\.path)) == [file, "another.txt"])
+    #expect(details.message == tip.subject)
+    #expect(details.files.first(where: { $0.path == "another.txt" })?.added == 1)
+    let reverse = try await service.compareCommits(in: root, from: tip.id, to: base.id)
+    #expect(reverse.files.first(where: { $0.path == "another.txt" })?.removed == 1)
+    // Patch destinations persist two immutable endpoint IDs, as in EditorPaneSession.
+    let endpoint = FileCommit(id: tip.id, subject: "", parents: [base.id])
+    let patch = try await service.commitPatch(in: root, commit: endpoint, parent: base.id, path: file)
+    #expect(patch.contains("-feature\n+main\n"))
+    #expect(!patch.contains("working") && !patch.contains("another.txt"))
+    #expect(try await service.branch(in: root) == "main")
+    #expect(try String(contentsOf: url, encoding: .utf8) == "working\n")
+    await #expect(throws: WorkspaceFailure.self) {
+        try await service.inspectCommit(in: root, commit: tip, parent: base.id)
+    }
+    for invalid in ["HEAD", "", tip.id, "--all", String(repeating: "z", count: 40)] {
+        await #expect(throws: WorkspaceFailure.self) {
+            try await service.compareCommits(in: root, from: invalid, to: tip.id)
+        }
+    }
+}
+
 @Test func inspectorUsesCommittedObjectsAndTheChosenMergeParent() async throws {
     let fixture = try GitFixture()
     let root = fixture.folder.url
@@ -42,6 +88,28 @@ import Testing
     let oldest = try #require(page.commits.first { $0.parents.isEmpty })
     let initial = try await workspace.inspectCommit(in: root, commit: oldest, parent: nil)
     #expect(initial.files.first?.added == 1 && initial.files.first?.removed == 0)
+}
+
+@Test func inspectorCountsUnprefixedBlankContextLines() async throws {
+    let repo = try GitFixture()
+    let root = repo.folder.url
+    let name = "example.swift"
+    let url = root.appendingPathComponent(name)
+    try repo.run(["config", "diff.suppressBlankEmpty", "true"])
+    try Data("line 1\n\n\nbefore\n".utf8).write(to: url)
+    try repo.run(["add", "."])
+    try repo.run(["commit", "-qm", "before"])
+    try Data("line 1\n\n\nafter\n".utf8).write(to: url)
+    try repo.run(["commit", "-qam", "after"])
+    let git = LocalWorkspace(gitExecutable: repo.git)
+    let commits = try await git.history(in: root, path: name)
+    let target = try #require(commits.first)
+    let patch = try await git.commitPatch(in: root, commit: target, parent: target.parents.first, path: name)
+    let presentation = try CommitPatchPresentation.make(patch)
+    let rows = try #require(presentation.rows)
+    #expect(presentation.text.utf8.elementsEqual(patch.utf8))
+    #expect(rows.first { $0.line?.kind == .removed }?.line?.oldNumber == 4)
+    #expect(rows.first { $0.line?.kind == .added }?.line?.newNumber == 4)
 }
 
 @Test func graphSeparatesIncomingAndOutgoingUsingTheConfiguredUpstream() async throws {
@@ -215,6 +283,9 @@ import Testing
             ["update-index", "-z", "--index-info"], data: Data("100644 \(oid)\t\(name)\0".utf8))
     }
     try repo.run(["commit", "-qm", "Unicode names"])
+    // Normalization can rewrite argv even for literal pathspecs. Do not allow this to
+    // select the other blob when following a spelling obtained from the tree.
+    try repo.run(["config", "core.precomposeUnicode", "true"])
     let git = LocalWorkspace(gitExecutable: repo.git)
     let history = try await git.repositoryHistory(in: repo.folder.url, revision: nil, offset: 0, limit: 1)
     let commit = try #require(history.commits.first)
@@ -226,6 +297,8 @@ import Testing
         let patch = try await git.commitPatch(
             in: repo.folder.url, commit: commit, parent: nil, path: file.path)
         #expect(patch.contains("+let value = \(i)") && !patch.contains("+let value = \(1-i)"))
+        let baseline = try await git.baseline(in: repo.folder.url, path: file.path, workingText: "dirty\n")
+        #expect(baseline.before == "let value = \(i)\n")
         session.publish(
             FileListing(
                 files: [ProjectFile(path: file.path, changeKind: .modified)], isLimited: false,
