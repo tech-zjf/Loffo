@@ -7,6 +7,173 @@ import Testing
 @testable import LoffoEditorUI
 @testable import LoffoFeatures
 
+@Test func markdownPreviewRetainsSemanticRowsThroughEdits() throws {
+    func rows(_ text: [String]) -> [MarkdownPreviewRow] {
+        text.map { MarkdownPreviewRow(block: .paragraph([MarkdownInline(text: $0)])) }
+    }
+    let old = rows(["Start", "A", "B", "C", "End"])
+    let inserted = try MarkdownPreviewShift(from: old, to: rows(["Intro", "Title"]) + old)
+    #expect(inserted.destination(for: 0) == 0)
+    #expect(inserted.destination(for: 3) == 5)
+    let deleted = try MarkdownPreviewShift(from: old, to: rows(["Start", "C", "End"]))
+    #expect(deleted.destination(for: 2) == 1)
+    #expect(deleted.destination(for: 4) == 2)
+    #expect(try MarkdownPreviewShift(from: old, to: []).destination(for: 2) == nil)
+    #expect(try MarkdownPreviewShift(from: old, to: old + rows(["After"])).destination(for: 3) == 3)
+}
+
+@MainActor private func markdownDescendants<T: NSView>(_ view: NSView, _ type: T.Type) -> [T] {
+    ([view as? T].compactMap { $0 }) + view.subviews.flatMap { markdownDescendants($0, type) }
+}
+
+@Test @MainActor func markdownPreviewRetainsVisibleParagraphOnExternalSave() async throws {
+    _ = NSApplication.shared
+    let lines = (1...160).map { "Paragraph \($0)" }
+    func panel(_ rows: [String]) -> MarkdownPreviewPanel {
+        MarkdownPreviewPanel(
+            presentation: CodePresentation(text: rows.joined(separator: "\n\n")),
+            parser: MarkdownPreviewParser(), isWindowVisible: true)
+    }
+    let host = NSHostingView(rootView: panel(lines))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    for _ in 0..<100 where markdownDescendants(host, RichTextParagraphView.self).isEmpty {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let scroll = try #require(markdownDescendants(host, NSScrollView.self).first)
+    let clip = scroll.contentView
+    clip.scroll(to: CGPoint(x: 0, y: clip.documentRect.height * 0.4))
+    scroll.reflectScrolledClipView(clip)
+    func visible() -> [String] {
+        markdownDescendants(host, RichTextParagraphView.self)
+            .filter { $0.convert($0.bounds, to: clip).intersects(clip.bounds) }.map(\.string)
+    }
+    for _ in 0..<100 where visible().isEmpty || visible().contains(lines[0]) {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let before = visible()
+    try #require(before.count > 3)
+    let paragraph = before[before.count / 2]
+    let originalHeight = clip.documentRect.height
+    host.rootView = panel(lines + (1...30).map { "Append \($0)" })
+    for _ in 0..<100 where clip.documentRect.height < originalHeight + 500 {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(clip.documentRect.height > originalHeight + 500)
+    #expect(visible().contains(paragraph))
+    let oldHeight = clip.documentRect.height
+    host.rootView = panel((1...30).map { "Intro \($0)" } + lines + (1...30).map { "Append \($0)" })
+    for _ in 0..<100 where clip.documentRect.height < oldHeight + 500 || !visible().contains(paragraph) {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(clip.documentRect.height > oldHeight + 500)
+    #expect(markdownDescendants(host, NSScrollView.self).first === scroll)
+    #expect(visible().contains(paragraph))
+}
+
+@Test @MainActor func wideMarkdownTableMountsOnlyViewportAndReachesLastColumn() async throws {
+    _ = NSApplication.shared
+    let rows = (0..<16).map { row in
+        (0..<128).map { [MarkdownInline(text: "Cell \(row)-\($0)")] }
+    }
+    let table = MarkdownTable(
+        alignments: Array(repeating: .leading, count: 128),
+        header: rows[0], rows: Array(rows.dropFirst()))
+    let host = NSHostingView(rootView: MarkdownTableView(table: table).frame(width: 640))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 800), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func texts() -> [String] { markdownDescendants(host, RichTextParagraphView.self).map(\.string) }
+    for _ in 0..<100 where !texts().contains("Cell 0-0") {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let scroll = try #require(markdownDescendants(host, NSScrollView.self).first)
+    let clip = scroll.contentView
+    #expect(clip.documentRect.width >= 116 * 128)
+    #expect(texts().contains("Cell 0-0"))
+    #expect(!texts().contains("Cell 0-127"))
+    #expect(texts().count <= 16 * 10)
+    for column in [127, 64, 0] {
+        let x = min(CGFloat(column) * 116, clip.documentRect.maxX - clip.bounds.width)
+        clip.scroll(to: CGPoint(x: x, y: 0))
+        scroll.reflectScrolledClipView(clip)
+        for _ in 0..<100 where !texts().contains("Cell 15-\(column)") {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(texts().contains("Cell 0-\(column)"))
+        #expect(texts().contains("Cell 15-\(column)"))
+        #expect(texts().count <= 16 * 10)
+        #expect(!texts().contains(column == 0 ? "Cell 0-127" : "Cell 0-0"))
+    }
+}
+
+@Test @MainActor func wideMarkdownTableMeasuresMixedSpansAwayFromTheMainActor() async throws {
+    let code = MarkdownInline(text: "long.command.path.中国", styles: [.code, .strong])
+    let cell = [MarkdownInline(text: "文本 " + String(repeating: "title ", count: 10)), code]
+    let table = MarkdownTable(
+        alignments: [.leading], header: [[.init(text: "Title")]], rows: [[cell]])
+    let metrics = MarkdownWideTableFonts()
+    let layout = try await Task.detached { try MarkdownColumnLayout(table: table, metrics: metrics) }.value
+    let width = MarkdownPreviewTypography.table(heading: false).attributed(cell).size().width
+    #expect(layout.width >= width + 28)
+    #expect(layout.visible(in: CGRect(x: 0, y: 0, width: 200, height: 100)) == 0..<1)
+}
+
+@Test @MainActor func wideMarkdownTableReachesBottomRightWithBothAxesLazy() async throws {
+    _ = NSApplication.shared
+    let cells = (0..<64).map { row in
+        (0..<32).map { [MarkdownInline(text: "Cell \(row)-\($0)")] }
+    }
+    let table = MarkdownTable(
+        alignments: Array(repeating: .leading, count: 32),
+        header: cells[0], rows: Array(cells.dropFirst()))
+    let host = NSHostingView(rootView: MarkdownTableView(table: table).frame(width: 640))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func texts() -> [String] { markdownDescendants(host, RichTextParagraphView.self).map(\.string) }
+    for _ in 0..<100 where texts().isEmpty {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let scroll = try #require(markdownDescendants(host, NSScrollView.self).first)
+    let clip = scroll.contentView
+    #expect(texts().contains("Cell 0-0"))
+    #expect(!texts().contains("Cell 63-31"))
+    #expect(texts().count < 300)
+    for _ in 0..<100 where !texts().contains("Cell 63-31") {
+        clip.scroll(
+            to: CGPoint(
+                x: clip.documentRect.maxX - clip.bounds.width,
+                y: clip.documentRect.maxY - clip.bounds.height))
+        scroll.reflectScrolledClipView(clip)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(texts().contains("Cell 63-31"))
+    #expect(!texts().contains("Cell 0-0"))
+    #expect(texts().count < 300)
+}
+
 @Test @MainActor func markdownInlineCodePaddingDoesNotChangeCopiedUnicodeText() throws {
     let source = "Before 界 👩🏽‍💻 a  b\u{FFFC} after"
     let content: [MarkdownInline] = [

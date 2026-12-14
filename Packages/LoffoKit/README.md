@@ -23,11 +23,37 @@ A pinned tab keeps its identity and a small reading bookmark. Inactive tabs own 
 TextKit view, file subscription, decoder or parser. Reopening a file reads its current
 version through the workspace services.
 
-A main workspace document session and an optional companion serve the window. The
-companion reader shares the window’s read admission and the application’s
-versioned preview and syntax caches. Closing the group cancels its subscription.
-Historical patches use the same editor surface and compare immutable Git objects.
-Refreshing the graph on return preserves loaded pages when the revision still matches.
+The tab strip retains widths for all tabs and mounts controls for the viewport and
+one neighbour on each side. It reveals a selection from its position even when
+the button is offscreen. Scrolling alone does not change the selection. Window
+commands resolve the focused group at invocation, so keyboard navigation can
+reach every tab without keeping its buttons alive.
+
+Each group resolves one `EditorPane`. Its destination supplies the editor, path,
+scope, toolbar, navigation, history and outline. A tab keeps independent bookmarks
+for unified text and both split columns. Only the visible editor holds a snapshot
+for mapping the reading position across external saves.
+
+A visible source pane reuses one TextKit surface across ordinary source files.
+Switching releases the previous document binding, saves its bookmark and retires
+its selection callbacks. A pending read clears stale text. Review surfaces have
+a separate lifetime so a recycled reader cannot certify a new comparison.
+Sidebar rows only rebuild when their file, selection or appearance changes.
+
+The workspace owns observation, the current Changes scan and the display receipt
+required for marking a review. An `EditorPaneSession` loads a standalone document
+only while it is visible. Readers share admission, preview caches and syntax work.
+Showing the graph suspends the covered document. A successful Changes scan publishes
+its file kinds before waking comparison tabs. Staging tabs use both the record group
+and the original path bytes when resolving a new index snapshot.
+
+Historical patches compare two immutable object IDs, or a root commit and an empty
+tree. Git Graph and File History share the ordered comparison controls. File History
+checks both revisions against the current list and the repository path bytes.
+An empty patch requires a successful Git comparison and a verified file object.
+Line history runs only on request for the displayed snapshot, with the live
+editor translating its selection from UTF-16 to a one-based line number. Git Graph
+keeps a failed page's offset and its existing rows for a retry.
 The interaction follows the preview and editor-group conventions described by
 [VS Code](https://code.visualstudio.com/docs/editing/getting-started/userinterface#_preview-mode)
 and [Zed](https://zed.dev/docs/reference/all-settings#preview-tabs).

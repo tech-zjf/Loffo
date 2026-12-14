@@ -488,14 +488,24 @@ private final class ParserStorage {
         return query
     }
 
+    private static let logger = Logger(subsystem: "app.loffo", category: "Syntax")
+
     static func makeQuery(for grammar: SyntaxGrammar) -> OpaquePointer? {
         guard let language = grammar.language else { return nil }
         var source = ""
         for resource in grammar.queryResources {
-            guard let url = Self.resources.url(forResource: resource, withExtension: "scm"),
-                let fragment = try? String(contentsOf: url, encoding: .utf8)
-            else { return nil }
-            source += fragment + "\n"
+            guard let url = Self.resources.url(forResource: resource, withExtension: "scm") else {
+                logger.warning("Missing bundled syntax query resource: \(resource, privacy: .public)")
+                return nil
+            }
+            do {
+                source += try String(contentsOf: url, encoding: .utf8) + "\n"
+            } catch {
+                logger.warning(
+                    "Failed to load syntax query \(resource, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                )
+                return nil
+            }
         }
         guard source.utf8.count <= Int(UInt32.max) else { return nil }
         var errorOffset: UInt32 = 0

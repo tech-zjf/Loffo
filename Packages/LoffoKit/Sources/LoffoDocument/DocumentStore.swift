@@ -18,12 +18,15 @@ public actor DocumentStore {
     }
     private enum Key: Hashable, Sendable {
         case absolute(URL)
-        case workspace(URL, String, WorkspaceRootIdentity?)
+        // A workspace can distinguish canonically equivalent names. Cache entries and
+        // in-flight subscriptions must both follow the exact bytes passed to openat.
+        case workspace(URL, Data, WorkspaceRootIdentity?)
 
         var url: URL {
             switch self {
             case .absolute(let url): return url
-            case .workspace(let root, let path, _): return root.appendingPathComponent(path)
+            case .workspace(let root, let path, _):
+                return root.appendingPathComponent(String(decoding: path, as: UTF8.self))
             }
         }
     }
@@ -117,7 +120,7 @@ public actor DocumentStore {
                 try StableFileReader.validateRootIdentity(at: root, expected: identity)
             }
         }
-        return try await observe(.workspace(root, path, identity))
+        return try await observe(.workspace(root, Data(path.utf8), identity))
     }
 
     private func observe(_ key: Key) async throws -> Observation {
@@ -179,7 +182,7 @@ public actor DocumentStore {
                 case .workspace(let root, let path, let expectedRootIdentity):
                     return (
                         try StableFileReader.read(
-                            in: root, path: path, limit: limit,
+                            in: root, path: String(decoding: path, as: UTF8.self), limit: limit,
                             expectedRootIdentity: expectedRootIdentity), nil
                     )
                 }

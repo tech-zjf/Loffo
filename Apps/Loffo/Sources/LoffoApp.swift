@@ -180,9 +180,10 @@ import SwiftUI
             else { throw VideoPreviewFailure.dimensionsExceeded }
 
             let player = AVPlayer(playerItem: AVPlayerItem(asset: resource.asset))
-            return VideoPreviewPlayback(player: player) { [workspace] in
-                Task { await workspace.releaseVideoAsset(resource.id) }
-            }
+            return VideoPreviewPlayback(
+                releaseAsset: { [workspace, id = resource.id] in
+                    await workspace.releaseVideoAsset(id)
+                }, player: player)
         } catch {
             await workspace.releaseVideoAsset(resource.id)
             throw error

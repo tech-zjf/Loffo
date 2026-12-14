@@ -90,6 +90,17 @@ private actor WarmPathsWorkspace: TestWorkspaceReading {
 
 private actor CountingWarmSyntax: TestSyntaxProviding {
     private(set) var calls = 0
+    let limitFirst: Bool
+
+    init(limitFirst: Bool = false) { self.limitFirst = limitFirst }
+
+    func highlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
+        if limitFirst && calls == 0 {
+            calls += 1
+            return SyntaxHighlights(spans: [], isLimited: true)
+        }
+        return SyntaxHighlights(spans: await highlights(for: snapshot), isLimited: false)
+    }
 
     func highlights(for snapshot: TextSnapshot) async -> [SyntaxSpan] {
         calls += 1
@@ -199,6 +210,43 @@ private actor CountingWarmSyntax: TestSyntaxProviding {
     #expect(model.root == root)
     #expect(Set(model.files.map(\.path)) == Set(["source.swift", "added.swift"]))
     #expect(await fixture.fileScans == 2)
+}
+
+@Test @MainActor func limitedReadingRetriesOnReopenThenSharesSuccessfulRefinement() async throws {
+    let folder = try TemporaryFolder()
+    let root = folder.url.resolvingSymlinksInPath()
+    let fixture = WarmPathsWorkspace(root: root)
+    let syntax = CountingWarmSyntax(limitFirst: true)
+    let previews = PreviewCache()
+    let first = WorkspaceModel(
+        workspace: fixture, syntax: syntax, diff: LineDiff(), observer: WarmPathsObserver(),
+        previews: previews)
+    let second = WorkspaceModel(
+        workspace: fixture, syntax: syntax, diff: LineDiff(), observer: WarmPathsObserver(),
+        previews: previews)
+    defer {
+        first.close()
+        second.close()
+    }
+    await first.open(root)
+    first.select("source.swift")
+    for _ in 0..<200 where !first.syntaxLimited { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(first.syntaxLimited)
+    let content = try #require(first.presentation?.readingContentID)
+    await second.open(root)
+    second.select("source.swift")
+    for _ in 0..<200 where second.presentation?.syntax.isEmpty != false {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(second.presentation?.syntax.isEmpty == false)
+    #expect(!second.syntaxLimited)
+    #expect(second.presentation?.readingContentID == content)
+    first.select("source.swift")
+    for _ in 0..<200 where first.presentation?.syntax.isEmpty != false {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(first.presentation?.id == second.presentation?.id)
+    #expect(await syntax.calls == 2)
 }
 
 @Test @MainActor func monitoredQuietRevealAndVerifiedWarmReadingDoNotRepeatWork() async throws {

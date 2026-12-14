@@ -1,0 +1,3645 @@
+{
+  "date": "2026-12-13",
+  "base": "511b753",
+  "includesLocalChanges": true,
+  "environment": "Apple M5, 16 GiB, macOS 26.7.1 (25G241), arm64",
+  "method": "SwiftPM Release optimization with -Xswiftc -DDEBUG for test diagnostics. Native 1200 x 660 pt NSWindow with deterministic visibility in a test host. No foreground or frame evidence. The main window visits 64 Swift files, 1025 lines each. Each additional window reads one different project. All cohorts include the changes to Git review and pane routing on 511b753.",
+  "readiness": "NSTextView matches expected content. Host layout then a 10 ms polling interval. Nearest rank within each process. 64 first visits and 8 revisits. No input-to-photon claim.",
+  "timebaseNumerator": 125,
+  "timebaseDenominator": 3,
+  "beforeTabIsolation": [
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53167088,
+          "cacheBytes": 388588,
+          "cpuTicks": 9251093
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 71042104,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16972021
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 89441432,
+          "cacheBytes": 11992248,
+          "cpuTicks": 44451323
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 120063248,
+          "cacheBytes": 12139840,
+          "cpuTicks": 86709831
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 136938792,
+          "cacheBytes": 12287388,
+          "cpuTicks": 89993465
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 45,
+          "p95ms": 53,
+          "p99ms": 88
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 41,
+          "p99ms": 41
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53232648,
+          "cacheBytes": 388588,
+          "cpuTicks": 8246665
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 66094136,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16688468
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 93783192,
+          "cacheBytes": 11844696,
+          "cpuTicks": 44038487
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 123995384,
+          "cacheBytes": 11844736,
+          "cpuTicks": 86079417
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 136676624,
+          "cacheBytes": 11992284,
+          "cpuTicks": 89334267
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 45,
+          "p95ms": 62,
+          "p99ms": 85
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 39,
+          "p99ms": 39
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53134344,
+          "cacheBytes": 388588,
+          "cpuTicks": 8324476
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 71287864,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16794716
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 94618800,
+          "cacheBytes": 12139800,
+          "cpuTicks": 44673547
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 120915240,
+          "cacheBytes": 11402080,
+          "cpuTicks": 86799821
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 137987392,
+          "cacheBytes": 11549628,
+          "cpuTicks": 90041262
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 46,
+          "p95ms": 64,
+          "p99ms": 86
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 39,
+          "p99ms": 39
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53249032,
+          "cacheBytes": 388588,
+          "cpuTicks": 8416535
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 67912760,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16892827
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 97551536,
+          "cacheBytes": 11992248,
+          "cpuTicks": 48432319
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 137659640,
+          "cacheBytes": 8746144,
+          "cpuTicks": 96952034
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 165086504,
+          "cacheBytes": 8746140,
+          "cpuTicks": 102080844
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 52,
+          "p95ms": 71,
+          "p99ms": 91
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 46,
+          "p95ms": 55,
+          "p99ms": 55
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53314544,
+          "cacheBytes": 388588,
+          "cpuTicks": 8419046
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 68011064,
+          "cacheBytes": 2961152,
+          "cpuTicks": 17358573
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 97453208,
+          "cacheBytes": 11992248,
+          "cpuTicks": 48241067
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 135136480,
+          "cacheBytes": 8451040,
+          "cpuTicks": 96212819
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 162727160,
+          "cacheBytes": 8451036,
+          "cpuTicks": 101190101
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 52,
+          "p95ms": 68,
+          "p99ms": 93
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 46,
+          "p95ms": 64,
+          "p99ms": 64
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53035992,
+          "cacheBytes": 388588,
+          "cpuTicks": 8336280
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 67961912,
+          "cacheBytes": 2961152,
+          "cpuTicks": 17021099
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 95323264,
+          "cacheBytes": 11844696,
+          "cpuTicks": 48391004
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 135742664,
+          "cacheBytes": 9041248,
+          "cpuTicks": 97640411
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 163202272,
+          "cacheBytes": 9041244,
+          "cpuTicks": 102739145
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 51,
+          "p95ms": 73,
+          "p99ms": 96
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 48,
+          "p95ms": 52,
+          "p99ms": 52
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106153016,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15331449
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 124781672,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24427197
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 142181552,
+          "cacheBytes": 11844712,
+          "cpuTicks": 53834726
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 176850216,
+          "cacheBytes": 11844736,
+          "cpuTicks": 95973468
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 192054592,
+          "cacheBytes": 11992284,
+          "cpuTicks": 99234433
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 45,
+          "p95ms": 62,
+          "p99ms": 70
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 40,
+          "p99ms": 40
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105940048,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15200052
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 119391336,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24662634
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 142886088,
+          "cacheBytes": 11992264,
+          "cpuTicks": 54039042
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 173573488,
+          "cacheBytes": 12139840,
+          "cpuTicks": 96266976
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 192464264,
+          "cacheBytes": 12287388,
+          "cpuTicks": 99545979
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 47,
+          "p95ms": 62,
+          "p99ms": 71
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 39,
+          "p99ms": 39
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105989176,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15357833
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 119604304,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24412535
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 142951600,
+          "cacheBytes": 11697160,
+          "cpuTicks": 53740296
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 176588096,
+          "cacheBytes": 11992288,
+          "cpuTicks": 95826406
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 192054592,
+          "cacheBytes": 12139836,
+          "cpuTicks": 99128206
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 45,
+          "p95ms": 61,
+          "p99ms": 85
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 38,
+          "p99ms": 38
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106153040,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15372795
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 126813288,
+          "cacheBytes": 4663072,
+          "cpuTicks": 24496242
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 155321592,
+          "cacheBytes": 12139816,
+          "cpuTicks": 58534512
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 190498112,
+          "cacheBytes": 8598592,
+          "cpuTicks": 107440482
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 217875800,
+          "cacheBytes": 8746140,
+          "cpuTicks": 112586242
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 53,
+          "p95ms": 74,
+          "p99ms": 81
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 48,
+          "p95ms": 52,
+          "p99ms": 52
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106251296,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15316464
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 121750584,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24601255
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 154748080,
+          "cacheBytes": 12139816,
+          "cpuTicks": 58314853
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 189859088,
+          "cacheBytes": 8451040,
+          "cpuTicks": 106800083
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 217302312,
+          "cacheBytes": 8451036,
+          "cpuTicks": 111735523
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 51,
+          "p95ms": 76,
+          "p99ms": 92
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 47,
+          "p95ms": 56,
+          "p99ms": 56
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106038304,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15233565
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 121373776,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24661495
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 153765040,
+          "cacheBytes": 11844712,
+          "cpuTicks": 57687374
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 187548920,
+          "cacheBytes": 8746144,
+          "cpuTicks": 106497019
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 216188200,
+          "cacheBytes": 8746140,
+          "cpuTicks": 111419191
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 52,
+          "p95ms": 70,
+          "p99ms": 93
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 48,
+          "p95ms": 52,
+          "p99ms": 52
+        }
+      ]
+    }
+  ],
+  "afterTabIsolation": [
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53019632,
+          "cacheBytes": 388588,
+          "cpuTicks": 8148987
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 66323488,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16466522
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 94422168,
+          "cacheBytes": 12139800,
+          "cpuTicks": 43789769
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 120276264,
+          "cacheBytes": 11992288,
+          "cpuTicks": 85872374
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 137823528,
+          "cacheBytes": 12139836,
+          "cpuTicks": 89061383
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 45,
+          "p95ms": 62,
+          "p99ms": 84
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 40,
+          "p99ms": 40
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53003248,
+          "cacheBytes": 388588,
+          "cpuTicks": 8196669
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 66094136,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16611737
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 93963440,
+          "cacheBytes": 11992248,
+          "cpuTicks": 44436860
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 124814632,
+          "cacheBytes": 12287392,
+          "cpuTicks": 86754525
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 137725248,
+          "cacheBytes": 12287388,
+          "cpuTicks": 89909476
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 46,
+          "p95ms": 62,
+          "p99ms": 85
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 35,
+          "p95ms": 41,
+          "p99ms": 41
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53167112,
+          "cacheBytes": 388588,
+          "cpuTicks": 8198651
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 71074872,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16488284
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 89883800,
+          "cacheBytes": 12139800,
+          "cpuTicks": 43998230
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 123487504,
+          "cacheBytes": 12287392,
+          "cpuTicks": 85722375
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 135955752,
+          "cacheBytes": 12434940,
+          "cpuTicks": 88979630
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 45,
+          "p95ms": 63,
+          "p99ms": 84
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 35,
+          "p95ms": 41,
+          "p99ms": 41
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53216264,
+          "cacheBytes": 388588,
+          "cpuTicks": 8239226
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 67961888,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16818231
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 96191592,
+          "cacheBytes": 11844696,
+          "cpuTicks": 46705899
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 134939848,
+          "cacheBytes": 8746144,
+          "cpuTicks": 92700530
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 162825440,
+          "cacheBytes": 8893692,
+          "cpuTicks": 97774389
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 48,
+          "p95ms": 69,
+          "p99ms": 85
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 43,
+          "p95ms": 51,
+          "p99ms": 51
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53281752,
+          "cacheBytes": 388588,
+          "cpuTicks": 8355654
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 67978272,
+          "cacheBytes": 2961152,
+          "cpuTicks": 16768191
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 97043608,
+          "cacheBytes": 12139800,
+          "cpuTicks": 47990578
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 139052280,
+          "cacheBytes": 9779008,
+          "cpuTicks": 95518212
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 166692136,
+          "cacheBytes": 9779004,
+          "cpuTicks": 100530542
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 50,
+          "p95ms": 69,
+          "p99ms": 94
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 43,
+          "p95ms": 46,
+          "p99ms": 46
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53199808,
+          "cacheBytes": 388588,
+          "cpuTicks": 8381512
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 67683360,
+          "cacheBytes": 2961152,
+          "cpuTicks": 17039849
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 100762752,
+          "cacheBytes": 11992248,
+          "cpuTicks": 47120392
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 136692936,
+          "cacheBytes": 8893696,
+          "cpuTicks": 93011632
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 164447456,
+          "cacheBytes": 8893692,
+          "cpuTicks": 98058157
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 49,
+          "p95ms": 70,
+          "p99ms": 89
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 42,
+          "p95ms": 48,
+          "p99ms": 48
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105923616,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15188215
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 119948368,
+          "cacheBytes": 4663072,
+          "cpuTicks": 24480795
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 144016608,
+          "cacheBytes": 11844712,
+          "cpuTicks": 53778552
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 173163840,
+          "cacheBytes": 11697184,
+          "cpuTicks": 95881975
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 192857456,
+          "cacheBytes": 11844732,
+          "cpuTicks": 99228700
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 47,
+          "p95ms": 62,
+          "p99ms": 68
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 40,
+          "p99ms": 40
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106136632,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15251340
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 124683344,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24078631
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 141788384,
+          "cacheBytes": 11844712,
+          "cpuTicks": 53105858
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 176670016,
+          "cacheBytes": 12139840,
+          "cpuTicks": 95186248
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 192546136,
+          "cacheBytes": 12287388,
+          "cpuTicks": 98420547
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 44,
+          "p95ms": 64,
+          "p99ms": 72
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 35,
+          "p95ms": 39,
+          "p99ms": 39
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105940048,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15196622
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 119424080,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24098955
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 141771952,
+          "cacheBytes": 12139816,
+          "cpuTicks": 53969322
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 172066112,
+          "cacheBytes": 12287392,
+          "cpuTicks": 96342066
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 191956336,
+          "cacheBytes": 12287388,
+          "cpuTicks": 99353954
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 46,
+          "p95ms": 60,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 36,
+          "p95ms": 40,
+          "p99ms": 40
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105890896,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15287417
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 121128040,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24636672
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 153928928,
+          "cacheBytes": 11992264,
+          "cpuTicks": 56662061
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 188269864,
+          "cacheBytes": 8451040,
+          "cpuTicks": 102454596
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 216548648,
+          "cacheBytes": 8451036,
+          "cpuTicks": 107311449
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 50,
+          "p95ms": 68,
+          "p99ms": 90
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 43,
+          "p95ms": 48,
+          "p99ms": 48
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106529824,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15321894
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 121635944,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24429876
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 158205104,
+          "cacheBytes": 12139816,
+          "cpuTicks": 57150689
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 188499216,
+          "cacheBytes": 9188800,
+          "cpuTicks": 104097613
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 216794384,
+          "cacheBytes": 9188796,
+          "cpuTicks": 109146657
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 50,
+          "p95ms": 69,
+          "p99ms": 86
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 42,
+          "p95ms": 47,
+          "p99ms": 47
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106087456,
+          "cacheBytes": 1942956,
+          "cpuTicks": 15297989
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 121406544,
+          "cacheBytes": 4515520,
+          "cpuTicks": 24672027
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 153519304,
+          "cacheBytes": 11697160,
+          "cpuTicks": 56519174
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 190580008,
+          "cacheBytes": 9188800,
+          "cpuTicks": 102838420
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 218006848,
+          "cacheBytes": 9188796,
+          "cpuTicks": 107833815
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 50,
+          "p95ms": 65,
+          "p99ms": 94
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 44,
+          "p95ms": 47,
+          "p99ms": 47
+        }
+      ]
+    }
+  ],
+  "afterEditorReuse": [
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 52954072,
+          "cacheBytes": 388588,
+          "cpuTicks": 7840158
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 54838280,
+          "cacheBytes": 2961152,
+          "cpuTicks": 13740257
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 61309960,
+          "cacheBytes": 11992248,
+          "cpuTicks": 31598319
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 63407112,
+          "cacheBytes": 11549632,
+          "cpuTicks": 55752092
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 82232352,
+          "cacheBytes": 11549628,
+          "cpuTicks": 58548908
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 58,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53134344,
+          "cacheBytes": 388588,
+          "cpuTicks": 7827122
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 55084064,
+          "cacheBytes": 2961152,
+          "cpuTicks": 13770145
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 61719584,
+          "cacheBytes": 12139800,
+          "cpuTicks": 31718250
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 64046112,
+          "cacheBytes": 11992288,
+          "cpuTicks": 55742488
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 83117088,
+          "cacheBytes": 11992284,
+          "cpuTicks": 58522185
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 45,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53117960,
+          "cacheBytes": 388588,
+          "cpuTicks": 8133453
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 55198752,
+          "cacheBytes": 2961152,
+          "cpuTicks": 13553227
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 61555744,
+          "cacheBytes": 11697144,
+          "cpuTicks": 31589542
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 64128032,
+          "cacheBytes": 12139840,
+          "cpuTicks": 55460536
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 83100704,
+          "cacheBytes": 12139836,
+          "cpuTicks": 58249151
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 39,
+          "p99ms": 79
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53085168,
+          "cacheBytes": 388588,
+          "cpuTicks": 8079535
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 56476704,
+          "cacheBytes": 2961152,
+          "cpuTicks": 14047091
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 62669856,
+          "cacheBytes": 10664280,
+          "cpuTicks": 32310721
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 64095264,
+          "cacheBytes": 8155936,
+          "cpuTicks": 56467049
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 82363424,
+          "cacheBytes": 8155932,
+          "cpuTicks": 59425717
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 59,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53298160,
+          "cacheBytes": 388588,
+          "cpuTicks": 8326379
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 56886280,
+          "cacheBytes": 3108704,
+          "cpuTicks": 14400694
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 62866440,
+          "cacheBytes": 10516728,
+          "cpuTicks": 32539461
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 64291848,
+          "cacheBytes": 8155936,
+          "cpuTicks": 56951415
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 82379808,
+          "cacheBytes": 8303484,
+          "cpuTicks": 59896529
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 59,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 28,
+          "p99ms": 28
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53511176,
+          "cacheBytes": 388588,
+          "cpuTicks": 8107866
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 56771616,
+          "cacheBytes": 2813600,
+          "cpuTicks": 14171643
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 62784544,
+          "cacheBytes": 10221624,
+          "cpuTicks": 32451712
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 64619552,
+          "cacheBytes": 8598592,
+          "cpuTicks": 57105307
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 82592800,
+          "cacheBytes": 8598588,
+          "cpuTicks": 60080787
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 55,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 27,
+          "p99ms": 27
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105956384,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14698097
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 108135456,
+          "cacheBytes": 4663072,
+          "cpuTicks": 20915475
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 115786784,
+          "cacheBytes": 12287352,
+          "cpuTicks": 39333941
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 118522912,
+          "cacheBytes": 11697184,
+          "cpuTicks": 65166068
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 139183160,
+          "cacheBytes": 11697180,
+          "cpuTicks": 67933476
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 45,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105956432,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14631944
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 107922512,
+          "cacheBytes": 4367968,
+          "cpuTicks": 20241093
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 114967632,
+          "cacheBytes": 11254488,
+          "cpuTicks": 38733620
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 118260816,
+          "cacheBytes": 11992288,
+          "cpuTicks": 64550255
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 139101264,
+          "cacheBytes": 11992284,
+          "cpuTicks": 67054938
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 43,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 23,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105972792,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14724472
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 107889720,
+          "cacheBytes": 4367968,
+          "cpuTicks": 20480832
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 114787384,
+          "cacheBytes": 11549592,
+          "cpuTicks": 39346078
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 117343288,
+          "cacheBytes": 11549632,
+          "cpuTicks": 65347666
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 138216528,
+          "cacheBytes": 11549628,
+          "cpuTicks": 67936351
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 53,
+          "p99ms": 63
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106234912,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14673836
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 110150712,
+          "cacheBytes": 4515520,
+          "cpuTicks": 21012572
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 116737080,
+          "cacheBytes": 10221624,
+          "cpuTicks": 39848393
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 123192400,
+          "cacheBytes": 9041248,
+          "cpuTicks": 66937705
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 140608592,
+          "cacheBytes": 9041244,
+          "cpuTicks": 69830628
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 48,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105956408,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14822658
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 109757496,
+          "cacheBytes": 4367968,
+          "cpuTicks": 21400465
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 116196408,
+          "cacheBytes": 10221624,
+          "cpuTicks": 40559864
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 121586768,
+          "cacheBytes": 9041248,
+          "cpuTicks": 67314505
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 139134032,
+          "cacheBytes": 9041244,
+          "cpuTicks": 70198736
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 52,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106054736,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14419751
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 109544528,
+          "cacheBytes": 4515520,
+          "cpuTicks": 20848846
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 116098128,
+          "cacheBytes": 10074072,
+          "cpuTicks": 39936400
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 121980008,
+          "cacheBytes": 9188800,
+          "cpuTicks": 67282969
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 139609192,
+          "cacheBytes": 9188796,
+          "cpuTicks": 69970053
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 53,
+          "p99ms": 62
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 27,
+          "p99ms": 27
+        }
+      ]
+    }
+  ],
+  "extendedMethod": "One fresh single-window process for each stage and mode. Same file generator, 256 distinct files, same polling. The discarded sample follows a simulated cache purge before splitting. Count of live editors uses weak references to all observed main surfaces. No steady-state or presented frame claims.",
+  "extendedMeasurements": {
+    "afterTabVirtualization": [
+      {
+        "mode": "preview",
+        "samples": [
+          {
+            "mode": "preview",
+            "visited": 1,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 53281776,
+            "cacheBytes": 388588,
+            "cpuTicks": 10016051,
+            "liveEditors": 1,
+            "indexBytes": 155752
+          },
+          {
+            "mode": "preview",
+            "visited": 8,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 66323488,
+            "cacheBytes": 3108704,
+            "cpuTicks": 18186160,
+            "liveEditors": 5,
+            "indexBytes": 1246016
+          },
+          {
+            "mode": "preview",
+            "visited": 32,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 90653848,
+            "cacheBytes": 12434904,
+            "cpuTicks": 47746463,
+            "liveEditors": 4,
+            "indexBytes": 4672560
+          },
+          {
+            "mode": "preview",
+            "visited": 64,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 119014624,
+            "cacheBytes": 11254528,
+            "cpuTicks": 104039426,
+            "liveEditors": 5,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "preview",
+            "visited": 128,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 169657664,
+            "cacheBytes": 11549744,
+            "cpuTicks": 212392218,
+            "liveEditors": 3,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "preview",
+            "visited": 256,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 269796912,
+            "cacheBytes": 12435072,
+            "cpuTicks": 510518507,
+            "liveEditors": 3,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "discarded",
+            "visited": 256,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 269796912,
+            "cacheBytes": 0,
+            "cpuTicks": 510575139
+          },
+          {
+            "mode": "preview",
+            "visited": 256,
+            "tabs": 2,
+            "editors": 2,
+            "windows": 1,
+            "physicalBytes": 291030600,
+            "cacheBytes": 388588,
+            "cpuTicks": 516494847
+          },
+          {
+            "mode": "preview",
+            "windows": 1,
+            "visit": "first",
+            "count": 256,
+            "p50ms": 79,
+            "p95ms": 99,
+            "p99ms": 108
+          },
+          {
+            "mode": "preview",
+            "windows": 1,
+            "visit": "revisit",
+            "count": 8,
+            "p50ms": 95,
+            "p95ms": 111,
+            "p99ms": 111
+          }
+        ]
+      },
+      {
+        "mode": "pinned",
+        "samples": [
+          {
+            "mode": "pinned",
+            "visited": 1,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 53167112,
+            "cacheBytes": 388588,
+            "cpuTicks": 9371851,
+            "liveEditors": 1,
+            "indexBytes": 155752
+          },
+          {
+            "mode": "pinned",
+            "visited": 8,
+            "tabs": 8,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 67437624,
+            "cacheBytes": 2961152,
+            "cpuTicks": 18441825,
+            "liveEditors": 5,
+            "indexBytes": 1090264
+          },
+          {
+            "mode": "pinned",
+            "visited": 32,
+            "tabs": 32,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 90621080,
+            "cacheBytes": 12139800,
+            "cpuTicks": 48084872,
+            "liveEditors": 4,
+            "indexBytes": 4516808
+          },
+          {
+            "mode": "pinned",
+            "visited": 64,
+            "tabs": 64,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 119899384,
+            "cacheBytes": 11697184,
+            "cpuTicks": 91471883,
+            "liveEditors": 4,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "pinned",
+            "visited": 128,
+            "tabs": 128,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 169411976,
+            "cacheBytes": 8598704,
+            "cpuTicks": 187774754,
+            "liveEditors": 3,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "pinned",
+            "visited": 256,
+            "tabs": 256,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 269829728,
+            "cacheBytes": 12435072,
+            "cpuTicks": 477599657,
+            "liveEditors": 3,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "discarded",
+            "visited": 256,
+            "tabs": 256,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 269829728,
+            "cacheBytes": 0,
+            "cpuTicks": 477653645
+          },
+          {
+            "mode": "pinned",
+            "visited": 256,
+            "tabs": 257,
+            "editors": 2,
+            "windows": 1,
+            "physicalBytes": 289998456,
+            "cacheBytes": 388588,
+            "cpuTicks": 483534508
+          },
+          {
+            "mode": "pinned",
+            "windows": 1,
+            "visit": "first",
+            "count": 256,
+            "p50ms": 73,
+            "p95ms": 101,
+            "p99ms": 114
+          },
+          {
+            "mode": "pinned",
+            "windows": 1,
+            "visit": "revisit",
+            "count": 8,
+            "p50ms": 97,
+            "p95ms": 108,
+            "p99ms": 108
+          }
+        ]
+      }
+    ],
+    "afterSurfaceReuse": [
+      {
+        "mode": "preview",
+        "samples": [
+          {
+            "mode": "preview",
+            "visited": 1,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 53150704,
+            "cacheBytes": 388588,
+            "cpuTicks": 8995087,
+            "liveEditors": 1,
+            "indexBytes": 155752
+          },
+          {
+            "mode": "preview",
+            "visited": 8,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 54887432,
+            "cacheBytes": 2370944,
+            "cpuTicks": 16056135,
+            "liveEditors": 1,
+            "indexBytes": 311504
+          },
+          {
+            "mode": "preview",
+            "visited": 32,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 61719560,
+            "cacheBytes": 10516728,
+            "cpuTicks": 42240032,
+            "liveEditors": 1,
+            "indexBytes": 2647784
+          },
+          {
+            "mode": "preview",
+            "visited": 64,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 66470944,
+            "cacheBytes": 12434944,
+            "cpuTicks": 83639157,
+            "liveEditors": 1,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "preview",
+            "visited": 128,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 73319456,
+            "cacheBytes": 12287504,
+            "cpuTicks": 179279464,
+            "liveEditors": 1,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "preview",
+            "visited": 256,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 81871904,
+            "cacheBytes": 12139968,
+            "cpuTicks": 436021980,
+            "liveEditors": 1,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "discarded",
+            "visited": 256,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 81871904,
+            "cacheBytes": 0,
+            "cpuTicks": 436070270
+          },
+          {
+            "mode": "preview",
+            "visited": 256,
+            "tabs": 2,
+            "editors": 2,
+            "windows": 1,
+            "physicalBytes": 98026552,
+            "cacheBytes": 777184,
+            "cpuTicks": 443744729
+          },
+          {
+            "mode": "preview",
+            "windows": 1,
+            "visit": "first",
+            "count": 256,
+            "p50ms": 64,
+            "p95ms": 93,
+            "p99ms": 104
+          },
+          {
+            "mode": "preview",
+            "windows": 1,
+            "visit": "revisit",
+            "count": 8,
+            "p50ms": 82,
+            "p95ms": 103,
+            "p99ms": 103
+          }
+        ]
+      },
+      {
+        "mode": "pinned",
+        "samples": [
+          {
+            "mode": "pinned",
+            "visited": 1,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 53249008,
+            "cacheBytes": 388588,
+            "cpuTicks": 9214410,
+            "liveEditors": 1,
+            "indexBytes": 155752
+          },
+          {
+            "mode": "pinned",
+            "visited": 8,
+            "tabs": 8,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 56706080,
+            "cacheBytes": 2370944,
+            "cpuTicks": 16299292,
+            "liveEditors": 1,
+            "indexBytes": 467256
+          },
+          {
+            "mode": "pinned",
+            "visited": 32,
+            "tabs": 32,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 63521824,
+            "cacheBytes": 10664280,
+            "cpuTicks": 44010974,
+            "liveEditors": 1,
+            "indexBytes": 2959288
+          },
+          {
+            "mode": "pinned",
+            "visited": 64,
+            "tabs": 64,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 68256800,
+            "cacheBytes": 12139840,
+            "cpuTicks": 86365805,
+            "liveEditors": 1,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "pinned",
+            "visited": 128,
+            "tabs": 128,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 75138080,
+            "cacheBytes": 12139952,
+            "cpuTicks": 184939202,
+            "liveEditors": 1,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "pinned",
+            "visited": 256,
+            "tabs": 256,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 84247584,
+            "cacheBytes": 11844864,
+            "cpuTicks": 453931760,
+            "liveEditors": 1,
+            "indexBytes": 4984064
+          },
+          {
+            "mode": "discarded",
+            "visited": 256,
+            "tabs": 256,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 84247584,
+            "cacheBytes": 0,
+            "cpuTicks": 453943367
+          },
+          {
+            "mode": "pinned",
+            "visited": 256,
+            "tabs": 257,
+            "editors": 2,
+            "windows": 1,
+            "physicalBytes": 104629304,
+            "cacheBytes": 388588,
+            "cpuTicks": 459116128
+          },
+          {
+            "mode": "pinned",
+            "windows": 1,
+            "visit": "first",
+            "count": 256,
+            "p50ms": 66,
+            "p95ms": 97,
+            "p99ms": 102
+          },
+          {
+            "mode": "pinned",
+            "windows": 1,
+            "visit": "revisit",
+            "count": 8,
+            "p50ms": 92,
+            "p95ms": 104,
+            "p99ms": 104
+          }
+        ]
+      }
+    ],
+    "afterSidebarIsolation": [
+      {
+        "mode": "preview",
+        "samples": [
+          {
+            "mode": "preview",
+            "visited": 1,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 52921328,
+            "cacheBytes": 388588,
+            "cpuTicks": 8698116,
+            "liveEditors": 1,
+            "indexBytes": 155752
+          },
+          {
+            "mode": "preview",
+            "visited": 8,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 55018528,
+            "cacheBytes": 2961152,
+            "cpuTicks": 14580747,
+            "liveEditors": 1,
+            "indexBytes": 934512
+          },
+          {
+            "mode": "preview",
+            "visited": 32,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 61277216,
+            "cacheBytes": 11844696,
+            "cpuTicks": 32529059,
+            "liveEditors": 1,
+            "indexBytes": 2180528
+          },
+          {
+            "mode": "preview",
+            "visited": 64,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 63489056,
+            "cacheBytes": 11254528,
+            "cpuTicks": 56793835,
+            "liveEditors": 1,
+            "indexBytes": 2336280
+          },
+          {
+            "mode": "preview",
+            "visited": 128,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 64472096,
+            "cacheBytes": 10959536,
+            "cpuTicks": 103878667,
+            "liveEditors": 1,
+            "indexBytes": 2803536
+          },
+          {
+            "mode": "preview",
+            "visited": 256,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 65176608,
+            "cacheBytes": 9926688,
+            "cpuTicks": 196161113,
+            "liveEditors": 1,
+            "indexBytes": 3426544
+          },
+          {
+            "mode": "discarded",
+            "visited": 256,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 65176608,
+            "cacheBytes": 0,
+            "cpuTicks": 196206218
+          },
+          {
+            "mode": "preview",
+            "visited": 256,
+            "tabs": 2,
+            "editors": 2,
+            "windows": 1,
+            "physicalBytes": 82953248,
+            "cacheBytes": 388588,
+            "cpuTicks": 200190869
+          },
+          {
+            "mode": "preview",
+            "windows": 1,
+            "visit": "first",
+            "count": 256,
+            "p50ms": 25,
+            "p95ms": 27,
+            "p99ms": 59
+          },
+          {
+            "mode": "preview",
+            "windows": 1,
+            "visit": "revisit",
+            "count": 8,
+            "p50ms": 23,
+            "p95ms": 26,
+            "p99ms": 26
+          }
+        ]
+      },
+      {
+        "mode": "pinned",
+        "samples": [
+          {
+            "mode": "pinned",
+            "visited": 1,
+            "tabs": 1,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 53298184,
+            "cacheBytes": 388588,
+            "cpuTicks": 9384234,
+            "liveEditors": 1,
+            "indexBytes": 155752
+          },
+          {
+            "mode": "pinned",
+            "visited": 8,
+            "tabs": 8,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 57017376,
+            "cacheBytes": 3108704,
+            "cpuTicks": 15430925,
+            "liveEditors": 1,
+            "indexBytes": 934512
+          },
+          {
+            "mode": "pinned",
+            "visited": 32,
+            "tabs": 32,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 62915616,
+            "cacheBytes": 10369176,
+            "cpuTicks": 33712510,
+            "liveEditors": 1,
+            "indexBytes": 2180528
+          },
+          {
+            "mode": "pinned",
+            "visited": 64,
+            "tabs": 64,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 64373792,
+            "cacheBytes": 8303488,
+            "cpuTicks": 58507183,
+            "liveEditors": 1,
+            "indexBytes": 2647784
+          },
+          {
+            "mode": "pinned",
+            "visited": 128,
+            "tabs": 128,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 65651744,
+            "cacheBytes": 8156048,
+            "cpuTicks": 107237818,
+            "liveEditors": 1,
+            "indexBytes": 3270792
+          },
+          {
+            "mode": "pinned",
+            "visited": 256,
+            "tabs": 256,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 67716128,
+            "cacheBytes": 8008512,
+            "cpuTicks": 203900886,
+            "liveEditors": 1,
+            "indexBytes": 4672560
+          },
+          {
+            "mode": "discarded",
+            "visited": 256,
+            "tabs": 256,
+            "editors": 1,
+            "windows": 1,
+            "physicalBytes": 67716128,
+            "cacheBytes": 0,
+            "cpuTicks": 203958653
+          },
+          {
+            "mode": "pinned",
+            "visited": 256,
+            "tabs": 257,
+            "editors": 2,
+            "windows": 1,
+            "physicalBytes": 84624416,
+            "cacheBytes": 388588,
+            "cpuTicks": 208224193
+          },
+          {
+            "mode": "pinned",
+            "windows": 1,
+            "visit": "first",
+            "count": 256,
+            "p50ms": 25,
+            "p95ms": 36,
+            "p99ms": 62
+          },
+          {
+            "mode": "pinned",
+            "windows": 1,
+            "visit": "revisit",
+            "count": 8,
+            "p50ms": 24,
+            "p95ms": 28,
+            "p99ms": 28
+          }
+        ]
+      }
+    ]
+  },
+  "finalVerification": [
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53380128,
+          "cacheBytes": 388588,
+          "cpuTicks": 8560708
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 55411744,
+          "cacheBytes": 3108704,
+          "cpuTicks": 14845762
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 62014496,
+          "cacheBytes": 12434904,
+          "cpuTicks": 32905155
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 64275488,
+          "cacheBytes": 11844736,
+          "cpuTicks": 57059872
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 83297312,
+          "cacheBytes": 11844732,
+          "cpuTicks": 59825488
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 57,
+          "p99ms": 91
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53101576,
+          "cacheBytes": 388588,
+          "cpuTicks": 7976293
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 55182368,
+          "cacheBytes": 2813600,
+          "cpuTicks": 13947541
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 61867040,
+          "cacheBytes": 12139800,
+          "cpuTicks": 31922096
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 64324640,
+          "cacheBytes": 12139840,
+          "cpuTicks": 56024632
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 83362872,
+          "cacheBytes": 12139836,
+          "cpuTicks": 58573321
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 49,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 52790256,
+          "cacheBytes": 388588,
+          "cpuTicks": 7951521
+        },
+        {
+          "visited": 8,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 54854688,
+          "cacheBytes": 2666048,
+          "cpuTicks": 13874870
+        },
+        {
+          "visited": 32,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 61096992,
+          "cacheBytes": 11549592,
+          "cpuTicks": 31853025
+        },
+        {
+          "visited": 64,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 63292448,
+          "cacheBytes": 11549632,
+          "cpuTicks": 55624855
+        },
+        {
+          "visited": 64,
+          "tabs": 2,
+          "editors": 2,
+          "physicalBytes": 82347040,
+          "cacheBytes": 11549628,
+          "cpuTicks": 58126959
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 51,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53150704,
+          "cacheBytes": 388588,
+          "cpuTicks": 8093289
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 56476680,
+          "cacheBytes": 2813600,
+          "cpuTicks": 14210338
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 62325768,
+          "cacheBytes": 10221624,
+          "cpuTicks": 32676385
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 63915016,
+          "cacheBytes": 8746144,
+          "cpuTicks": 57722684
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 82019336,
+          "cacheBytes": 8746140,
+          "cpuTicks": 60653417
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 57,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53085168,
+          "cacheBytes": 388588,
+          "cpuTicks": 8051836
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 56460296,
+          "cacheBytes": 2813600,
+          "cpuTicks": 14060095
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 62161928,
+          "cacheBytes": 9926520,
+          "cpuTicks": 31658387
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 63702024,
+          "cacheBytes": 8451040,
+          "cpuTicks": 56372279
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 81839112,
+          "cacheBytes": 8598588,
+          "cpuTicks": 59330060
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 41,
+          "p99ms": 76
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 24,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 1,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 1,
+          "editors": 1,
+          "physicalBytes": 53117936,
+          "cacheBytes": 388588,
+          "cpuTicks": 8058439
+        },
+        {
+          "visited": 8,
+          "tabs": 8,
+          "editors": 1,
+          "physicalBytes": 56443912,
+          "cacheBytes": 2813600,
+          "cpuTicks": 14049134
+        },
+        {
+          "visited": 32,
+          "tabs": 32,
+          "editors": 1,
+          "physicalBytes": 62440456,
+          "cacheBytes": 10221624,
+          "cpuTicks": 32471488
+        },
+        {
+          "visited": 64,
+          "tabs": 64,
+          "editors": 1,
+          "physicalBytes": 64078856,
+          "cacheBytes": 8303488,
+          "cpuTicks": 57377095
+        },
+        {
+          "visited": 64,
+          "tabs": 65,
+          "editors": 2,
+          "physicalBytes": 82199560,
+          "cacheBytes": 8303484,
+          "cpuTicks": 60345498
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 54,
+          "p99ms": 77
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 28,
+          "p99ms": 28
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106153040,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14809225
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 107955280,
+          "cacheBytes": 4515520,
+          "cpuTicks": 20730034
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 115098704,
+          "cacheBytes": 11549592,
+          "cpuTicks": 39628416
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 118506576,
+          "cacheBytes": 12139840,
+          "cpuTicks": 65651879
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 139183208,
+          "cacheBytes": 12139836,
+          "cpuTicks": 68405181
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 49,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 26,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105907256,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14769867
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 107709496,
+          "cacheBytes": 4515520,
+          "cpuTicks": 20628892
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 115115064,
+          "cacheBytes": 11697144,
+          "cpuTicks": 39064323
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 117982264,
+          "cacheBytes": 11844736,
+          "cpuTicks": 64760942
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 138757200,
+          "cacheBytes": 11844732,
+          "cpuTicks": 67491992
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 48,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    },
+    {
+      "mode": "preview",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106169400,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14877194
+        },
+        {
+          "visited": 8,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 108299320,
+          "cacheBytes": 4515520,
+          "cpuTicks": 21248309
+        },
+        {
+          "visited": 32,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 115278904,
+          "cacheBytes": 11549592,
+          "cpuTicks": 39727950
+        },
+        {
+          "visited": 64,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 118604856,
+          "cacheBytes": 11992288,
+          "cpuTicks": 65378516
+        },
+        {
+          "visited": 64,
+          "tabs": 6,
+          "editors": 6,
+          "physicalBytes": 139215952,
+          "cacheBytes": 11992284,
+          "cpuTicks": 68077621
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 49,
+          "p99ms": 61
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 1,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105956432,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14742737
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 109904976,
+          "cacheBytes": 4663072,
+          "cpuTicks": 21143596
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 116556880,
+          "cacheBytes": 10221624,
+          "cpuTicks": 40550267
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 122176592,
+          "cacheBytes": 8893696,
+          "cpuTicks": 67207001
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 139871336,
+          "cacheBytes": 8893692,
+          "cpuTicks": 69818943
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 54,
+          "p99ms": 64
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 2,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 106153016,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14310324
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 109954128,
+          "cacheBytes": 4515520,
+          "cpuTicks": 20655379
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 116851792,
+          "cacheBytes": 9926524,
+          "cpuTicks": 39722954
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 122225744,
+          "cacheBytes": 8893696,
+          "cpuTicks": 66613960
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 139576424,
+          "cacheBytes": 8893692,
+          "cpuTicks": 69575992
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 58,
+          "p99ms": 64
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 25,
+          "p99ms": 25
+        }
+      ]
+    },
+    {
+      "mode": "pinned",
+      "windows": 5,
+      "run": 3,
+      "samples": [
+        {
+          "visited": 1,
+          "tabs": 5,
+          "editors": 5,
+          "physicalBytes": 105563192,
+          "cacheBytes": 1942956,
+          "cpuTicks": 14902550
+        },
+        {
+          "visited": 8,
+          "tabs": 12,
+          "editors": 5,
+          "physicalBytes": 109413456,
+          "cacheBytes": 4663072,
+          "cpuTicks": 21084096
+        },
+        {
+          "visited": 32,
+          "tabs": 36,
+          "editors": 5,
+          "physicalBytes": 115901520,
+          "cacheBytes": 9926520,
+          "cpuTicks": 40141723
+        },
+        {
+          "visited": 64,
+          "tabs": 68,
+          "editors": 5,
+          "physicalBytes": 121242704,
+          "cacheBytes": 8893696,
+          "cpuTicks": 67340256
+        },
+        {
+          "visited": 64,
+          "tabs": 69,
+          "editors": 6,
+          "physicalBytes": 138888296,
+          "cacheBytes": 8893692,
+          "cpuTicks": 70209583
+        },
+        {
+          "visit": "first",
+          "count": 64,
+          "p50ms": 25,
+          "p95ms": 59,
+          "p99ms": 63
+        },
+        {
+          "visit": "revisit",
+          "count": 8,
+          "p50ms": 25,
+          "p95ms": 26,
+          "p99ms": 26
+        }
+      ]
+    }
+  ]
+}

@@ -49,7 +49,7 @@ class ReadingIdleSummaryTests(unittest.TestCase):
 
     def test_matrix_geometry_minimums_match_the_native_workspace_layout(self):
         root = Path(__file__).resolve().parents[1]
-        workspace = (root / 'Packages/LoffoKit/Sources/LoffoFeatures/WorkspaceView.swift').read_text()
+        workspace = (root / 'Packages/LoffoKit/Sources/LoffoFeatures/Workspace/WorkspaceView.swift').read_text()
         palette = (root / 'Packages/LoffoKit/Sources/LoffoDesignSystem/Palette.swift').read_text()
         minimum = re.search(r'minimumWindowSize = CGSize\(width: (\d+), height: (\d+)\)', workspace)
         content = re.search(r'minimumSplitContentWidth: CGFloat = (\d+)', workspace)

@@ -28,7 +28,8 @@ eligible file or shows the empty state.
 
 Use **⌥↓ / ⌥↑** to visit changed blocks. In the default comparison, **⌥⌘R** marks the
 displayed version reviewed. Saving another edit clears the mark. Switch between
-unified and side-by-side views in a wide window.
+unified and side-by-side views in a wide window. If a change exceeds the line-matching
+budget, a banner explains the block replacement and the review action stays unavailable.
 
 ![Side-by-side review of changes to Loffo’s Git reference model](assets/readme/changes.png)
 
@@ -58,11 +59,18 @@ Return to **Git Graph** to choose another file from that commit. For a merge,
 the parent picker changes the comparison. Root commits show initial additions. At a shallow-clone boundary, Loffo shows when the parent is unavailable.
 Renames appear as a deletion and an addition. Binary entries have no line counts.
 
+Use **⌘F** or the magnifier to find a subject, author, reference or commit ID in the loaded rows.
+Return and the arrow keys move between matches. If loading a page fails, **Retry**
+keeps the rows already on screen. To compare two commits, right-click the first,
+choose **Select for comparison**, then click the second. Open any path in the
+result to see its patch. Hover over the tab to check both commit IDs.
+
 ## Read source and documentation
 
 Click a file in the sidebar to open a preview tab. The next file replaces that preview.
 Double-click the tab, or choose **Keep tab open** from its context menu, to keep it in
 the strip. Clicking an already open file returns to its tab.
+Use **⇧⌘[** and **⇧⌘]** to cycle through tabs in the focused group, including Git Graph.
 
 Scroll the tab strip horizontally with a trackpad or mouse wheel. Drag a file from
 **Files**, **Changes**, or a commit’s file list into either pane. Dropping near the
@@ -76,7 +84,18 @@ patch beside the graph so you can continue through the file list.
 
 Use **⌘P** to find a file by path. Outline jumps to declarations in Swift, Rust,
 Python, Go, Java, JavaScript, TypeScript, JSX, TSX and PHP. File History shows the
-latest commits for the selected path.
+latest 30 commits for the focused path. Select an entry to inspect its patch.
+To compare two revisions of that file, right-click the starting commit, choose
+**Select for comparison**, then click the ending commit. The status bar shows
+the direction and the patch opens in the focused pane.
+In a text file, place the caret on a line, open **History**, then choose **Last change
+to line** to look up the author and commit locally. An uncommitted line is marked
+explicitly. For a committed line, use **Open commit patch** to see the change at its
+original path, even if the file has since moved. This action requires plain text
+with LF line endings.
+
+Double-click empty space in the title bar, tab strip or status bar to fill the
+available display. Double-click again to restore the previous window frame.
 
 Open a Markdown file and press **⇧⌘V** to switch between highlighted source and the
 native preview. Long tables have their own scroll area, so you can read across columns and down through rows. Both views below show this repository’s `README.md`.
@@ -113,7 +132,7 @@ native preview. Long tables have their own scroll area, so you can read across c
 
 Loffo also previews still images, the first frame of animated images, up to 12 PDF pages, and supported local MP4, M4V and MOV files. Use **Import Editor Theme…** to read with supported syntax colors from a VS Code or Zed theme.
 
-The interface is available in English. Other UTF-8 source files open as plain text. The reader accepts files up to **2 MiB**, fewer than **30,000 lines** and up to **20,000 UTF-16 units per line**. Markdown preview accepts up to **512 KiB**. Files with CRLF or CR line endings are readable. Diff reports a limitation for those endings and for unsupported Git attributes or filters. Search currently matches file paths. Editing, saving and Git mutations stay in your editor. The reading surface works at **720 pt** and up. Narrower windows use a unified comparison view. Imported text colors are adjusted to remain readable on the light reading surface.
+The interface is available in English. Other UTF-8 source files open as plain text. The reader accepts files up to **2 MiB**, fewer than **30,000 lines** and up to **20,000 UTF-16 units per line**. Markdown preview accepts up to **512 KiB**. Files with CRLF or CR line endings are readable. Diff reports a limitation for those endings and for unsupported Git attributes or filters. Quick Open matches file paths. Git Graph searches loaded commits. Editing, saving and Git mutations stay in your editor. The reading surface works at **720 pt** and up. Narrower windows use a unified comparison view. Imported text colors are adjusted to remain readable on the light reading surface.
 
 ![Quick Open finding editor-related files by path in Loffo's own repository](assets/readme/quick-open.png)
 

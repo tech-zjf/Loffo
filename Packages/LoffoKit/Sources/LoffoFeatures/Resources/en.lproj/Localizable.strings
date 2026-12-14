@@ -15,6 +15,7 @@
 "Before: no final newline" = "Before: no final newline";
 "Binary" = "Binary";
 "Branches:" = "Branches:";
+"Cancel comparison" = "Cancel comparison";
 "Caution" = "Caution";
 "Changes" = "Changes";
 "Changes unavailable" = "Changes unavailable";
@@ -25,6 +26,7 @@
 "Close Markdown preview" = "Close Markdown preview";
 "Close commit details" = "Close commit details";
 "Close editor group" = "Close editor group";
+"Close search" = "Close search";
 "Close tab" = "Close tab";
 "Code" = "Code";
 "Collapse Context" = "Collapse Context";
@@ -32,8 +34,10 @@
 "Commit" = "Commit";
 "Committer" = "Committer";
 "Compare files to HEAD" = "Compare files to HEAD";
+"Compare from" = "Compare from";
 "Compare revisions" = "Compare revisions";
 "Compare with parent" = "Compare with parent";
+"Compare with selected" = "Compare with selected";
 "Comparison unavailable" = "Comparison unavailable";
 "Completed task" = "Completed task";
 "Conflicted" = "Conflicted";
@@ -61,6 +65,7 @@
 "Files" = "Files";
 "Filter Files" = "Filter Files";
 "Filter files" = "Filter files";
+"Find in loaded commits" = "Find in loaded commits";
 "Folder unavailable" = "Folder unavailable";
 "Git Graph" = "Git Graph";
 "Git file listing failed. Showing a limited filesystem listing." = "Git file listing failed. Showing a limited filesystem listing.";
@@ -79,8 +84,11 @@
 "Index → Working Tree" = "Index → Working Tree";
 "Initial → Working tree" = "Initial → Working tree";
 "Keep tab open" = "Keep tab open";
+"Large change shown as a block. Exact line matching is unavailable." = "Large change shown as a block. Exact line matching is unavailable.";
 "Large rewrite · coarse comparison" = "Large rewrite · coarse comparison";
+"Last change to line %ld" = "Last change to line %ld";
 "Last commit" = "Last commit";
+"Latest 30 commits" = "Latest 30 commits";
 "Live" = "Live";
 "Load more commits" = "Load more commits";
 "Loading PDF preview…" = "Loading PDF preview…";
@@ -95,13 +103,17 @@
 "Markdown preview limit reached" = "Markdown preview limit reached";
 "Markdown preview unavailable" = "Markdown preview unavailable";
 "Modified" = "Modified";
+"Next Tab" = "Next Tab";
 "Next change" = "Next change";
+"Next match" = "Next match";
 "No commits yet" = "No commits yet";
 "No diff from the last commit" = "No diff from the last commit";
+"No differences in this file" = "No differences in this file";
 "No files changed" = "No files changed";
 "No files to review yet" = "No files to review yet";
 "No incoming commits" = "No incoming commits";
 "No local history" = "No local history";
+"No matches" = "No matches";
 "No matching files" = "No matching files";
 "No outgoing commits" = "No outgoing commits";
 "No preview" = "No preview";
@@ -117,6 +129,7 @@
 "Open Folder…" = "Open Folder…";
 "Open a file from the project tree." = "Open a file from the project tree.";
 "Open a local project to read files and follow changes." = "Open a local project to read files and follow changes.";
+"Open commit patch" = "Open commit patch";
 "Open folder" = "Open folder";
 "Open working file to the side" = "Open working file to the side";
 "Outgoing" = "Outgoing";
@@ -133,7 +146,9 @@
 "Play video" = "Play video";
 "Preparing Markdown preview…" = "Preparing Markdown preview…";
 "Preparing side-by-side diff…" = "Preparing side-by-side diff…";
+"Previous Tab" = "Previous Tab";
 "Previous change" = "Previous change";
+"Previous match" = "Previous match";
 "Project actions" = "Project actions";
 "Quick Open" = "Quick Open";
 "Read only" = "Read only";
@@ -144,13 +159,16 @@
 "Resize Markdown preview" = "Resize Markdown preview";
 "Resize changes panel" = "Resize changes panel";
 "Resize sidebar" = "Resize sidebar";
+"Retry" = "Retry";
 "Review" = "Review";
 "Reviewed" = "Reviewed";
 "Revision comparison is not available yet" = "Revision comparison is not available yet";
 "Save a change in your editor to see it here." = "Save a change in your editor to see it here.";
 "Search files by name" = "Search files by name";
+"Select a commit to compare" = "Select a commit to compare";
 "Select a file" = "Select a file";
 "Select a source file to view its outline." = "Select a source file to view its outline.";
+"Select for comparison" = "Select for comparison";
 "Selected" = "Selected";
 "Show All" = "Show All";
 "Show Full File" = "Show Full File";
@@ -189,6 +207,7 @@
 "Type to search files" = "Type to search files";
 "UTF-8" = "UTF-8";
 "Uncommitted changes (%ld)" = "Uncommitted changes (%ld)";
+"Uncommitted line" = "Uncommitted line";
 "Unified diff" = "Unified diff";
 "Unstaged" = "Unstaged";
 "Untracked" = "Untracked";
