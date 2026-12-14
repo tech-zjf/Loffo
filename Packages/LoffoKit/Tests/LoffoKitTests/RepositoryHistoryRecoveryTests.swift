@@ -24,8 +24,9 @@ private actor TransientHistoryReader: WorkspaceHistoryReading {
             throw WorkspaceFailure.unavailable("Temporary history failure")
         }
         let end = min(offset + limit, 65)
-        let commits = (offset..<end).map {
-            FileCommit(id: String($0), subject: "Commit \($0)", parents: $0 == 64 ? [] : [String($0 + 1)])
+        let commits: [FileCommit] = (offset..<end).map { index in
+            let parents: [String] = index == 64 ? [] : [String(index + 1)]
+            return FileCommit(id: String(index), subject: "Commit \(index)", parents: parents)
         }
         let tracking =
             mustFail ? nil : RepositoryTracking(name: "origin/main", ahead: 1, behind: 3)
