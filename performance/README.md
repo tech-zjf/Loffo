@@ -1,6 +1,26 @@
 # Loffo performance measurements
 
-Measurements recorded 1–13 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
+Measurements recorded 1–20 December 2026 on an Apple M5 with 16 GiB RAM, macOS 26.7.1 (25G241), arm64. The engine builds used Swift 6.4 with optimization. Measurements below cover different parts of the experience.
+
+## Single-window Release foreground idle · 19–20 December 2026
+
+On 19–20 December 2026, an ad-hoc arm64 Release built from `main` (`ebd8636`, executable SHA-256
+`9a72dd9510cdbbfe0a257a684f6d1721dd781757c84e0900c20a6f6a38f7e788`, bundle integrity 2/2 passed)
+completed all three single-window foreground idle modes (**3/3** rounds each, **9** valid rounds total across
+two boot sessions) on Display 1 (120 Hz, AC Power, unlocked console) against freshly generated 10,000-file /
+100-change / 20,000-line (1.12 MiB, 80,000 syntax spans) `Lof00` standard fixtures. Each round ran in a fresh
+process at 1,280 × 720 pt, verified native document/Git/syntax readiness, settled for 30 seconds, and recorded
+13 unobstructed foreground checkpoints over 60 seconds via `proc_pid_rusage-v4`.
+
+| Mode (single unobstructed 1,280 × 720 window) | Date / Display mode | Valid rounds | Physical footprint, 3-round median (MiB) | Per-round medians (MiB) | 60 s idle CPU, 3-round median | Idle child processes |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| `reading` | 19 Dec · 1,512 × 982 @ 120 Hz | 3/3 | **84.02** | 84.02 / 105.47 / 82.99 | **0.0009 s** (0.001% core) | 0 |
+| `unified` Diff (100 changes / 100 hunks) | 19 Dec · 1,512 × 982 @ 120 Hz | 3/3 | **131.84** | 131.84 / 116.55 / 145.13 | **0.0021 s** (0.003% core) | 0 |
+| `side-by-side` Diff (100 changes / 100 hunks) | 20 Dec · 1,800 × 1,169 @ 120 Hz | 3/3 | **136.64** | 135.39 / 136.64 / 138.84 | **0.0025 s** (0.004% core) | 0 |
+
+Official `summarize-reading-idle.py` audit records: [19 December (`reading` + `unified`)](single-window-foreground-2026-12-19.json) · [20 December (`side-by-side`)](single-window-side-by-side-2026-12-20.json).
+Because `side-by-side` ran in a separate boot session and display scaling mode, the two records are archived separately rather than merged into one session group.
+Remaining open gates: formal unobstructed five-window `fiveShared` / `fiveDistinct` (18 rounds; requires a display able to tile five unobstructed windows at minimum size), matched VS Code / Zed single-window controls (`run-editor-reading.py` was updated to stop passing unsupported `--new` to `Zed.app/Contents/MacOS/zed`), and input-to-presented-frame latency (`capture-presented-latency` exited with window-obstruction detection during capture). G1–G4 remain open.
 
 ## Editor groups and wide tables · 13 December 2026
 

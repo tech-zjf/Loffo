@@ -1,0 +1,279 @@
+{
+  "workload": "One or five open project windows with a verified foreground reading.ts document, grouped by mode",
+  "resourceMethod": "proc_pid_rusage-v4",
+  "scope": "Steady endpoint process-tree footprint sums and normalized 60-second idle CPU. Same boot session, hardware, endpoint power, fixture contents and document layout are enforced. Window evidence is sampled at checkpoints.",
+  "groups": [
+    {
+      "binarySHA256": "9a72dd9510cdbbfe0a257a684f6d1721dd781757c84e0900c20a6f6a38f7e788",
+      "documents": [
+        {
+          "baseSHA256": "db32387e0b1bf3f056995c79f556d93112d9172f50a7df1194e9bcda7d38f3c7",
+          "baseTree": "1cdef453819d5bd56b9428957c1e93a44eec0b53",
+          "branch": "benchmark",
+          "brand": "Lof00",
+          "bytes": 1120000,
+          "changed": 100,
+          "changesSHA256": "56cb0b87f7e4cdaca842d5420ca618cb6c2788749b7d6b743b313c774d885d06",
+          "editorViewports": [
+            [
+              378,
+              581
+            ],
+            [
+              378,
+              581
+            ]
+          ],
+          "gitHead": "994fa6f8b21c29aa3f4a23660f63118e9a01b4c4",
+          "lines": 20000,
+          "mode": "side-by-side",
+          "root": "/private/tmp/loffo-g1g4-20261220/fixtures/loffo-standard-gs8nbbn3",
+          "sha256": "be83f365b7c620422ebf9e52e1ca5d6ffdda499741a9438ce8e6e95d1e7e2569",
+          "tracked": 10000,
+          "visibleLineIndex": 5
+        }
+      ],
+      "environment": {
+        "bootSessionSHA256": "3b55855e1206197dbe1672719ead06d02ea1032453b713d37865bfa0740cb545",
+        "chip": "Apple M5",
+        "machine": "Mac17,2",
+        "memoryBytes": 17179869184,
+        "osBuild": "25G241",
+        "powerSource": "AC Power"
+      },
+      "version": "0.1.0",
+      "windowCount": 1,
+      "windowPolicy": "single-unobstructed",
+      "windows": [
+        {
+          "bounds": [
+            [
+              260,
+              244
+            ],
+            [
+              1280,
+              720
+            ]
+          ],
+          "document": {
+            "baseSHA256": "db32387e0b1bf3f056995c79f556d93112d9172f50a7df1194e9bcda7d38f3c7",
+            "baseTree": "1cdef453819d5bd56b9428957c1e93a44eec0b53",
+            "branch": "benchmark",
+            "brand": "Lof00",
+            "bytes": 1120000,
+            "changed": 100,
+            "changesSHA256": "56cb0b87f7e4cdaca842d5420ca618cb6c2788749b7d6b743b313c774d885d06",
+            "editorViewports": [
+              [
+                378,
+                581
+              ],
+              [
+                378,
+                581
+              ]
+            ],
+            "gitHead": "994fa6f8b21c29aa3f4a23660f63118e9a01b4c4",
+            "lines": 20000,
+            "mode": "side-by-side",
+            "root": "/private/tmp/loffo-g1g4-20261220/fixtures/loffo-standard-gs8nbbn3",
+            "sha256": "be83f365b7c620422ebf9e52e1ca5d6ffdda499741a9438ce8e6e95d1e7e2569",
+            "tracked": 10000,
+            "visibleLineIndex": 5
+          },
+          "id": 1,
+          "refreshHz": 59.93998718261719
+        }
+      ],
+      "runs": {
+        "loffo": [
+          {
+            "trial": "/private/tmp/loffo-g1g4-20261220/loffo-d1-side-by-side-r1",
+            "binarySHA256": "9a72dd9510cdbbfe0a257a684f6d1721dd781757c84e0900c20a6f6a38f7e788",
+            "version": "0.1.0",
+            "durationSeconds": 60.07271508400299,
+            "metrics": {
+              "initialPhysicalFootprintBytes": 141984800,
+              "terminalPhysicalFootprintBytes": 141968416,
+              "idleTreeCPUSeconds": 0.0030325416666666665,
+              "idleSingleCorePercent": 0.005048118205454999
+            }
+          },
+          {
+            "trial": "/private/tmp/loffo-g1g4-20261220/loffo-d1-side-by-side-r2",
+            "binarySHA256": "9a72dd9510cdbbfe0a257a684f6d1721dd781757c84e0900c20a6f6a38f7e788",
+            "version": "0.1.0",
+            "durationSeconds": 60.04991799999698,
+            "metrics": {
+              "initialPhysicalFootprintBytes": 136643616,
+              "terminalPhysicalFootprintBytes": 143279112,
+              "idleTreeCPUSeconds": 0.0024783333333333337,
+              "idleSingleCorePercent": 0.004127121927682663
+            }
+          },
+          {
+            "trial": "/private/tmp/loffo-g1g4-20261220/loffo-d1-side-by-side-r3",
+            "binarySHA256": "9a72dd9510cdbbfe0a257a684f6d1721dd781757c84e0900c20a6f6a38f7e788",
+            "version": "0.1.0",
+            "durationSeconds": 60.04662154200196,
+            "metrics": {
+              "initialPhysicalFootprintBytes": 145605616,
+              "terminalPhysicalFootprintBytes": 145589232,
+              "idleTreeCPUSeconds": 0.0020485833333333332,
+              "idleSingleCorePercent": 0.0034116546122422084
+            }
+          }
+        ]
+      },
+      "status": "measured",
+      "counts": {
+        "loffo": 3
+      },
+      "metrics": {
+        "initialPhysicalFootprintBytes": {
+          "median": {
+            "loffo": 141984800
+          },
+          "range": {
+            "loffo": [
+              136643616,
+              145605616
+            ]
+          }
+        },
+        "terminalPhysicalFootprintBytes": {
+          "median": {
+            "loffo": 143279112
+          },
+          "range": {
+            "loffo": [
+              141968416,
+              145589232
+            ]
+          }
+        },
+        "idleTreeCPUSeconds": {
+          "median": {
+            "loffo": 0.0024783333333333337
+          },
+          "range": {
+            "loffo": [
+              0.0020485833333333332,
+              0.0030325416666666665
+            ]
+          }
+        },
+        "idleSingleCorePercent": {
+          "median": {
+            "loffo": 0.004127121927682663
+          },
+          "range": {
+            "loffo": [
+              0.0034116546122422084,
+              0.005048118205454999
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "excluded": [],
+  "candidateMatrix": {
+    "binarySHA256": "9a72dd9510cdbbfe0a257a684f6d1721dd781757c84e0900c20a6f6a38f7e788",
+    "requiredRounds": 27,
+    "roundsPerCell": 3,
+    "sessions": [
+      {
+        "referenceGroupIndex": 0,
+        "singleAndSharedFixtures": [
+          {
+            "cells": [
+              {
+                "configuration": "single",
+                "mode": "reading",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              },
+              {
+                "configuration": "single",
+                "mode": "unified",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              },
+              {
+                "configuration": "single",
+                "mode": "side-by-side",
+                "groupIndices": [
+                  0
+                ],
+                "bestMatchingRounds": 3,
+                "missingRounds": 0
+              },
+              {
+                "configuration": "fiveShared",
+                "mode": "reading",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              },
+              {
+                "configuration": "fiveShared",
+                "mode": "unified",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              },
+              {
+                "configuration": "fiveShared",
+                "mode": "side-by-side",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              }
+            ],
+            "missingRounds": 15,
+            "footprintControls": []
+          }
+        ],
+        "fiveDistinctFixtures": [
+          {
+            "cells": [
+              {
+                "configuration": "fiveDistinct",
+                "mode": "reading",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              },
+              {
+                "configuration": "fiveDistinct",
+                "mode": "unified",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              },
+              {
+                "configuration": "fiveDistinct",
+                "mode": "side-by-side",
+                "groupIndices": [],
+                "bestMatchingRounds": 0,
+                "missingRounds": 3
+              }
+            ],
+            "missingRounds": 9
+          }
+        ],
+        "missingRounds": 24,
+        "matchedReadingControl": false,
+        "complete": false
+      }
+    ],
+    "unobservedCells": [],
+    "ineligibleGroups": [],
+    "missingRounds": 24,
+    "complete": false
+  }
+}
