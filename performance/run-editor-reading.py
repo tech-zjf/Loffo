@@ -107,7 +107,7 @@ def build_window_launches(editor, launch, projects):
     if editor not in APPS or len(projects) not in (1, 5):
         raise ValueError("Use one or five project windows for a supported editor")
     if editor == "zed":
-        prefix = [*launch, "--new"]
+        prefix = launch
     else:
         if "--new-window" not in launch:
             raise ValueError("VS Code launch must request a new window")

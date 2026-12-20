@@ -459,16 +459,19 @@ class EditorLaunchIsolationTests(unittest.TestCase):
             for name, executable, window_flag in (
                 ("vscode", Path("/Applications/Visual Studio Code.app/Contents/MacOS/Code"),
                  "--new-window"),
-                ("zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), "--new"),
+                ("zed", Path("/Applications/Zed.app/Contents/MacOS/zed"), None),
             ):
                 launch, _, _, _ = editor.build_editor_launch(name, executable, profile)
                 commands = editor.build_window_launches(name, launch, projects)
                 self.assertEqual(len(commands), 5)
                 for command, project in zip(commands, projects):
                     self.assertEqual(command[0], str(executable))
-                    self.assertIn(window_flag, command)
+                    if window_flag is not None:
+                        self.assertIn(window_flag, command)
+                        self.assertEqual(command.count(window_flag), 1)
+                    else:
+                        self.assertNotIn("--new", command)
                     self.assertEqual(command[-2:], [str(project), str(project / "reading.ts")])
-                    self.assertEqual(command.count(window_flag), 1)
 
     def test_competitor_launcher_rejects_partial_multiwindow_fixture(self):
         with self.assertRaisesRegex(ValueError, "one or five"):
