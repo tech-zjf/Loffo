@@ -14,6 +14,43 @@ The Swift 6 package contains the reader and change-review implementation. The [m
 | LoffoEditorUI | Draw text and diff decorations in AppKit and TextKit 2, manage selection and restore the reading position. |
 | LoffoFeatures | Own the workspace state, navigation, review and preview lifecycles for each window. |
 
+## Module boundaries & source layout
+
+Import boundaries are enforced automatically by `scripts/check-module-boundaries.py`:
+
+```mermaid
+graph LR
+    Domain["LoffoDomain"]
+    Processing["LoffoProcessing"] --> Domain
+    Document["LoffoDocument"] --> Processing
+    Syntax["LoffoSyntax"] --> Processing
+    Diff["LoffoDiff"] --> Processing
+    Infra["LoffoInfrastructure"] --> Document
+    Infra --> Processing
+    Design["LoffoDesignSystem"]
+    EditorUI["LoffoEditorUI"] --> Design
+    EditorUI --> Processing
+    Features["LoffoFeatures"] --> EditorUI
+    Features --> Design
+    Features --> Processing
+```
+
+Sources inside the larger modules are grouped by domain concern:
+
+```text
+Sources/
+├── LoffoDomain/          Diff/ · Document/ · Git/ · Markdown/ · Localization/
+├── LoffoProcessing/      WorkAdmission · SharedProjectionCache · RetainedByteLedger
+├── LoffoDocument/        Snapshot loading · UTF-8 validation · MarkdownPreviewParser
+├── LoffoSyntax/          Engine/ · Languages/ · SyntaxQueries/ · Vendor/
+├── LoffoDiff/            LineDiff (bounded Myers comparison)
+├── LoffoInfrastructure/  Git/ · Media/ · Observation/ · Workspace/
+├── LoffoDesignSystem/    Palette · Typography · Controls · ScrollTrackInsets
+├── LoffoEditorUI/        Chrome/ · Editor/ · Media/ · RichText/
+└── LoffoFeatures/        Comparison/ · EditorGroups/ · History/ · Markdown/
+                          Media/ · Navigation/ · Sidebar/ · Workspace/
+```
+
 ## Editor groups and tabs
 
 Each workspace owns a primary tab group and an optional companion group. A file tab

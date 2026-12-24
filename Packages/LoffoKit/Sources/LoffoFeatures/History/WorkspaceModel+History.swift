@@ -113,6 +113,14 @@ extension WorkspaceModel {
             staging.active ? staging.error ?? staging.splitError : error
         }
 
+        public func openInSideGroupForCapture(path: String) {
+            openEditor(EditorDestination(path: path, kind: .source), toSide: true)
+        }
+
+        public func placeGraphToSideForCapture() {
+            placeGraph(toSide: true)
+        }
+
         public func stagingCapture(scope: String, path: String) -> CodePresentation? {
             staging.refresh(explicit: true)
             guard let group = StagingGroup(rawValue: scope), staging.active,

@@ -33,6 +33,7 @@ extension WorkspaceView {
                     .font(LoffoTypography.control)
             }
             .buttonStyle(.plain)
+            .disabled(model.focusedDocumentPath == nil)
             .accessibilityLabel(L10n.text("Outline"))
             .help(L10n.text("Outline"))
             .loffoPopover(isPresented: $showsOutline) {

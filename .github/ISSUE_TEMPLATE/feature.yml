@@ -1,0 +1,29 @@
+name: Feature or language request
+description: Suggest a read-only reading, Git review, or syntax highlighting improvement.
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Loffo is a local, read-only macOS code reader and change reviewer. Requests that fit
+        reading, diffing, history, preview, performance, or language coverage are most welcome.
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow or problem
+      description: Describe the reading or review task you are trying to do and where Loffo falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain the expected UX, keyboard interaction, or syntax grammar/capture you want to see.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Sample files or references (optional)
+      description: Include a minimal sanitized code snippet or link to an upstream Tree-sitter grammar if applicable.
+    validations:
+      required: false

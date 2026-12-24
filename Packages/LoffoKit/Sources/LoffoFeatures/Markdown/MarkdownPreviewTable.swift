@@ -213,9 +213,22 @@ struct MarkdownTableColumns: Sendable {
                 let full = ceil(typography.attributed(content).size().width) + 30
                 preferred[column] = max(preferred[column], min(320, full))
                 if rowIndex == 0 { minimum[column] = max(minimum[column], full) }
-                for code in content where code.styles.contains(.code) {
-                    minimum[column] = max(
-                        minimum[column], ceil(typography.attributed([code]).size().width) + 30)
+                for item in content {
+                    if item.styles.contains(.code) {
+                        minimum[column] = max(
+                            minimum[column], ceil(typography.attributed([item]).size().width) + 30)
+                    } else {
+                        // Prevent unbroken identifiers (such as module names) from splitting mid-word,
+                        // while capping long unbroken URLs so tables stay balanced.
+                        for token in item.text.split(whereSeparator: \.isWhitespace) where token.count > 10 {
+                            let tokenWidth =
+                                ceil(
+                                    typography.attributed([
+                                        MarkdownInline(text: String(token), styles: item.styles)
+                                    ]).size().width) + 30
+                            minimum[column] = max(minimum[column], min(200, tokenWidth))
+                        }
+                    }
                 }
             }
         }

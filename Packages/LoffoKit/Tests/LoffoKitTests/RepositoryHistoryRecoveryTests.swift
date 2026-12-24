@@ -1,9 +1,25 @@
+import AppKit
 import Foundation
+import LoffoDiff
 import LoffoDomain
+import LoffoInfrastructure
 import LoffoProcessing
+import LoffoSyntax
+import SwiftUI
 import Testing
 
 @testable import LoffoFeatures
+
+@MainActor private final class PassiveHistoryLease: TestObservationLease {
+    var isActive = true
+    func cancel() { isActive = false }
+}
+
+@MainActor private final class PassiveHistoryObserver: TestFileObserving {
+    func observe(_ url: URL, onChange: @escaping @MainActor @Sendable () -> Void) -> any ObservationLease {
+        PassiveHistoryLease()
+    }
+}
 
 private actor TransientHistoryReader: WorkspaceHistoryReading {
     private(set) var offsets: [Int] = []
@@ -97,4 +113,91 @@ func repositoryGraphKeepsFailedPageCursorAndRecoversWithoutDuplicates(resume: Bo
     #expect(try matches(last.uppercased()).ids == [last])
     #expect(try matches("missing").move(from: nil, backwards: true) == nil)
     #expect(try matches(" ").ids.isEmpty)
+}
+
+@Test func gitLogPanelPrioritizesCurrentBranchAndTagsBeforeRemoteAliases() {
+    let commit = String(repeating: "a", count: 40)
+    let refs = [
+        RepositoryReference(name: "refs/heads/feature", targetCommit: commit, kind: .localBranch),
+        RepositoryReference(name: "refs/heads/main", targetCommit: commit, kind: .localBranch),
+        RepositoryReference(name: "refs/remotes/origin/HEAD", targetCommit: commit, kind: .remoteBranch),
+        RepositoryReference(name: "refs/remotes/origin/main", targetCommit: commit, kind: .remoteBranch),
+        RepositoryReference(name: "refs/tags/v0.1.0", targetCommit: commit, kind: .tag),
+    ]
+    let ordered = GitLogPanel.prioritizedReferences(refs, headReference: "refs/heads/main")
+    #expect(ordered.map(\.shortName) == ["main", "feature", "v0.1.0", "origin/main", "origin/HEAD"])
+}
+
+@Test(arguments: [1160.0, 420.0]) @MainActor
+func gitLogPanelStartsAtTopAfterAsyncFirstPage(width: Double) async throws {
+    let fixture = try GitFixture()
+    let file = fixture.folder.url.appendingPathComponent("sample.swift")
+    for index in 0..<35 {
+        try "let value = \(index)\n".write(to: file, atomically: true, encoding: .utf8)
+        try fixture.run(["add", "sample.swift"])
+        try fixture.run(["commit", "-m", "commit \(index)"])
+    }
+
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git), syntax: TreeSyntax(),
+        diff: LineDiff(), observer: PassiveHistoryObserver())
+    defer { model.close() }
+    await model.open(fixture.folder.url)
+    model.setDiff(true)
+
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: width, height: 760), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: GitLogPanel(model: model))
+    window.contentView = host
+    window.orderFront(nil)
+    defer { window.close() }
+
+    // Mount GitLogPanel BEFORE repositoryHistory arrives, matching real app open order.
+    host.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(30))
+    model.setGitLogPresented(true)
+
+    let deadline = ContinuousClock.now + .seconds(5)
+    while (model.repositoryHistory.count < 30 || model.repositoryHistoryIsLoading)
+        && ContinuousClock.now < deadline
+    {
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    try #require(model.repositoryHistory.count >= 30)
+    for _ in 0..<5 {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(25))
+    }
+
+    func findScroll(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        for child in view.subviews {
+            if let found = findScroll(in: child) { return found }
+        }
+        return nil
+    }
+    let scroll = try #require(findScroll(in: host))
+    let document = try #require(scroll.documentView)
+    let clip = scroll.contentView
+    let topOrigin =
+        document.isFlipped
+        ? document.bounds.minY : max(document.bounds.minY, document.bounds.maxY - clip.bounds.height)
+    let offsetFromTop = abs(clip.bounds.origin.y - topOrigin)
+    #expect(
+        offsetFromTop <= 1.0 && model.repositoryHistory.count == 30,
+        "Expected GitLogPanel to start at top with only page 1 loaded (width=\(width), count=\(model.repositoryHistory.count), isFlipped=\(document.isFlipped), doc=\(document.bounds), clip=\(clip.bounds), topOrigin=\(topOrigin), offsetFromTop=\(offsetFromTop))"
+    )
+    if width >= 1000 {
+        #expect(
+            document.bounds.width <= clip.bounds.width + 1.0,
+            "Wide GitLogPanel should not overflow horizontally (doc=\(document.bounds.width), clip=\(clip.bounds.width))"
+        )
+    } else {
+        #expect(
+            document.bounds.width > clip.bounds.width,
+            "Narrow GitLogPanel should allow horizontal scrolling (doc=\(document.bounds.width), clip=\(clip.bounds.width))"
+        )
+    }
 }
