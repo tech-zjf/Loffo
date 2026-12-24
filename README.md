@@ -138,7 +138,25 @@ The interface is available in English. Other UTF-8 source files open as plain te
 
 ## Try it
 
-Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. Current distribution packaging targets Apple silicon (arm64). arm64 and x86_64 Release binaries both cross-compile with a macOS 14 deployment target, but the minimum OS and Intel hardware have not been runtime-tested, so compatibility on either remains unverified. There is no signed and notarized public release yet, so the current path is to build from source.
+Loffo is an early-stage project. The macOS 14 minimum is a development target; compatibility on the minimum OS has not completed acceptance. Current distribution packaging targets Apple silicon (arm64). arm64 and x86_64 Release binaries both cross-compile with a macOS 14 deployment target, but the minimum OS and Intel hardware have not been runtime-tested, so compatibility on either remains unverified.
+
+### Install prebuilt release (Apple Silicon, macOS 14+)
+
+Prebuilt GitHub Releases are ad-hoc signed (not Apple-notarized) and verified by SHA-256. Install directly to `/Applications` (or `~/Applications` if `/Applications` is not writable) with one command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install.sh | sh
+```
+
+To pin a specific release tag or install directory, set `LOFFO_VERSION=v0.1.0` or `LOFFO_INSTALL_DIR="$HOME/Applications"`.
+
+If you prefer downloading `Loffo-<version>-arm64.zip` manually from [GitHub Releases](https://github.com/tech-zjf/Loffo/releases), unzip it, drag **Loffo.app** to **Applications**, and clear the browser quarantine attribute before opening:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Loffo.app
+```
+
+### Build from source
 
 Build the Debug app on macOS 14 or later with a compatible Xcode that includes Swift 6. The first build downloads the pinned dependencies. No Apple signing certificate is required.
 

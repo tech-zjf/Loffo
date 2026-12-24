@@ -100,11 +100,18 @@ plist="$staging/Contents/Info.plist"
 cp "$root/Apps/Loffo/Info.plist" "$plist"
 case "$mode" in
     debug)
-        plutil -replace CFBundleIdentifier -string app.loffo.prototype.debug "$plist"
+        plutil -replace CFBundleIdentifier -string app.loffo.Loffo.debug "$plist"
         plutil -replace CFBundleName -string 'Loffo Debug' "$plist"
         plutil -replace CFBundleDisplayName -string 'Loffo Debug' "$plist"
         ;;
-    release) ;;
+    release)
+        if [ -n "${LOFFO_RELEASE_VERSION:-}" ]; then
+            plutil -replace CFBundleShortVersionString -string "$LOFFO_RELEASE_VERSION" "$plist"
+        fi
+        if [ -n "${LOFFO_RELEASE_BUILD:-}" ]; then
+            plutil -replace CFBundleVersion -string "$LOFFO_RELEASE_BUILD" "$plist"
+        fi
+        ;;
     distribution)
         plutil -replace CFBundleShortVersionString -string "$LOFFO_RELEASE_VERSION" "$plist"
         plutil -replace CFBundleVersion -string "$LOFFO_RELEASE_BUILD" "$plist"
