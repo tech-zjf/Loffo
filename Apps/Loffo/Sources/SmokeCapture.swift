@@ -141,6 +141,14 @@
                         {
                             measureSwitch(to: destination)
                         }
+                        if command == "split-select", let destination,
+                            model?.files.contains(where: { $0.path == destination }) == true
+                        {
+                            model?.openInSideGroupForCapture(path: destination)
+                        }
+                        if command == "split-graph" {
+                            model?.placeGraphToSideForCapture()
+                        }
                         if let command, ["capture", "capture-popover"].contains(command), let destination {
                             let window: NSWindow?
                             if command == "capture-popover" {

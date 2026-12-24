@@ -129,7 +129,7 @@ import LoffoDomain
                     return
                 }
 
-                if revalidate { self.snapshotID = UUID() }
+                if reset { self.snapshotID = UUID() }
                 self.graphLayout = graph
                 if reset {
                     self.commits = page.commits

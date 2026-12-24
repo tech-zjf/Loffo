@@ -630,3 +630,23 @@ private struct MarkdownCollapseSurface: View {
                 + 30)
     }
 }
+
+@Test @MainActor func markdownTableColumnsKeepUnbrokenIdentifierWordsOnOneLine() {
+    let identifier = "LoffoDesignSystem"
+    let table = MarkdownTable(
+        alignments: [.leading, .leading],
+        header: [[.init(text: "Module")], [.init(text: "Where to make a change")]],
+        rows: [
+            [
+                [.init(text: identifier)],
+                [.init(text: "Shared visual tokens, controls and scroll appearance across the workspace.")],
+            ]
+        ])
+    let widths = MarkdownTableColumns(table: table).widths(460)
+    let expected =
+        ceil(
+            MarkdownPreviewTypography.table(heading: false).attributed([.init(text: identifier)]).size().width
+        )
+        + 30
+    #expect(widths[0] >= expected)
+}

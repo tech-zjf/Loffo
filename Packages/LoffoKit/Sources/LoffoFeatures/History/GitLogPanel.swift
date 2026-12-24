@@ -17,12 +17,17 @@ struct GitLogPanel: View {
     var body: some View {
         GeometryReader { geometry in
             let graphWidth = max(48, CGFloat(model.graphLayout.width) * 12 + 12)
-            let tableWidth = max(geometry.size.width, graphWidth + 444)
+            let minimumTableWidth = graphWidth + 444
+            let scrollerWidth = NSScroller.scrollerWidth(for: .mini, scrollerStyle: .legacy)
+            let needsHorizontalScroll = geometry.size.width - scrollerWidth < minimumTableWidth
             let visibleReferences =
                 model.repositoryHistoryFilter.showsRemoteBranches
                 ? model.repositoryReferences
                 : model.repositoryReferences.filter { $0.kind != .remoteBranch }
             let referencesByCommit = Dictionary(grouping: visibleReferences, by: \.targetCommit)
+                .mapValues {
+                    Self.prioritizedReferences($0, headReference: model.repositoryHistoryHeadReference)
+                }
             if let selected = model.inspectedGraphCommit {
                 CommitInspectionPanel(model: model, commit: selected) {
                     returningTo = selected.id
@@ -45,7 +50,7 @@ struct GitLogPanel: View {
                                     if let id { proxy.scrollTo(id, anchor: .center) }
                                 }, close: closeFind)
                         }
-                        LoffoScrollView(axes: [.vertical, .horizontal]) {
+                        LoffoScrollView(axes: needsHorizontalScroll ? [.vertical, .horizontal] : .vertical) {
                             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                                 Section {
                                     if model.repositoryHistoryFilter.referenceName == nil,
@@ -191,7 +196,13 @@ struct GitLogPanel: View {
                                             Divider()
                                         }
                                 }
-                            }.font(LoffoTypography.metadata).frame(width: tableWidth, alignment: .topLeading)
+                            }
+                            .font(LoffoTypography.metadata)
+                            .frame(
+                                width: needsHorizontalScroll ? minimumTableWidth : nil,
+                                alignment: .topLeading
+                            )
+                            .frame(maxWidth: needsHorizontalScroll ? nil : .infinity, alignment: .topLeading)
                         }
                         .id(model.repositoryHistorySession.snapshotID)
                         .onAppear { if let returningTo { proxy.scrollTo(returningTo, anchor: .center) } }
@@ -422,6 +433,25 @@ struct GitLogPanel: View {
 
     static func footerError(for model: WorkspaceModel) -> String? {
         model.repositoryHistoryError
+    }
+
+    nonisolated static func prioritizedReferences(
+        _ references: [RepositoryReference], headReference: String?
+    ) -> [RepositoryReference] {
+        func rank(_ reference: RepositoryReference) -> Int {
+            if reference.matches(headReference) { return 0 }
+            switch reference.kind {
+            case .localBranch: return 1
+            case .tag: return 2
+            case .remoteBranch:
+                return reference.shortName.hasSuffix("/HEAD") ? 4 : 3
+            }
+        }
+        return references.enumerated().sorted { lhs, rhs in
+            let leftRank = rank(lhs.element)
+            let rightRank = rank(rhs.element)
+            return leftRank != rightRank ? leftRank < rightRank : lhs.offset < rhs.offset
+        }.map(\.element)
     }
 }
 
