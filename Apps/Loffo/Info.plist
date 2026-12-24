@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Loffo</string>
 <key>CFBundleDisplayName</key><string>Loffo</string>
-<key>CFBundleIdentifier</key><string>app.loffo.prototype</string>
+<key>CFBundleIdentifier</key><string>app.loffo.Loffo</string>
 <key>CFBundleIconFile</key><string>Loffo.icns</string>
 <key>CFBundleExecutable</key><string>Loffo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -12,4 +12,6 @@
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSDesktopFolderUsageDescription</key><string>Loffo reads the local project folder you choose to display its files and Git changes.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Loffo reads the local project folder you choose to display its files and Git changes.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Loffo reads the local project folder you choose to display its files and Git changes.</string>
 </dict></plist>

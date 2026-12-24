@@ -69,7 +69,7 @@ def read_release(directory, tag, commit, expected_archive_hash):
 def check_identity(app, version, info):
     executable = app / 'Contents/MacOS/Loffo'
     plist = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    expected = {'CFBundleExecutable': 'Loffo', 'CFBundleIdentifier': 'app.loffo.prototype',
+    expected = {'CFBundleExecutable': 'Loffo', 'CFBundleIdentifier': 'app.loffo.Loffo',
                 'CFBundleShortVersionString': version, 'CFBundleVersion': info['Bundle build']}
     if any(plist.get(key) != value for key, value in expected.items()):
         raise ArtifactMismatch('Extracted application identity or version differs from the release.')

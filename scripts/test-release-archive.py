@@ -38,7 +38,7 @@ class ReleaseArchiveTests(unittest.TestCase):
         self.executable.write_bytes(b'executable contents')
         self.plist = self.contents / 'Info.plist'
         self.plist.write_bytes(plistlib.dumps(dict(CFBundleExecutable='Loffo', CFBundleShortVersionString='0.1.0',
-                                                   CFBundleVersion='7', CFBundleIdentifier='app.loffo.prototype')))
+                                                   CFBundleVersion='7', CFBundleIdentifier='app.loffo.Loffo')))
         self.info = self.folder / 'BUILD-INFO.txt'
         self.info.write_text(f'Tag: {self.tag}\nCommit: {self.commit}\nBundle build: 7\nArchitecture: arm64\n'
                              f'Notarization: 00000000-0000-0000-0000-000000000001\n'

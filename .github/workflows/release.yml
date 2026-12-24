@@ -1,0 +1,129 @@
+name: Publish Loffo release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-tag:
+    name: Check the release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the tag points to a commit on main
+        env:
+          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          version_part='(0|[1-9][0-9]*)'
+          if ! [[ "$REF_TYPE" = tag && "$TAG" =~ ^v$version_part\.$version_part\.$version_part(-preview\.[1-9][0-9]*)?$ ]]; then
+            echo 'Run this workflow on a vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-preview.N tag.' >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+  verify:
+    needs: check-tag
+    uses: ./.github/workflows/check.yml
+
+  publish:
+    name: Package and publish arm64 GitHub release
+    needs: verify
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and verify ad-hoc arm64 release archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/package-adhoc-release.sh "$TAG"
+          install_dir=$(mktemp -d "$RUNNER_TEMP/loffo-install-test.XXXXXX")
+          port_file="$RUNNER_TEMP/loffo-http.port"
+          python3 - "$PWD/build/releases/$TAG" "$port_file" <<'PY' &
+          import http.server, os, socketserver, sys
+          os.chdir(sys.argv[1])
+          class QuietHandler(http.server.SimpleHTTPRequestHandler):
+              def log_message(self, format, *args):
+                  pass
+          with socketserver.TCPServer(("127.0.0.1", 0), QuietHandler) as httpd:
+              with open(sys.argv[2], "w", encoding="utf-8") as fh:
+                  fh.write(str(httpd.server_address[1]))
+              httpd.serve_forever()
+          PY
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; rm -rf "$install_dir" "$port_file"' EXIT
+          for _ in $(seq 1 50); do
+            [ -s "$port_file" ] && break
+            sleep 0.1
+          done
+          port=$(cat "$port_file")
+          LOFFO_VERSION="$TAG" \
+          LOFFO_RELEASE_BASE_URL="http://127.0.0.1:${port}" \
+          LOFFO_ALLOW_LOCAL_SOURCE=1 \
+          LOFFO_INSTALL_DIR="$install_dir" \
+            sh scripts/install.sh
+          python3 -B performance/test-bundle-integrity.py "$install_dir/Loffo.app"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          dir="build/releases/$TAG"
+          archive="$dir/Loffo-${TAG#v}-arm64.zip"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<EOF
+          ## Install on Apple Silicon (macOS 14+)
+
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install.sh | sh
+          \`\`\`
+
+          To install this exact version:
+
+          \`\`\`sh
+          LOFFO_VERSION=$TAG curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install.sh | sh
+          \`\`\`
+
+          ### Manual download
+
+          Download \`Loffo-${TAG#v}-arm64.zip\`, unzip it, drag **Loffo.app** to **Applications**, and clear the browser quarantine attribute (this build is ad-hoc signed, not Apple-notarized):
+
+          \`\`\`sh
+          xattr -dr com.apple.quarantine /Applications/Loffo.app
+          \`\`\`
+
+          ### Build info
+
+          \`\`\`text
+          $(cat "$dir/BUILD-INFO.txt")
+          \`\`\`
+          EOF
+
+          flags=(--title "Loffo $TAG" --notes-file "$notes")
+          if [[ "$TAG" == *-preview.* ]]; then
+            flags+=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$archive" "$dir/SHA256SUMS" "$dir/BUILD-INFO.txt" --clobber
+            gh release edit "$TAG" --notes-file "$notes"
+          else
+            gh release create "$TAG" "$archive" "$dir/SHA256SUMS" "$dir/BUILD-INFO.txt" "${flags[@]}"
+          fi

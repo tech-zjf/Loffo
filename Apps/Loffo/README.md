@@ -1,6 +1,6 @@
 # Loffo app
 
-The SwiftUI executable targets macOS 14 and later. Open `Package.swift` in Xcode to work on the app. From the repository root, build a launchable Debug bundle with `scripts/build-app.sh debug`, then run `open build/Loffo-Debug.app`. Debug uses ad-hoc signing by default and has its own bundle identifier, `app.loffo.prototype.debug`.
+The SwiftUI executable targets macOS 14 and later. Open `Package.swift` in Xcode to work on the app. From the repository root, build a launchable Debug bundle with `scripts/build-app.sh debug`, then run `open build/Loffo-Debug.app`. Debug uses ad-hoc signing by default and has its own bundle identifier, `app.loffo.Loffo.debug`.
 
 `LoffoApp.swift` creates shared readers, parsers, caches and the Git runner. Each window gets its own workspace model, file selection and reading position. The package code and its tests live in [LoffoKit](../../Packages/LoffoKit/).
 
@@ -8,7 +8,7 @@ Loffo searches Xcode, Command Line Tools and the standard Homebrew paths when Gi
 
 ## Local Release build
 
-Run `scripts/build-app.sh release` from the repository root. The script stages and verifies the bundle before installing it at `build/Loffo.app`. It uses the single available Apple Development identity and the existing local identifier `app.loffo.prototype`, so repeated builds can retain macOS folder permissions. Set `LOFFO_CODESIGN_IDENTITY` to the desired identity hash if several are installed.
+Run `scripts/build-app.sh release` from the repository root. The script stages and verifies the bundle before installing it at `build/Loffo.app`. It uses the single available Apple Development identity and the application identifier `app.loffo.Loffo`, so repeated builds can retain macOS folder permissions. Set `LOFFO_CODESIGN_IDENTITY` to the desired identity hash if several are installed.
 
 For an isolated optimized build without a development identity, set `LOFFO_ALLOW_ADHOC_RELEASE=1`. macOS may ask for folder access after each ad-hoc rebuild. Set `LOFFO_BUILD_OUTPUT` to an absolute directory to keep isolated bundles out of `build/`.
 
@@ -40,7 +40,7 @@ Read `focus.active` for the most recent foreground observation, `diffUpdate.matc
 
 ## Prepare a signed distribution
 
-The distribution bundle uses the existing identifier `app.loffo.prototype`. During upgrade testing, reopen a previously authorized project and record whether macOS requests folder access again. The GitHub workflow prepares an Apple silicon archive, its SHA-256 checksum and build information. A maintainer publishes the artifacts after testing the downloaded copy.
+The distribution bundle uses the identifier `app.loffo.Loffo`. During upgrade testing, reopen a previously authorized project and record whether macOS requests folder access again. The GitHub workflow prepares an Apple silicon archive, its SHA-256 checksum and build information. A maintainer publishes the artifacts after testing the downloaded copy.
 
 ### GitHub owner setup
 
