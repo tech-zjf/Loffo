@@ -15,6 +15,7 @@ import LoffoProcessing
     private var generation = UUID()
     private var splitWorker: Task<Void, Never>?
     private var wantsSplit = false
+    private(set) var diffOptions = DiffOptions()
     @Published private(set) var splitError: String?
     @Published private(set) var cursor = 0
     @Published private(set) var navigation: CodeNavigation?
@@ -207,7 +208,8 @@ import LoffoProcessing
                 let input = try await reader.stagingComparison(
                     id.group.scope, record: row.record, in: snapshot)
                 guard request == intent else { return }
-                let result = try await diff.compare(before: input.before, after: input.after)
+                let result = try await diff.compare(
+                    before: input.before, after: input.after, options: diffOptions)
                 guard request == intent else { return }
                 let bytes = (input.before.utf8.count + input.after.utf8.count) * 4 + result.lines.count * 192
                 let projected = try await admission.run(bytes: 8 * 1_024 * 1_024 + bytes) {
@@ -284,6 +286,13 @@ import LoffoProcessing
         return false
     }
 
+    func setDiffOptions(_ options: DiffOptions) {
+        guard diffOptions != options else { return }
+        diffOptions = options
+        guard active, let selected = selection else { return }
+        show(selected)
+    }
+
     func setSplit(_ enabled: Bool) {
         guard wantsSplit != enabled else { return }
         wantsSplit = enabled
@@ -317,6 +326,10 @@ import LoffoProcessing
     func navigate(_ delta: Int) {
         guard let starts = presentation?.hunkStarts, !starts.isEmpty else { return }
         cursor = (cursor + delta % starts.count + starts.count) % starts.count
-        navigation = CodeNavigation(line: starts[cursor])
+        navigation = CodeNavigation.hunk(index: cursor, unifiedRow: starts[cursor])
+    }
+
+    func applyNavigation(_ value: CodeNavigation) {
+        navigation = value
     }
 }

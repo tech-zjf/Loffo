@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 CONFIGURATIONS = ('single', 'fiveShared', 'fiveDistinct')
 # Keep these in sync with WorkspaceView's product minimum and default split width.
 MINIMUM_WINDOW_SIZE = (720, 540)
-MINIMUM_SPLIT_WINDOW_WIDTH = 1041
+MINIMUM_SPLIT_WINDOW_WIDTH = 1013
 
 
 def write_json(path, value):

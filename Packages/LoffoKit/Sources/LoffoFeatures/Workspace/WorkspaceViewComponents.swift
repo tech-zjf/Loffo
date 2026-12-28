@@ -107,7 +107,6 @@ struct OutlineSymbolRow: View {
             .truncationMode(.middle)
             .frame(width: 324, alignment: .leading)
             .clipped()
-            .textSelection(.enabled)
             .help(name)
     }
 }

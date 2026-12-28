@@ -20,6 +20,9 @@ extension WorkspaceModel {
             guard group == .staged || group == .unstaged,
                 let previewWorkspace, staging.reader != nil
             else { return }
+            if checkpointSession.isComparingCheckpoint {
+                checkpointSession.setComparingCheckpoint(false)
+            }
             showDocumentTab()
             if staging.active {
                 staging.setPreferredScope(group, fallbackPath: selected)
@@ -32,9 +35,95 @@ extension WorkspaceModel {
             }
             return
         }
-        guard staging.active else { return }
-        showDocumentTab()
-        staging.close()
+        let wasComparingCheckpoint = checkpointSession.isComparingCheckpoint
+        if wasComparingCheckpoint {
+            checkpointSession.setComparingCheckpoint(false)
+        }
+        if staging.active {
+            showDocumentTab()
+            staging.close()
+        } else if !wasComparingCheckpoint {
+            return
+        }
+        if wasComparingCheckpoint {
+            applyScopeSwitchRefresh()
+        } else {
+            refresh(immediate: true)
+        }
+    }
+
+    public func pinWorkingTreeCheckpoint() {
+        guard let opened = previewWorkspace, repositorySupportsChanges, checkpointSession.isAvailable else {
+            return
+        }
+        if !showsDiff {
+            setDiff(true)
+        }
+        if staging.active {
+            showDocumentTab()
+            staging.close()
+        }
+        let epoch = projectEpoch
+        if let rawChanges = latestRawGitChanges, !rawChanges.isLimited {
+            checkpointSession.pin(
+                in: opened,
+                gitChanges: rawChanges,
+                validateCurrent: { [weak self] in self?.projectEpoch == epoch },
+                onActivated: { [weak self] in self?.applyScopeSwitchRefresh() })
+        } else {
+            Task { @MainActor [weak self] in
+                guard let self, let root = self.root else { return }
+                do {
+                    let fresh = try await self.workspace.changes(in: root)
+                    guard self.projectEpoch == epoch, !fresh.isLimited else { return }
+                    self.latestRawGitChanges = fresh
+                    self.checkpointSession.pin(
+                        in: opened,
+                        gitChanges: fresh,
+                        validateCurrent: { [weak self] in self?.projectEpoch == epoch },
+                        onActivated: { [weak self] in self?.applyScopeSwitchRefresh() })
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard self.projectEpoch == epoch else { return }
+                    self.repositoryChangesSession.setError(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    public func setCheckpointComparisonActive(_ enabled: Bool) {
+        guard checkpointSession.checkpoint != nil else { return }
+        if !showsDiff && enabled { setDiff(true) }
+        if enabled && staging.active {
+            showDocumentTab()
+            staging.close()
+        }
+        guard checkpointSession.isComparingCheckpoint != enabled else { return }
+        checkpointSession.setComparingCheckpoint(enabled)
+        applyScopeSwitchRefresh()
+    }
+
+    public func clearWorkingTreeCheckpoint() {
+        let wasComparing = checkpointSession.isComparingCheckpoint
+        checkpointSession.clear()
+        if wasComparing {
+            applyScopeSwitchRefresh()
+        }
+    }
+
+    private func applyScopeSwitchRefresh() {
+        supersedeWorker()
+        invalidateComparisonWork()
+        cancelRefinement()
+        sideBySideSession.cancel()
+        documentSession.resetPublication()
+        comparisonSession.clearBaseline()
+        documentSession.setPresentation(nil)
+        documentSession.setPreview(.none)
+        repositoryChangesSession.invalidateReviews()
+        if hasVisibleComparisonTab { comparisonTabRevision = UUID() }
+        refreshFiles(immediate: true)
         refresh(immediate: true)
     }
 
@@ -54,7 +143,16 @@ extension WorkspaceModel {
         documentSession.setHunkCursor(0)
         documentSession.setNavigation(nil)
         if !enabled { showDocumentTab() }
-        refreshFiles(immediate: true)
+        // Live FSEvents keeps publishedChanges and fileTree fresh; only re-scan when we do not
+        // yet have a verified snapshot or repository monitoring is unavailable.
+        let hasFreshSnapshot =
+            observationSession.isRepositoryMonitoringAvailable
+            && publishedChanges != nil
+            && changesError == nil
+            && !listingSession.hasPendingWork
+        if !hasFreshSnapshot {
+            refreshFiles(immediate: true)
+        }
         documentSession.resetPublication()
         comparisonSession.clearBaseline()
         error = nil
@@ -205,21 +303,43 @@ extension WorkspaceModel {
         guard let starts = presentation?.hunkStarts else { return }
         guard !starts.isEmpty else { return }
         documentSession.setHunkCursor((hunkCursor + delta % starts.count + starts.count) % starts.count)
-        documentSession.setNavigation(CodeNavigation(line: starts[hunkCursor]))
+        documentSession.setNavigation(
+            CodeNavigation.hunk(index: hunkCursor, unifiedRow: starts[hunkCursor]))
     }
 
     public func navigateToLine(_ line: Int) {
-        if focusedPane.route == .tab {
-            (focusesSideEditor ? companionPane : primaryPane).navigate(to: line)
-        } else {
-            documentSession.setNavigation(CodeNavigation(line: line))
+        applyFocusedNavigation(CodeNavigation(line: line))
+    }
+
+    public func navigateToSourceLine(_ oneBasedLine: Int, preferBefore: Bool = false) {
+        applyFocusedNavigation(
+            CodeNavigation.sourceLine(oneBasedLine, preferBefore: preferBefore))
+    }
+
+    func applyFocusedNavigation(_ target: CodeNavigation) {
+        switch focusedPane.route {
+        case .tab:
+            (focusesSideEditor ? companionPane : primaryPane).applyNavigation(target)
+        case .staging:
+            staging.applyNavigation(target)
+        case .workspace:
+            documentSession.setNavigation(target)
+        case .graph:
+            break
         }
     }
 
     public var canReview: Bool {
         guard let selected, let change = repositoryChangesSession.file(atPath: selected) else { return false }
+        let isReviewablePayload: Bool =
+            if case .imageComparison = filePreview {
+                true
+            } else {
+                presentation?.diff?.isCoarse == false
+            }
         return !focusesSideEditor && !graphVisible(side: false) && !showingHistoricalPatch && !staging.active
             && showsDiff
+            && !ignoresWhitespace
             && displayReadyForReview
             && monitoringAvailable && !isUpdating
             && !selectedRefreshSession.isPending
@@ -228,8 +348,140 @@ extension WorkspaceModel {
             && !isRefreshingFiles && changesError == nil
             && confirmedComparisonGeneration == documentSession.currentRefreshGeneration
             && baseline?.revision == changesRevision
-            && presentation?.diff?.isCoarse == false
+            && isReviewablePayload
             && change.changeKind != .conflicted && !change.hasModeChange && !change.hasUnsupportedGitType
+    }
+
+    public static let maximumUnreviewedExportBytes = 128 * 1_024
+
+    /// Builds a bounded multi-file Markdown prompt of all currently unreviewed changed text files
+    /// for cross-checking in an external AI coding agent.
+    public func buildUnreviewedDiffsPrompt(
+        projectName: String?
+    ) async -> (prompt: String, includedCount: Int, totalUnreviewed: Int)? {
+        guard let opened = previewWorkspace else { return nil }
+        let unreviewed = changedFiles.filter { file in
+            !isReviewed(file.path)
+                && file.changeKind != .conflicted
+                && !file.hasModeChange
+                && !file.hasUnsupportedGitType
+                && PreviewMediaKind.classify(path: file.path) == nil
+        }
+        guard !unreviewed.isEmpty else { return nil }
+        guard let cacheGen = previews.generation(for: opened) else { return nil }
+        let epoch = projectEpoch
+        let currentOptions = diffOptions
+        let currentChangesRev = changesRevision
+        let usingCheckpoint = checkpointSession.activeCheckpoint != nil
+        let scopeTitle = checkpointSession.scopeDisplayLabel ?? baselineLabel
+
+        var entries: [(path: String, changeKind: FileChangeKind?, patch: String)] = []
+        var omittedForBudget: [String] = []
+        var skippedUnsupported: [String] = []
+        var accumulatedBytes = 0
+
+        for file in unreviewed {
+            guard !Task.isCancelled, projectEpoch == epoch else { return nil }
+            if accumulatedBytes >= Self.maximumUnreviewedExportBytes {
+                omittedForBudget.append(file.path)
+                continue
+            }
+            let allowMissing = file.changeKind == .deleted
+            let snapshot: TextSnapshot
+            do {
+                snapshot = try await fileLoadSession.sibling().readText(
+                    root: opened.url, path: file.path, allowMissing: allowMissing,
+                    expectedRootIdentity: opened.identity)
+            } catch is CancellationError {
+                return nil
+            } catch {
+                skippedUnsupported.append(file.path)
+                continue
+            }
+            guard !snapshot.content.containsCarriageReturn else {
+                skippedUnsupported.append(file.path)
+                continue
+            }
+
+            let beforeText: String
+            do {
+                if usingCheckpoint {
+                    let input = try await checkpointSession.baseline(
+                        for: file.path, workingText: snapshot.text, in: opened.url)
+                    beforeText = input.before
+                } else {
+                    let loaded = try await comparisonSession.loadBaseline(
+                        root: opened.url, path: file.path, workingText: snapshot.text,
+                        changesRevision: currentChangesRev, openedWorkspace: opened,
+                        cacheGeneration: cacheGen,
+                        isCurrent: { !Task.isCancelled && self.projectEpoch == epoch })
+                    defer { withExtendedLifetime(loaded.lease) {} }
+                    guard !Task.isCancelled && projectEpoch == epoch else { return nil }
+                    beforeText = loaded.snapshot.text
+                }
+            } catch is CancellationError {
+                return nil
+            } catch {
+                skippedUnsupported.append(file.path)
+                continue
+            }
+
+            let patch: String
+            do {
+                let diffResult = try await diff.compare(
+                    before: beforeText, after: snapshot.text, options: currentOptions)
+                let projectionCost = max(65_536, diffResult.lines.count * 128)
+                patch = try await projectionWork.run(bytes: projectionCost) {
+                    let unified = try UnifiedProjection.cancellable(result: diffResult, expanded: false)
+                    var patchLines: [String] = []
+                    patchLines.reserveCapacity(unified.rows.count)
+                    for row in unified.rows {
+                        if let heading = row.heading {
+                            patchLines.append(heading)
+                        } else if let line = row.line {
+                            let prefix =
+                                switch line.kind {
+                                case .added: "+ "
+                                case .removed: "- "
+                                case .context: "  "
+                                }
+                            let body =
+                                line.text.last?.isNewline == true
+                                ? String(line.text.dropLast()) : line.text
+                            patchLines.append(prefix + body)
+                        }
+                    }
+                    return patchLines.joined(separator: "\n")
+                }
+            } catch is CancellationError {
+                return nil
+            } catch {
+                skippedUnsupported.append(file.path)
+                continue
+            }
+
+            guard !patch.isEmpty else { continue }
+            if !entries.isEmpty
+                && accumulatedBytes + patch.utf8.count > Self.maximumUnreviewedExportBytes
+            {
+                omittedForBudget.append(file.path)
+                continue
+            }
+            let remainingBudget = max(0, Self.maximumUnreviewedExportBytes - accumulatedBytes)
+            let cappedPatch = AIContextFormatter.truncateUTF8(patch, maxBytes: remainingBudget)
+            entries.append((path: file.path, changeKind: file.changeKind, patch: cappedPatch))
+            accumulatedBytes += cappedPatch.utf8.count
+        }
+
+        guard !entries.isEmpty else { return nil }
+        let formatted = AIContextFormatter.formatUnreviewedDiffsPrompt(
+            entries: entries,
+            omittedPaths: omittedForBudget,
+            skippedUnsupportedPaths: skippedUnsupported,
+            projectName: projectName,
+            branch: branchLabel,
+            scopeLabel: scopeTitle)
+        return (formatted, entries.count, unreviewed.count)
     }
     public func markReviewed() {
         guard canReview, let selected, let head = changesRevision,
@@ -238,10 +490,75 @@ extension WorkspaceModel {
         repositoryChangesSession.markReviewed(path: selected, head: head, content: content)
     }
 
-    public func toggleContext() {
-        expandsContext.toggle()
+    public func unmarkReviewed() {
+        guard let selected else { return }
+        repositoryChangesSession.removeReview(for: selected)
+    }
+
+    public func toggleReviewed() {
+        if reviewed {
+            unmarkReviewed()
+        } else {
+            markReviewed()
+        }
+    }
+
+    public func setExpandsContext(_ enabled: Bool) {
+        guard expandsContext != enabled else { return }
+        expandsContext = enabled
         documentSession.resetPublication()
         refresh()
+    }
+
+    public func toggleContext() {
+        setExpandsContext(!expandsContext)
+    }
+
+    public func setIgnoreWhitespace(_ enabled: Bool) {
+        guard ignoresWhitespace != enabled else { return }
+        ignoresWhitespace = enabled
+        staging.setDiffOptions(diffOptions)
+        comparisonTabRevision = UUID()
+        documentSession.resetPublication()
+        invalidateComparisonWork()
+        cancelRefinement()
+        documentSession.setPresentation(selected.flatMap { cachedPresentation(path: $0) })
+        refresh(immediate: true)
+    }
+
+    public func toggleIgnoreWhitespace() {
+        setIgnoreWhitespace(!ignoresWhitespace)
+    }
+
+    /// Human-readable column titles for Side-by-Side diff headers so developers always know
+    /// which revision or snapshot is on the left vs. right.
+    var sideBySideColumnTitles: (before: String, after: String) {
+        if staging.active {
+            if staging.preferredGroup == .staged {
+                return (
+                    L10n.format("Before · %@", "HEAD"),
+                    L10n.text("After · Staged")
+                )
+            }
+            return (
+                L10n.text("Before · Staged"),
+                L10n.text("After · Working Tree")
+            )
+        }
+        if let checkpoint = checkpointSession.activeCheckpoint {
+            return (
+                L10n.format("Before · Checkpoint (%@)", checkpoint.timeLabel),
+                L10n.text("After · Working Tree")
+            )
+        }
+        if baseline != nil {
+            let shortLabel = baselineLabel == "HEAD" ? "HEAD" : "HEAD (\(baselineLabel))"
+            return (
+                L10n.format("Before · %@", shortLabel),
+                L10n.text("After · Working Tree")
+            )
+        }
+        return (L10n.text("Before"), L10n.text("After"))
     }
 
 }

@@ -6,11 +6,18 @@ public struct ReadOnlyRichText: NSViewRepresentable {
     public let text: NSAttributedString
     public var wraps: Bool
     public var openLink: (URL) -> Void
+    public var openRelativeLink: (String) -> Void
 
-    public init(text: NSAttributedString, wraps: Bool = true, openLink: @escaping (URL) -> Void = { _ in }) {
+    public init(
+        text: NSAttributedString,
+        wraps: Bool = true,
+        openLink: @escaping (URL) -> Void = { _ in },
+        openRelativeLink: @escaping (String) -> Void = { _ in }
+    ) {
         self.text = text
         self.wraps = wraps
         self.openLink = openLink
+        self.openRelativeLink = openRelativeLink
     }
 
     public func makeNSView(context: Context) -> RichTextParagraphView {
@@ -19,6 +26,7 @@ public struct ReadOnlyRichText: NSViewRepresentable {
 
     public func updateNSView(_ view: RichTextParagraphView, context: Context) {
         view.openLink = openLink
+        view.openRelativeLink = openRelativeLink
         view.update(text, wraps: wraps)
     }
 
@@ -33,6 +41,7 @@ public struct ReadOnlyRichText: NSViewRepresentable {
     private let paragraphLayout = InlineCodeLayoutManager()
     private var wraps = true
     var openLink: (URL) -> Void = { _ in }
+    var openRelativeLink: (String) -> Void = { _ in }
 
     init() {
         let storage = NSTextStorage()
@@ -98,7 +107,11 @@ public struct ReadOnlyRichText: NSViewRepresentable {
     }
 
     public func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        if let url = link as? URL { openLink(url) }
+        if let url = link as? URL {
+            openLink(url)
+        } else if let relativePath = link as? String {
+            openRelativeLink(relativePath)
+        }
         return true
     }
 

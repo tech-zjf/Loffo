@@ -1,5 +1,6 @@
 import AVKit
 import AppKit
+import LoffoDesignSystem
 import LoffoDiff
 import LoffoDocument
 import LoffoDomain
@@ -12,13 +13,16 @@ import SwiftUI
 
 @main struct LoffoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    private let services = Services()
     var body: some Scene {
         WindowGroup(id: "workspace") {
-            WindowRoot(services: services)
+            WindowRoot(services: delegate.services)
         }.defaultSize(width: 1280, height: 720)
             .windowStyle(.hiddenTitleBar)
-            .commands { WorkspaceCommands() }
+            .commands {
+                WorkspaceCommands(
+                    recentProjects: delegate.services.recentProjects,
+                    windowTracker: delegate.services.windowTracker)
+            }
 
     }
 }
@@ -27,6 +31,9 @@ import SwiftUI
     let workspace: LocalWorkspace
     let editorThemes: EditorThemeSettings
     let videoPreview: WorkspaceVideoPreviewProvider
+    let windowTracker = OpenWindowTracker()
+    let recentProjects = RecentProjectsStore()
+    let reviewNotesStore = ReviewNotesStore()
     let syntax: SyntaxPool
     let markdown: MarkdownPreviewParser
     let diff: LineDiff
@@ -46,6 +53,7 @@ import SwiftUI
     let previews = PreviewCache(maximumEntries: 32, maximumBytes: 32 * 1_024 * 1_024)
     private var memoryPressure: (any DispatchSourceMemoryPressure)?
     var benchmarkWindowsOpened = false
+    var initialCLIHandled = false
     init() {
         let admission = WorkAdmission()
         thumbnailDisplay = ThumbnailDisplayStore(
@@ -67,7 +75,9 @@ import SwiftUI
             ]
         workspace = LocalWorkspace(
             gitCandidates: candidates.map { URL(fileURLWithPath: $0) },
-            previewAdmission: previewAdmission, retainedBytes: retainedByteLedger)
+            previewAdmission: previewAdmission,
+            processingAdmission: admission,
+            retainedBytes: retainedByteLedger)
         videoPreview = WorkspaceVideoPreviewProvider(workspace: workspace)
         editorThemes = EditorThemeSettings(workspace: workspace, admission: admission)
         let pressure = DispatchSource.makeMemoryPressureSource(
@@ -115,6 +125,9 @@ import SwiftUI
             "retainedSnapshotLeases": retained.snapshotReservations,
             "retainedBaselineBytes": retained.baselineBytes,
             "retainedBaselineLeases": retained.baselineReservations,
+            "retainedSearchIndexBytes": retained.searchIndexBytes,
+            "retainedCheckpointBytes": retained.checkpointBytes,
+            "retainedCheckpointLeases": retained.checkpointReservations,
             "retainedTextBytes": retained.estimatedBytes,
         ]
     }
@@ -149,6 +162,8 @@ import SwiftUI
                 "retainedSnapshotLeases": retained.snapshotReservations,
                 "retainedBaselineBytes": retained.baselineBytes,
                 "retainedBaselineLeases": retained.baselineReservations,
+                "retainedCheckpointBytes": retained.checkpointBytes,
+                "retainedCheckpointLeases": retained.checkpointReservations,
                 "retainedTextBytes": retained.estimatedBytes,
                 "syntaxProjectionBytes": syntaxBytes, "syntaxProjectionEntries": syntaxEntries,
             ]
@@ -208,17 +223,36 @@ private struct WindowRoot: View {
                 navigationIndices: services.navigationIndices,
                 editorContentIndexCache: services.editorContentIndexCache,
                 outlineProjectionCache: services.outlineProjectionCache,
-                thumbnailDisplay: services.thumbnailDisplay, editorThemes: services.editorThemes))
+                thumbnailDisplay: services.thumbnailDisplay,
+                editorThemes: services.editorThemes,
+                recentProjects: BenchmarkProbe.enabled ? nil : services.recentProjects,
+                reviewNotesStore: BenchmarkProbe.enabled ? nil : services.reviewNotesStore))
     }
     var body: some View {
-        WorkspaceView(model: model, markdown: services.markdown, markdownSyntax: services.syntax).background {
+        WorkspaceView(
+            model: model, markdown: services.markdown, markdownSyntax: services.syntax,
+            windowTracker: services.windowTracker,
+            followsAppAppearance: !BenchmarkProbe.enabled
+        ).background {
             if BenchmarkProbe.enabled { BenchmarkWindowBinding(model: model) }
         }.task { [services] in
+            let open = openWindow
+            services.windowTracker.fallbackSpawnWindow = { open(id: "workspace") }
+
+            if let queued = services.windowTracker.dequeuePendingRequest() {
+                await model.open(queued.projectURL)
+                if queued.openInDiff { model.setDiff(true) }
+                if let file = queued.relativeFile {
+                    let nav = queued.line.flatMap { $0 >= 1 ? CodeNavigation.sourceLine($0) : nil }
+                    model.select(file, initialNavigation: nav)
+                }
+                return
+            }
+
             let args = ProcessInfo.processInfo.arguments
             if !services.benchmarkWindowsOpened, let count = BenchmarkProbe.requestedWindowCount {
                 services.benchmarkWindowsOpened = true
                 if BenchmarkProbe.requestsWindowCycles {
-                    let open = openWindow
                     BenchmarkProbe.installWindowCycles(
                         open: { open(id: "workspace") },
                         resources: { await services.cycleResources() })
@@ -238,14 +272,21 @@ private struct WindowRoot: View {
                 }
                 if args.contains("--smoke-screenshot") { print("SMOKE args: \(args)") }
             #endif
-            let suppliedProject = args.firstIndex(of: "--project").flatMap { index in
-                args.count > index + 1 ? URL(fileURLWithPath: args[index + 1]) : nil
+            let cliTarget: WorkspaceLaunchTarget?
+            if !services.initialCLIHandled && benchmarkProject == nil {
+                services.initialCLIHandled = true
+                cliTarget = CLIInvocationParser.parseArguments(args)
+            } else {
+                cliTarget = nil
             }
-            if let project = benchmarkProject ?? suppliedProject {
+            if let project = benchmarkProject ?? cliTarget?.projectURL {
                 await model.open(project)
-                if let fileIndex = args.firstIndex(of: "--file"), args.count > fileIndex + 1 {
-                    if args.contains("--diff") { model.setDiff(true) }
-                    model.select(args[fileIndex + 1])
+                if let target = cliTarget {
+                    if target.openInDiff { model.setDiff(true) }
+                    if let file = target.relativeFile {
+                        let nav = target.line.flatMap { $0 >= 1 ? CodeNavigation.sourceLine($0) : nil }
+                        model.select(file, initialNavigation: nav)
+                    }
                     #if DEBUG
                         if args.contains("--smoke-screenshot") && args.contains("--smoke-staging") {
                             model.setStagingPresented(true)
@@ -259,12 +300,52 @@ private struct WindowRoot: View {
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    fileprivate let services = Services()
+
     func applicationShouldRestoreApplicationState(_ app: NSApplication) -> Bool {
         !ProcessInfo.processInfo.arguments.contains("--benchmark-report")
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        let args = ProcessInfo.processInfo.arguments
+        if BenchmarkProbe.enabled {
+            LoffoLocalization.setPreference(.english)
+        } else {
+            #if DEBUG
+                if args.contains("--smoke-zh") {
+                    LoffoLocalization.setPreference(.simplifiedChinese)
+                } else if args.contains("--smoke-screenshot") {
+                    LoffoLocalization.setPreference(.english)
+                } else {
+                    let storedLang = UserDefaults.standard.string(
+                        forKey: LoffoLocalization.defaultsKey)
+                    LoffoLocalization.setPreference(
+                        storedLang.flatMap(AppLanguagePreference.init(rawValue:)) ?? .system)
+                }
+            #else
+                let storedLang = UserDefaults.standard.string(forKey: LoffoLocalization.defaultsKey)
+                LoffoLocalization.setPreference(
+                    storedLang.flatMap(AppLanguagePreference.init(rawValue:)) ?? .system)
+            #endif
+        }
+        if !BenchmarkProbe.enabled {
+            #if DEBUG
+                if args.contains("--smoke-dark") {
+                    NSApp.appearance = NSAppearance(named: .darkAqua)
+                } else if ProcessInfo.processInfo.arguments.contains("--smoke-light") {
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                } else {
+                    let stored = UserDefaults.standard.string(forKey: "Loffo.appearance")
+                    let pref = stored.flatMap(AppearancePreference.init(rawValue:)) ?? .system
+                    NSApp.appearance = pref.nsAppearance
+                }
+            #else
+                let stored = UserDefaults.standard.string(forKey: "Loffo.appearance")
+                let pref = stored.flatMap(AppearancePreference.init(rawValue:)) ?? .system
+                NSApp.appearance = pref.nsAppearance
+            #endif
+        }
         if !BenchmarkProbe.enabled || BenchmarkProbe.activatesForMeasurement {
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -272,5 +353,19 @@ private struct WindowRoot: View {
             SmokeCapture.scheduleIfRequested()
         #endif
     }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let target = CLIInvocationParser.parseURL(url) else { continue }
+            services.windowTracker.openOrFocus(
+                PendingWindowRequest(
+                    projectURL: target.projectURL,
+                    relativeFile: target.relativeFile,
+                    line: target.line,
+                    openInDiff: target.openInDiff),
+                preferNewWindow: true)
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

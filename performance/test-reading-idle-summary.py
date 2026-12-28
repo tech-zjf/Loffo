@@ -35,7 +35,7 @@ class ReadingIdleSummaryTests(unittest.TestCase):
     def test_five_window_matrix_checks_foreground_geometry_before_launch(self):
         self.assertFalse(collector.layout_fits(1512, 866, 5, 720, 540))
         self.assertFalse(collector.layout_fits(1920, 1050, 5, 720, 540))
-        self.assertTrue(collector.layout_fits(3008, 1620, 5, 1041, 540))
+        self.assertTrue(collector.layout_fits(3008, 1620, 5, 1013, 540))
         with self.assertRaisesRegex(ValueError, 'five unobstructed'):
             collector.require_five_window_capacity(1512, 866)
         with self.assertRaisesRegex(ValueError, 'no benchmark app was launched'):

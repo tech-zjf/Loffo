@@ -5,18 +5,8 @@ import LoffoProcessing
 import OSLog
 import SwiftUI
 
-private enum EditorFocusAction: EnvironmentKey {
-    static let defaultValue: (@MainActor @Sendable () -> Void)? = nil
-}
-
-extension EnvironmentValues {
-    public var loffoEditorFocused: (@MainActor @Sendable () -> Void)? {
-        get { self[EditorFocusAction.self] }
-        set { self[EditorFocusAction.self] = newValue }
-    }
-}
-
 public struct CodeEditor: NSViewRepresentable {
+    public static let softWrapMaximumLines = 15_000
     public let presentation: CodePresentation?
     public let navigation: CodeNavigation?
     public let accessibilityName: String
@@ -72,16 +62,20 @@ public struct CodeEditor: NSViewRepresentable {
         text.font = EditorTypography.code
         text.textContainerInset = NSSize(width: 20, height: 4)
         text.isHorizontallyResizable = true
-        // Line height is fixed; size the scroll document explicitly instead of asking TextKit
-        // to lay out every paragraph to discover its height.
+        // Line height is fixed in unwrapped mode; size the scroll document explicitly instead of
+        // asking TextKit to lay out every paragraph to discover its height.
         text.isVerticallyResizable = false
         text.minSize = NSSize(width: 0, height: 0)
         text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.textContainer?.containerSize = text.maxSize
         text.textContainer?.widthTracksTextView = false
         scroll.documentView = text
-        let surface = EditorSurface(scroll: scroll, gutterWidth: Self.gutterWidth(diffSide))
+        let metrics = EditorTypography.metrics(forSize: context.environment.loffoEditorFontSize)
+        let surface = EditorSurface(
+            scroll: scroll,
+            gutterWidth: metrics.gutterWidth(isDiff: true, diffSide: diffSide != nil))
         surface.diffSide = diffSide
+        surface.typography = metrics
         context.coordinator.onDisplayChange = onDisplayChange
         context.coordinator.readingSession = readingSession
         readingSession?.attach(context.coordinator)
@@ -94,16 +88,21 @@ public struct CodeEditor: NSViewRepresentable {
     public func updateNSView(_ view: NSView, context: Context) {
         (view as? EditorSurface)?.scrollBehavior.trackInsets = context.environment.loffoScrollTrackInsets
         context.coordinator.textView?.onFocus = context.environment.loffoEditorFocused
+        context.coordinator.textView?.contextMenuCallbacks = context.environment.loffoEditorContextMenu
+        context.coordinator.textView?.onCommandClick = context.environment.loffoEditorCommandClick
+        context.coordinator.textView?.setObscured(context.environment.loffoEditorObscured)
+        context.coordinator.selectionChanged = context.environment.loffoEditorSelectionChanged
         context.coordinator.name(accessibilityName)
         context.coordinator.link(diffSide: diffSide, viewportLink: viewportLink)
+        context.coordinator.updateDisplayPreferences(
+            fontSize: context.environment.loffoEditorFontSize,
+            softWrap: context.environment.loffoEditorSoftWrap && diffSide == nil,
+            annotatedLines: context.environment.loffoEditorAnnotatedLines,
+            findHighlights: context.environment.loffoEditorFindHighlights)
         context.coordinator.bind(readingSession, hasContent: presentation != nil)
         context.coordinator.onDisplayChange = onDisplayChange
         if let presentation { context.coordinator.submit(presentation, theme: syntaxTheme) }
         context.coordinator.navigate(navigation)
-    }
-
-    private static func gutterWidth(_ side: CodeDiffSide?) -> CGFloat {
-        side == nil ? 118 : 70
     }
 
     @MainActor public final class Coordinator {
@@ -123,6 +122,12 @@ public struct CodeEditor: NSViewRepresentable {
         private var relocating = false
         private var latestRequestedID: UUID?
         private var syntaxTheme = EditorSyntaxTheme.standard
+        private var typography = EditorTypography.standard
+        private var requestedSoftWrap = false
+        private var activeSoftWrap = false
+        private var findHighlights: EditorFindHighlights?
+        private var lastFindScrollRevision: UUID?
+        fileprivate var selectionChanged: (@MainActor @Sendable (EditorSelectionContext?) -> Void)?
         fileprivate var readingSession: EditorReadingSession?
         private let displayOwner = UUID()
         fileprivate var onDisplayChange: (@MainActor (UUID, UUID?) -> Void)?
@@ -137,6 +142,7 @@ public struct CodeEditor: NSViewRepresentable {
         private let signposter = OSSignposter(subsystem: "app.loffo", category: "Editor")
         private var observer: NSObjectProtocol?
         private var resizeObserver: NSObjectProtocol?
+        private var selectionObserver: NSObjectProtocol?
 
         init(
             processingAdmission: WorkAdmission = WorkAdmission(),
@@ -162,9 +168,25 @@ public struct CodeEditor: NSViewRepresentable {
             textView = text
             scrollView = scroll
             self.ruler = ruler
+            text.selectionContextProvider = { [weak self] clickedPoint in
+                self?.buildSelectionContext(clickedPoint: clickedPoint)
+            }
+            text.lineClickContextProvider = { [weak self] clickedPoint in
+                self?.buildLineClickContext(clickedPoint: clickedPoint)
+            }
             text.selectionEnded = { [weak self] in
                 self?.drain()
                 self?.applyNavigationIfReady()
+                self?.publishSelectionContext()
+            }
+            surface.onAppearanceChanged = { [weak self] in
+                guard let self else { return }
+                self.decoratedRange = nil
+                self.decorate()
+                self.textView?.needsDisplay = true
+            }
+            surface.onViewportWidthChanged = { [weak self] width in
+                self?.syncWrappedContainerWidth(width)
             }
             scroll.contentView.postsBoundsChangedNotifications = true
             scroll.contentView.postsFrameChangedNotifications = true
@@ -187,9 +209,451 @@ public struct CodeEditor: NSViewRepresentable {
                 forName: NSView.frameDidChangeNotification,
                 object: scroll.contentView, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.decorate() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.activeSoftWrap {
+                        self.syncWrappedContainerWidth(scroll.contentView.bounds.width)
+                    }
+                    self.decorate()
+                    self.ruler?.needsDisplay = true
+                    self.surface?.needsDisplay = true
+                }
+            }
+            selectionObserver = NotificationCenter.default.addObserver(
+                forName: NSTextView.didChangeSelectionNotification,
+                object: text, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.replacingText else { return }
+                    self.publishSelectionContext()
+                }
             }
         }
+
+        fileprivate func updateDisplayPreferences(
+            fontSize: CGFloat, softWrap: Bool, annotatedLines: Set<Int>,
+            findHighlights incomingFind: EditorFindHighlights?
+        ) {
+            let nextMetrics = EditorTypography.metrics(forSize: fontSize)
+            let metricsChanged = nextMetrics != typography
+            let wrapRequestedChanged = requestedSoftWrap != softWrap
+            requestedSoftWrap = softWrap
+            let effectiveWrap = softWrap && lineStarts.count <= CodeEditor.softWrapMaximumLines
+            let wrapModeChanged = effectiveWrap != activeSoftWrap
+            let preservedTopRow =
+                (metricsChanged || wrapModeChanged)
+                ? topVisibleLogicalRow(using: typography.lineHeight) : nil
+
+            if metricsChanged {
+                typography = nextMetrics
+                surface?.typography = nextMetrics
+                if let current {
+                    surface?.gutterWidth = nextMetrics.gutterWidth(
+                        isDiff: current.diff != nil || current.rows != nil, diffSide: diffSide != nil)
+                }
+            }
+
+            if ruler?.annotatedLines != annotatedLines {
+                ruler?.annotatedLines = annotatedLines
+                ruler?.needsDisplay = true
+            }
+
+            if wrapModeChanged || wrapRequestedChanged {
+                applySoftWrapMode(effectiveWrap)
+            }
+
+            let findChanged = findHighlights != incomingFind
+            findHighlights = incomingFind
+            if metricsChanged {
+                applyParagraphMetricsToStorage()
+            }
+            if let preservedTopRow, preservedTopRow > 0 {
+                scrollToLogicalRow(preservedTopRow)
+            }
+            if metricsChanged || findChanged || wrapModeChanged {
+                decoratedRange = nil
+                decorate()
+                textView?.needsDisplay = true
+                ruler?.needsDisplay = true
+                surface?.needsDisplay = true
+            }
+            if let incomingFind,
+                let sideFind = incomingFind.resolved(for: diffSide),
+                sideFind.activeIndex != nil,
+                sideFind.scrollRevision != lastFindScrollRevision
+            {
+                scrollToActiveFindMatch(incomingFind)
+            }
+        }
+
+        private func topVisibleLogicalRow(using lineHeight: CGFloat) -> Int? {
+            guard current != nil, let text = textView, let scroll = scrollView, !lineStarts.isEmpty
+            else { return nil }
+            let scrollY = scroll.contentView.bounds.minY
+            guard scrollY > 1 else { return 0 }
+            if activeSoftWrap, let wrapped = surface?.visibleWrappedRows() {
+                if let firstVisible = wrapped.first(where: { $0.minY + $0.height > 2 }) {
+                    return min(max(0, firstVisible.index), lineStarts.count - 1)
+                }
+            }
+            let step = max(1, lineHeight)
+            let row = Int(max(0, scrollY - text.textContainerInset.height) / step)
+            return min(max(0, row), lineStarts.count - 1)
+        }
+
+        private func captureScrollAnchor(scrollY: Double) -> ScrollAnchor {
+            if activeSoftWrap, let wrapped = surface?.visibleWrappedRows(),
+                let firstVisible = wrapped.first(where: { $0.minY + $0.height > 2 })
+            {
+                let intra = max(0, -Double(firstVisible.minY))
+                return ScrollAnchor.captureWrapped(
+                    line: firstVisible.index, lineStarts: lineStarts, intraLine: intra)
+            }
+            return ScrollAnchor.capture(
+                lineStarts: lineStarts, y: scrollY, lineHeight: Double(typography.lineHeight))
+        }
+
+        private func scrollToLogicalRow(_ row: Int, intraLineOffset: CGFloat = 0) {
+            guard let text = textView, let scroll = scrollView, !lineStarts.isEmpty else { return }
+            let clamped = min(max(0, row), lineStarts.count - 1)
+            if activeSoftWrap,
+                let manager = text.textLayoutManager,
+                let content = manager.textContentManager,
+                let location = content.location(
+                    content.documentRange.location, offsetBy: lineStarts[clamped])
+            {
+                let end = content.location(location, offsetBy: 1) ?? content.documentRange.endLocation
+                if let range = NSTextRange(location: location, end: end) {
+                    manager.ensureLayout(for: range)
+                }
+                var targetY: CGFloat?
+                manager.enumerateTextLayoutFragments(from: location, options: [.ensuresLayout]) { fragment in
+                    targetY = fragment.layoutFragmentFrame.minY + text.textContainerInset.height
+                    return false
+                }
+                if let targetY {
+                    EditorSurface.scrollDocument(
+                        in: scroll,
+                        to: NSPoint(
+                            x: 0,
+                            y: max(0, targetY - text.textContainerInset.height + max(0, intraLineOffset))))
+                }
+            } else {
+                var origin = scroll.contentView.bounds.origin
+                origin.y = max(0, CGFloat(clamped) * typography.lineHeight + max(0, intraLineOffset))
+                EditorSurface.scrollDocument(in: scroll, to: origin)
+            }
+        }
+
+        private func applySoftWrapMode(_ enabled: Bool) {
+            guard activeSoftWrap != enabled, let text = textView, let scroll = scrollView else { return }
+            activeSoftWrap = enabled
+            text.wrapsLines = enabled
+            surface?.wrapsLines = enabled
+            if enabled {
+                let width = max(120, scroll.contentView.bounds.width)
+                scroll.hasHorizontalScroller = false
+                text.isHorizontallyResizable = false
+                text.isVerticallyResizable = true
+                text.minSize = NSSize(width: width, height: 0)
+                text.maxSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+                text.setFrameSize(NSSize(width: width, height: text.frame.height))
+                text.textContainer?.widthTracksTextView = true
+                text.textContainer?.lineBreakMode = .byWordWrapping
+                text.textContainer?.containerSize = NSSize(
+                    width: max(40, width - 2 * text.textContainerInset.width),
+                    height: .greatestFiniteMagnitude)
+                var origin = scroll.contentView.bounds.origin
+                origin.x = 0
+                EditorSurface.scrollDocument(in: scroll, to: origin)
+                text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            } else {
+                scroll.hasHorizontalScroller = true
+                text.isHorizontallyResizable = true
+                text.isVerticallyResizable = false
+                text.minSize = NSSize(width: 0, height: 0)
+                text.maxSize = NSSize(
+                    width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+                text.textContainer?.widthTracksTextView = false
+                text.textContainer?.lineBreakMode = .byClipping
+                text.textContainer?.containerSize = text.maxSize
+                surface?.updateDocumentHeight()
+                relocatedLine = nil
+                relocateViewport()
+            }
+            decoratedRange = nil
+            decorate()
+            text.needsDisplay = true
+            ruler?.needsDisplay = true
+            surface?.needsDisplay = true
+        }
+
+        private func syncWrappedContainerWidth(_ clipWidth: CGFloat) {
+            guard activeSoftWrap, let text = textView else { return }
+            let width = max(120, clipWidth)
+            guard abs(text.frame.width - width) > 0.5 else { return }
+            text.minSize = NSSize(width: width, height: 0)
+            text.maxSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+            text.setFrameSize(NSSize(width: width, height: text.frame.height))
+            text.textContainer?.containerSize = NSSize(
+                width: max(40, width - 2 * text.textContainerInset.width),
+                height: .greatestFiniteMagnitude)
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            decoratedRange = nil
+        }
+
+        private func applyParagraphMetricsToStorage() {
+            guard let text = textView, let storage = text.textStorage, storage.length > 0 else { return }
+            replacingText = true
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = typography.lineHeight
+            paragraph.maximumLineHeight = typography.lineHeight
+            storage.beginEditing()
+            storage.addAttribute(
+                .paragraphStyle, value: paragraph, range: NSRange(location: 0, length: storage.length))
+            storage.addAttribute(
+                .font, value: typography.code, range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+            replacingText = false
+            surface?.updateDocumentHeight()
+            relocatedLine = nil
+            relocateViewport()
+        }
+
+        private func scrollToActiveFindMatch(_ highlights: EditorFindHighlights) {
+            guard let current,
+                (current.readingContentID ?? current.id) == highlights.contentID,
+                let sideHighlights = highlights.resolved(for: diffSide),
+                let index = sideHighlights.activeIndex,
+                sideHighlights.matches.indices.contains(index),
+                let text = textView, let scroll = scrollView,
+                let storage = text.textStorage
+            else { return }
+            lastFindScrollRevision = sideHighlights.scrollRevision
+            let match = sideHighlights.matches[index]
+            guard match.location >= 0, NSMaxRange(match) <= storage.length else { return }
+            text.setSelectedRange(match)
+            let row = EditorSurface.rowIndex(forUTF16Offset: match.location, lineStarts: lineStarts)
+            let clip = scroll.contentView.bounds
+            if activeSoftWrap, let manager = text.textLayoutManager, let content = manager.textContentManager,
+                let loc = content.location(content.documentRange.location, offsetBy: match.location),
+                let endLoc = content.location(loc, offsetBy: max(1, match.length)),
+                let textRange = NSTextRange(location: loc, end: endLoc)
+            {
+                manager.ensureLayout(for: textRange)
+                var targetY: CGFloat?
+                manager.enumerateTextLayoutFragments(from: loc, options: [.ensuresLayout]) { fragment in
+                    targetY = fragment.layoutFragmentFrame.minY + text.textContainerInset.height
+                    return false
+                }
+                if let y = targetY {
+                    var origin = clip.origin
+                    if y < clip.minY + typography.lineHeight || y > clip.maxY - typography.lineHeight * 2 {
+                        origin.y = max(0, y - clip.height * 0.35)
+                        EditorSurface.scrollDocument(in: scroll, to: origin)
+                    }
+                }
+            } else {
+                let rowY = CGFloat(row) * typography.lineHeight
+                var origin = clip.origin
+                if rowY < clip.minY + typography.lineHeight
+                    || rowY + typography.lineHeight > clip.maxY - typography.lineHeight
+                {
+                    origin.y = max(0, rowY - clip.height * 0.35)
+                }
+                let columnChars = max(0, match.location - lineStarts[row])
+                let charAdvance = typography.fontSize * 0.602
+                let approxX = text.textContainerInset.width + CGFloat(columnChars) * charAdvance
+                let approxEnd = approxX + CGFloat(max(1, match.length)) * charAdvance
+                if approxEnd > clip.maxX - 32 || approxX < clip.minX + 16 {
+                    origin.x = max(0, approxX - 64)
+                }
+                if origin != clip.origin {
+                    EditorSurface.scrollDocument(in: scroll, to: origin)
+                }
+            }
+            decoratedRange = nil
+            decorate()
+            text.needsDisplay = true
+            ruler?.needsDisplay = true
+            surface?.needsDisplay = true
+        }
+
+        private func buildSelectionContext(clickedPoint: NSPoint?) -> EditorSelectionContext? {
+            guard let text = textView, let storage = text.textStorage, let current, !lineStarts.isEmpty
+            else { return nil }
+            var range = text.selectedRange()
+            if range.length == 0, let clickedPoint {
+                let row: Int
+                if activeSoftWrap {
+                    let hitOffset = min(
+                        max(0, text.characterIndexForInsertion(at: clickedPoint)), storage.length)
+                    row = EditorSurface.rowIndex(forUTF16Offset: hitOffset, lineStarts: lineStarts)
+                } else {
+                    row = min(
+                        max(
+                            0,
+                            Int((clickedPoint.y - text.textContainerInset.height) / typography.lineHeight)
+                        ),
+                        lineStarts.count - 1)
+                }
+                let start = lineStarts[row]
+                let end = row + 1 < lineStarts.count ? lineStarts[row + 1] : storage.length
+                range = NSRange(location: start, length: max(0, end - start))
+            } else if range.length == 0 {
+                let row = EditorSurface.rowIndex(
+                    forUTF16Offset: min(max(0, range.location), storage.length),
+                    lineStarts: lineStarts)
+                let start = lineStarts[row]
+                let end = row + 1 < lineStarts.count ? lineStarts[row + 1] : storage.length
+                range = NSRange(location: start, length: max(0, end - start))
+            }
+            guard range.location != NSNotFound, range.location <= storage.length else { return nil }
+            let clampedEnd = min(storage.length, NSMaxRange(range))
+            let startRow = EditorSurface.rowIndex(forUTF16Offset: range.location, lineStarts: lineStarts)
+            let endOffset = clampedEnd > range.location ? clampedEnd - 1 : range.location
+            var endRow = EditorSurface.rowIndex(forUTF16Offset: endOffset, lineStarts: lineStarts)
+            if clampedEnd > range.location,
+                endRow > startRow,
+                lineStarts[endRow] == clampedEnd
+            {
+                endRow -= 1
+            }
+
+            let isDiff = current.diff != nil || current.rows != nil
+            let startLineNum = logicalLineNumber(forDisplayRow: startRow, fallback: startRow + 1)
+            let endLineNum = logicalLineNumber(forDisplayRow: endRow, fallback: endRow + 1)
+
+            let snippet: String
+            var allRemovedInUnified = false
+            if let rows = current.rows {
+                var linesOut: [String] = []
+                var sawCodeLine = false
+                var onlyRemoved = true
+                for idx in startRow...min(endRow, rows.count - 1) {
+                    if let heading = rows[idx].heading {
+                        linesOut.append(heading)
+                    } else if let diffLine = rows[idx].line {
+                        sawCodeLine = true
+                        if diffLine.kind != .removed { onlyRemoved = false }
+                        let prefix: String =
+                            switch diffLine.kind {
+                            case .added: "+ "
+                            case .removed: "- "
+                            case .context: "  "
+                            }
+                        let body =
+                            diffLine.text.last?.isNewline == true
+                            ? String(diffLine.text.dropLast()) : diffLine.text
+                        linesOut.append(isDiff && diffSide == nil ? prefix + body : body)
+                    }
+                }
+                allRemovedInUnified = diffSide == nil && sawCodeLine && onlyRemoved
+                snippet = linesOut.joined(separator: "\n")
+            } else {
+                let fullStart = lineStarts[startRow]
+                let fullEnd = endRow + 1 < lineStarts.count ? lineStarts[endRow + 1] : storage.length
+                var raw = storage.mutableString.substring(
+                    with: NSRange(location: fullStart, length: max(0, fullEnd - fullStart)))
+                if raw.last?.isNewline == true { raw.removeLast() }
+                snippet = raw
+            }
+
+            return EditorSelectionContext(
+                startLine: min(startLineNum, endLineNum),
+                endLine: max(startLineNum, endLineNum),
+                selectedText: snippet,
+                isDiff: isDiff,
+                diffSide: diffSide,
+                preferBefore: diffSide == .before || allRemovedInUnified)
+        }
+
+        private func buildLineClickContext(clickedPoint: NSPoint) -> EditorLineClickHit? {
+            guard let text = textView, let storage = text.textStorage, !lineStarts.isEmpty else {
+                return nil
+            }
+            let total = storage.length
+            guard total > 0 else { return nil }
+            let hitIndex = min(max(0, text.characterIndexForInsertion(at: clickedPoint)), total)
+            let row = EditorSurface.rowIndex(forUTF16Offset: hitIndex, lineStarts: lineStarts)
+            if let rows = current?.rows, rows.indices.contains(row), rows[row].heading != nil {
+                return nil
+            }
+            let start = lineStarts[row]
+            let end = row + 1 < lineStarts.count ? lineStarts[row + 1] : total
+            var raw = storage.mutableString.substring(
+                with: NSRange(location: start, length: max(0, end - start)))
+            if raw.last?.isNewline == true { raw.removeLast() }
+            let rawCol = min(max(0, hitIndex - start), (raw as NSString).length)
+
+            var codeText = raw
+            var codeCol = rawCol
+            var docPrefixOffset = 0
+            // Unified diff text storage prepends a 2-unit gutter marker (`"+ "`, `"- "`, `"  "`).
+            if current?.rows != nil, diffSide == nil,
+                raw.hasPrefix("+ ") || raw.hasPrefix("- ") || raw.hasPrefix("  ")
+            {
+                codeText = String(raw.dropFirst(2))
+                codeCol = max(0, rawCol - 2)
+                docPrefixOffset = 2
+            }
+
+            let lineNum = logicalLineNumber(forDisplayRow: row, fallback: row + 1)
+            let tokenRange = Self.clickableTokenRange(in: codeText, columnUTF16: codeCol).map {
+                NSRange(location: start + docPrefixOffset + $0.location, length: $0.length)
+            }
+            return EditorLineClickHit(
+                lineNumber: lineNum,
+                lineText: codeText,
+                columnUTF16: codeCol,
+                tokenDocumentRange: tokenRange)
+        }
+
+        private static func clickableTokenRange(in line: String, columnUTF16: Int) -> NSRange? {
+            let ns = line as NSString
+            let len = ns.length
+            guard len > 0 else { return nil }
+            let col = min(max(0, columnUTF16), len - 1)
+            func isClickableUnit(_ u: unichar) -> Bool {
+                if u <= 0x20 { return false }
+                let delimiters: Set<unichar> = [
+                    0x22, 0x27, 0x60, 0x28, 0x29, 0x5B, 0x5D, 0x7B, 0x7D,
+                    0x3C, 0x3E, 0x2C, 0x3B, 0x3D, 0x2B, 0x2A, 0x21, 0x3F, 0x7C, 0x26,
+                ]
+                return !delimiters.contains(u)
+            }
+            guard isClickableUnit(ns.character(at: col)) else { return nil }
+            var left = col
+            while left > 0, isClickableUnit(ns.character(at: left - 1)) { left -= 1 }
+            var right = col + 1
+            while right < len, isClickableUnit(ns.character(at: right)) { right += 1 }
+            let width = right - left
+            guard width >= 2, width <= 200 else { return nil }
+            return NSRange(location: left, length: width)
+        }
+
+        private func logicalLineNumber(forDisplayRow row: Int, fallback: Int) -> Int {
+            if let rows = current?.rows, rows.indices.contains(row), let line = rows[row].line {
+                if diffSide == .before { return line.oldNumber ?? line.newNumber ?? fallback }
+                return line.newNumber ?? line.oldNumber ?? fallback
+            }
+            if let lines = current?.diff?.lines, lines.indices.contains(row) {
+                let line = lines[row]
+                if diffSide == .before { return line.oldNumber ?? line.newNumber ?? fallback }
+                return line.newNumber ?? line.oldNumber ?? fallback
+            }
+            return fallback
+        }
+
+        private func publishSelectionContext() {
+            guard let selectionChanged else { return }
+            guard let text = textView, text.selectedRange().length > 0 else {
+                selectionChanged(nil)
+                return
+            }
+            selectionChanged(buildSelectionContext(clickedPoint: nil))
+        }
+
         fileprivate func link(diffSide: CodeDiffSide?, viewportLink: LinkedEditorViewport?) {
             guard self.diffSide != diffSide || self.viewportLink !== viewportLink else { return }
             self.diffSide = diffSide
@@ -213,11 +677,36 @@ public struct CodeEditor: NSViewRepresentable {
             pendingNavigation = nil
             guard request.id != lastNavigation else { return }
             lastNavigation = request.id
-            var origin = scrollView.contentView.bounds.origin
-            origin.y = CGFloat(min(request.line, lineStarts.count - 1)) * LoffoMetrics.line
-            EditorSurface.scrollDocument(in: scrollView, to: origin)
+            let targetRow = request.resolvedDisplayRow(in: current)
+            let clampedRow = min(max(0, targetRow), max(0, lineStarts.count - 1))
+            if activeSoftWrap,
+                let manager = textView.textLayoutManager,
+                let content = manager.textContentManager,
+                let location = content.location(
+                    content.documentRange.location, offsetBy: lineStarts[clampedRow])
+            {
+                let end = content.location(location, offsetBy: 1) ?? content.documentRange.endLocation
+                if let range = NSTextRange(location: location, end: end) {
+                    manager.ensureLayout(for: range)
+                }
+                var targetY: CGFloat?
+                manager.enumerateTextLayoutFragments(from: location, options: [.ensuresLayout]) { fragment in
+                    targetY = fragment.layoutFragmentFrame.minY + textView.textContainerInset.height
+                    return false
+                }
+                if let targetY {
+                    var origin = scrollView.contentView.bounds.origin
+                    origin.y = max(0, targetY - 8)
+                    EditorSurface.scrollDocument(in: scrollView, to: origin)
+                }
+            } else {
+                var origin = scrollView.contentView.bounds.origin
+                origin.y = CGFloat(clampedRow) * typography.lineHeight
+                EditorSurface.scrollDocument(in: scrollView, to: origin)
+            }
             textView.needsDisplay = true
             ruler?.needsDisplay = true
+            surface?.needsDisplay = true
         }
         func submit(_ value: CodePresentation, theme: EditorSyntaxTheme) {
             if syntaxTheme != theme {
@@ -251,6 +740,8 @@ public struct CodeEditor: NSViewRepresentable {
             let old = current?.text ?? ""
             let previousStarts = lineStarts
             let scrollY = Double(scrollView?.contentView.bounds.minY ?? 0)
+            let capturedAnchor = captureScrollAnchor(scrollY: scrollY)
+            let lineHeight = Double(typography.lineHeight)
             let cost = max(64 * 1_024, next.estimatedCacheBytes)
             preparationTask = Task { [weak self, processingAdmission, contentIndexCache, diffSide] in
                 do {
@@ -267,7 +758,8 @@ public struct CodeEditor: NSViewRepresentable {
                             restoration = try await processingAdmission.run(
                                 memory: .bytes(cost), urgency: .interactive
                             ) {
-                                try savedPosition.mapped(to: next, lineStarts: index.lineStarts)
+                                try savedPosition.mapped(
+                                    to: next, lineStarts: index.lineStarts, lineHeight: lineHeight)
                             }
                         } else {
                             restoration = nil
@@ -282,7 +774,8 @@ public struct CodeEditor: NSViewRepresentable {
                             memory: .bytes(cost), urgency: .interactive
                         ) {
                             let patch = sameReadingContent ? nil : try TextPatch.between(old, next.text)
-                            let position = try savedPosition?.mapped(to: next, lineStarts: index.lineStarts)
+                            let position = try savedPosition?.mapped(
+                                to: next, lineStarts: index.lineStarts, lineHeight: lineHeight)
                             return (patch, position)
                         }
                     }
@@ -298,10 +791,13 @@ public struct CodeEditor: NSViewRepresentable {
                         return
                     }
                     if let patch {
-                        let anchor = ScrollAnchor.capture(lineStarts: previousStarts, y: scrollY)
                         self.apply(
                             next, patch: patch,
-                            restoredY: anchor.restoredY(lineStarts: index.lineStarts, patch: patch),
+                            restoredLine: capturedAnchor.restoredLine(
+                                lineStarts: index.lineStarts, patch: patch),
+                            restoredIntraLine: capturedAnchor.intraLine,
+                            restoredY: capturedAnchor.restoredY(
+                                lineStarts: index.lineStarts, patch: patch, lineHeight: lineHeight),
                             capturedY: scrollY, starts: index.lineStarts, index: index.syntax,
                             restoration: restoredPosition)
                     } else {
@@ -328,6 +824,13 @@ public struct CodeEditor: NSViewRepresentable {
                             hadFocus: savedPosition?.hadFocus ?? false)
                     }
                     self.applyNavigationIfReady()
+                    if let highlights = self.findHighlights,
+                        let sideFind = highlights.resolved(for: self.diffSide),
+                        sideFind.activeIndex != nil,
+                        sideFind.scrollRevision != self.lastFindScrollRevision
+                    {
+                        self.scrollToActiveFindMatch(highlights)
+                    }
                     self.finishPreparation(requestID)
                 } catch is CancellationError {
                     guard let self, self.preparationID == requestID else { return }
@@ -347,7 +850,9 @@ public struct CodeEditor: NSViewRepresentable {
             drain()
         }
         private func apply(
-            _ next: CodePresentation, patch: TextPatch, restoredY: Double, capturedY: Double, starts: [Int],
+            _ next: CodePresentation, patch: TextPatch,
+            restoredLine: Int, restoredIntraLine: Double,
+            restoredY: Double, capturedY: Double, starts: [Int],
             index: SyntaxSpanIndex, restoration: EditorReadingSession.Restoration?
         ) {
             let interval = signposter.beginInterval("presentationApplied")
@@ -355,34 +860,42 @@ public struct CodeEditor: NSViewRepresentable {
             guard let text = textView, let storage = text.textStorage else { return }
             let selection = text.selectedRange()
             var scroll = scrollView?.contentView.bounds.origin ?? .zero
+            let shouldRestoreScroll = abs(Double(scroll.y) - capturedY) < 0.5
             // If the user scrolled while a patch was computed, do not undo that input.
-            if abs(Double(scroll.y) - capturedY) < 0.5 {
+            if shouldRestoreScroll {
                 scroll.y = restoration?.origin.y ?? CGFloat(restoredY)
             }
             // Establish the document extent before changing the text storage. Otherwise TextKit
             // may lay out every paragraph while the document still has its old viewport-sized frame.
             replacingText = true
+            let shouldWrap = requestedSoftWrap && starts.count <= CodeEditor.softWrapMaximumLines
+            if shouldWrap != activeSoftWrap {
+                applySoftWrapMode(shouldWrap)
+            }
             ruler?.lineCount = starts.count
+            surface?.lineStarts = starts
             surface?.updateDocumentHeight()
             storage.beginEditing()
             let changesText = patch.range.length > 0 || !patch.replacement.isEmpty
             if changesText { storage.replaceCharacters(in: patch.range, with: patch.replacement) }
             let paragraph = NSMutableParagraphStyle()
-            paragraph.minimumLineHeight = LoffoMetrics.line
-            paragraph.maximumLineHeight = LoffoMetrics.line
+            paragraph.minimumLineHeight = typography.lineHeight
+            paragraph.maximumLineHeight = typography.lineHeight
             if changesText {
                 storage.setAttributes(
                     [
-                        .font: EditorTypography.code,
-                        .foregroundColor: NSColor(syntaxTheme.foreground),
+                        .font: typography.code,
+                        .foregroundColor: syntaxTheme.nsForeground,
                         .paragraphStyle: paragraph,
                     ], range: NSRange(location: patch.range.location, length: patch.replacementUTF16Length))
             }
             text.diffDisplay = next.rows.map { (rows: $0, lineStarts: starts) }
-            let modeChanged = (current?.diff == nil) != (next.diff == nil)
-            surface?.gutterWidth = diffSide == nil ? (next.diff == nil ? 48 : 118) : 70
+            let isDiffMode = next.diff != nil || next.rows != nil
+            let modeChanged = ((current?.diff != nil || current?.rows != nil) != isDiffMode)
+            surface?.gutterWidth = typography.gutterWidth(isDiff: isDiffMode, diffSide: diffSide != nil)
             surface?.diffSide = diffSide
             if let restoration { scroll.x = restoration.origin.x } else if modeChanged { scroll.x = 0 }
+            if activeSoftWrap { scroll.x = 0 }
             storage.endEditing()
             current = next
             syntaxIndex = index
@@ -404,13 +917,24 @@ public struct CodeEditor: NSViewRepresentable {
             {
                 window.makeFirstResponder(text)
             }
-            if restoration != nil {
+            if restoration != nil || activeSoftWrap {
                 // Resolve the new gutter and clip dimensions before TextKit estimates the restored fragment.
                 surface?.needsLayout = true
                 surface?.layoutSubtreeIfNeeded()
+                if activeSoftWrap, let scrollView {
+                    syncWrappedContainerWidth(scrollView.contentView.bounds.width)
+                }
                 text.textLayoutManager?.textViewportLayoutController.layoutViewport()
             }
-            if let scrollView { EditorSurface.scrollDocument(in: scrollView, to: scroll) }
+            if let scrollView {
+                if activeSoftWrap && shouldRestoreScroll {
+                    let targetRow = restoration?.line ?? restoredLine
+                    let targetIntra = restoration?.intraLine ?? restoredIntraLine
+                    scrollToLogicalRow(targetRow, intraLineOffset: CGFloat(targetIntra))
+                } else {
+                    EditorSurface.scrollDocument(in: scrollView, to: scroll)
+                }
+            }
             ruler?.needsDisplay = true
             surface?.needsDisplay = true
             relocateViewport()
@@ -418,14 +942,15 @@ public struct CodeEditor: NSViewRepresentable {
             decorate()
         }
         private func relocateViewport() {
-            guard !relocating, let text = textView, let scroll = scrollView,
+            guard !activeSoftWrap, !relocating, let text = textView, let scroll = scrollView,
                 let manager = text.textLayoutManager, let content = manager.textContentManager
             else { return }
+            let step = max(1, typography.lineHeight)
             let line = min(
                 lineStarts.count - 1,
                 max(
                     0,
-                    Int((scroll.contentView.bounds.minY - text.textContainerInset.height) / LoffoMetrics.line)
+                    Int((scroll.contentView.bounds.minY - text.textContainerInset.height) / step)
                 ))
             guard relocatedLine != line else { return }
             guard let location = content.location(content.documentRange.location, offsetBy: lineStarts[line])
@@ -439,16 +964,35 @@ public struct CodeEditor: NSViewRepresentable {
             guard !decorating, !replacingText else { return }
             decorating = true
             defer { decorating = false }
-            guard let text = textView, current != nil, let scroll = scrollView,
+            guard let text = textView, let current, let scroll = scrollView,
                 let storage = text.textStorage
             else { return }
-            // The clip can resize before TextKit updates viewportRange. Fixed-height line starts
-            // describe the new visible area immediately, including partially visible edge lines.
-            let bounds = scroll.contentView.bounds
-            let top = max(0, bounds.minY - text.textContainerInset.height)
-            let bottom = max(0, bounds.maxY - text.textContainerInset.height)
-            let first = min(lineStarts.count - 1, Int(top / LoffoMetrics.line))
-            let next = min(lineStarts.count, Int(bottom / LoffoMetrics.line) + 2)
+            let first: Int
+            let next: Int
+            if activeSoftWrap,
+                let manager = text.textLayoutManager,
+                let content = manager.textContentManager,
+                let viewportRange = manager.textViewportLayoutController.viewportRange
+            {
+                let startOff = max(
+                    0, content.offset(from: content.documentRange.location, to: viewportRange.location))
+                let endOff = max(
+                    startOff,
+                    content.offset(from: content.documentRange.location, to: viewportRange.endLocation))
+                first = max(0, EditorSurface.rowIndex(forUTF16Offset: startOff, lineStarts: lineStarts) - 2)
+                next = min(
+                    lineStarts.count,
+                    EditorSurface.rowIndex(forUTF16Offset: endOff, lineStarts: lineStarts) + 4)
+            } else {
+                // The clip can resize before TextKit updates viewportRange. Fixed-height line starts
+                // describe the new visible area immediately, including partially visible edge lines.
+                let step = max(1, typography.lineHeight)
+                let bounds = scroll.contentView.bounds
+                let top = max(0, bounds.minY - text.textContainerInset.height)
+                let bottom = max(0, bounds.maxY - text.textContainerInset.height)
+                first = min(lineStarts.count - 1, Int(top / step))
+                next = min(lineStarts.count, Int(bottom / step) + 2)
+            }
             let start = lineStarts[first]
             let end = next < lineStarts.count ? lineStarts[next] : storage.length
             let lower = min(max(0, start), storage.length)
@@ -472,16 +1016,84 @@ public struct CodeEditor: NSViewRepresentable {
                     }
                 }
             }
+            let contentID = current.readingContentID ?? current.id
+            let activeFind =
+                findHighlights?.contentID == contentID
+                ? findHighlights?.resolved(for: diffSide) : nil
             storage.beginEditing()
             for range in dirty where range.length > 0 {
-                storage.addAttribute(.font, value: EditorTypography.code, range: range)
-                storage.addAttribute(.foregroundColor, value: NSColor(syntaxTheme.foreground), range: range)
+                storage.addAttribute(.font, value: typography.code, range: range)
+                storage.addAttribute(.foregroundColor, value: syntaxTheme.nsForeground, range: range)
+                storage.removeAttribute(.backgroundColor, range: range)
+
+                // 1. Word-level inline diff highlights (strictly within visible rows).
+                let startRow = EditorSurface.rowIndex(forUTF16Offset: range.location, lineStarts: lineStarts)
+                let endRow = min(
+                    lineStarts.count - 1,
+                    EditorSurface.rowIndex(
+                        forUTF16Offset: max(range.location, NSMaxRange(range) - 1), lineStarts: lineStarts))
+                if startRow <= endRow {
+                    for rowIdx in startRow...endRow {
+                        let resolvedLine =
+                            current.rows.flatMap { $0.indices.contains(rowIdx) ? $0[rowIdx].line : nil }
+                            ?? (current.diff.flatMap {
+                                $0.lines.indices.contains(rowIdx) ? $0.lines[rowIdx] : nil
+                            })
+                        guard let diffLine = resolvedLine,
+                            diffLine.kind != .context,
+                            !diffLine.inlineChanges.isEmpty
+                        else {
+                            continue
+                        }
+                        let rowStart = lineStarts[rowIdx]
+                        let wordColor = NSColor(
+                            diffLine.kind == .added
+                                ? LoffoPalette.addedWordBackground : LoffoPalette.removedWordBackground)
+                        for span in diffLine.inlineChanges where span.length > 0 {
+                            let docSpan = NSRange(location: rowStart + span.location, length: span.length)
+                            let intersection = NSIntersectionRange(docSpan, range)
+                            if intersection.length > 0, NSMaxRange(intersection) <= storage.length {
+                                storage.addAttribute(.backgroundColor, value: wordColor, range: intersection)
+                            }
+                        }
+                    }
+                }
+
+                // 2. Syntax foreground colors.
                 for span in syntaxIndex.intersecting(range, storageLength: storage.length) {
                     let intersection = NSIntersectionRange(span.range, range)
-                    let color = NSColor(syntaxTheme.color(for: span.kind))
+                    let color = syntaxTheme.nsColor(for: span.kind)
                     storage.addAttribute(.foregroundColor, value: color, range: intersection)
                     if span.kind == .comment {
-                        storage.addAttribute(.font, value: EditorTypography.comment, range: intersection)
+                        storage.addAttribute(.font, value: typography.comment, range: intersection)
+                    }
+                }
+
+                // 3. In-file Find match highlights (binary-searched to visible range).
+                if let activeFind, !activeFind.matches.isEmpty {
+                    let matches = activeFind.matches
+                    var low = 0
+                    var high = matches.count
+                    while low < high {
+                        let mid = low + (high - low) / 2
+                        if NSMaxRange(matches[mid]) <= range.location {
+                            low = mid + 1
+                        } else {
+                            high = mid
+                        }
+                    }
+                    var idx = low
+                    let normalFill = NSColor(LoffoPalette.findMatchBackground)
+                    let activeFill = NSColor(LoffoPalette.findActiveMatchBackground)
+                    while idx < matches.count, matches[idx].location < NSMaxRange(range) {
+                        let intersection = NSIntersectionRange(matches[idx], range)
+                        if intersection.length > 0, NSMaxRange(intersection) <= storage.length {
+                            let isActive = activeFind.activeIndex == idx
+                            storage.addAttribute(
+                                .backgroundColor, value: isActive ? activeFill : normalFill,
+                                range: intersection)
+                        }
+                        idx += 1
                     }
                 }
             }
@@ -523,6 +1135,7 @@ public struct CodeEditor: NSViewRepresentable {
             ruler?.lineCount = 0
             ruler?.displayRows = nil
             ruler?.diffLines = nil
+            surface?.lineStarts = [0]
             surface?.updateDocumentHeight()
             if let scrollView { EditorSurface.scrollDocument(in: scrollView, to: .zero) }
             replacingText = false
@@ -534,7 +1147,7 @@ public struct CodeEditor: NSViewRepresentable {
         func saveReadingPosition() {
             if let readingSession, let current, let textView, let scrollView {
                 let origin = scrollView.contentView.bounds.origin
-                let anchor = ScrollAnchor.capture(lineStarts: lineStarts, y: origin.y)
+                let anchor = captureScrollAnchor(scrollY: Double(origin.y))
                 let rows = current.rows
                 let hasSource =
                     rows.flatMap { $0.indices.contains(anchor.line) ? $0[anchor.line].line : nil } != nil
@@ -574,70 +1187,23 @@ public struct CodeEditor: NSViewRepresentable {
         func disconnect() {
             retirePresentation()
             surface?.scrollBehavior.detach()
+            surface?.onAppearanceChanged = nil
+            surface?.onViewportWidthChanged = nil
             if let observer { NotificationCenter.default.removeObserver(observer) }
             if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+            if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
             observer = nil
             resizeObserver = nil
+            selectionObserver = nil
+            textView?.clearCommandHoverAffordance()
             textView?.selectionEnded = nil
+            textView?.selectionContextProvider = nil
+            textView?.lineClickContextProvider = nil
+            textView?.onCommandClick = nil
             textView = nil
             scrollView = nil
             ruler = nil
             surface = nil
         }
-    }
-}
-
-@MainActor final class TrackingTextView: NSTextView {
-    // This surface is left-aligned, unwrapped, and has fixed insets and line height. AppKit's
-    // default origin lookup forces whole-document layout; the coordinator relocates the viewport
-    // explicitly as the fixed-height scroll position crosses line boundaries.
-    override var textContainerOrigin: NSPoint {
-        NSPoint(x: textContainerInset.width, y: textContainerInset.height)
-    }
-    private(set) var focusedWhenDetached = false
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { focusedWhenDetached = window?.firstResponder === self }
-        super.viewWillMove(toWindow: newWindow)
-    }
-
-    var afterVisibleDraw: (() -> Void)?
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard let notify = afterVisibleDraw, dirtyRect.intersects(visibleRect),
-            window?.isVisible == true, !isHiddenOrHasHiddenAncestor
-        else { return }
-        afterVisibleDraw = nil
-        notify()
-    }
-
-    var isTrackingSelection = false
-    var diffDisplay: (rows: [PresentedLine], lineStarts: [Int])?
-    override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string else { return super.writeSelection(to: pboard, type: type) }
-        let range = selectedRange()
-        guard range.length > 0, let textStorage, NSMaxRange(range) <= textStorage.length else { return false }
-        let copied: String
-        if let diffDisplay {
-            copied = UnifiedProjection.copy(
-                range: range, rows: diffDisplay.rows, lineStarts: diffDisplay.lineStarts)
-        } else {
-            copied = textStorage.mutableString.substring(with: range)
-        }
-        return pboard.setString(copied, forType: .string)
-    }
-    var onFocus: (@MainActor @Sendable () -> Void)?
-    override func becomeFirstResponder() -> Bool {
-        let focused = super.becomeFirstResponder()
-        if focused { onFocus?() }
-        return focused
-    }
-
-    var selectionEnded: (() -> Void)?
-    override func mouseDown(with event: NSEvent) {
-        onFocus?()
-        isTrackingSelection = true
-        super.mouseDown(with: event)
-        isTrackingSelection = false
-        selectionEnded?()
     }
 }

@@ -100,6 +100,7 @@ import LoffoDomain
     case none
     case loading(PreviewMediaKind)
     case image(ImagePreview)
+    case imageComparison(ImageComparisonPreview)
     case pdf(PDFPreview)
     case video(VideoPreviewPlayback)
     case unavailable(PreviewMediaKind, String)

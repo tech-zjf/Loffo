@@ -84,6 +84,17 @@ public actor TreeSyntax: SyntaxProviding {
         defer { signposter.endInterval("syntaxComputed", interval) }
         defer { if !retainingTree { discardTree() } }
         guard !Task.isCancelled else { return SyntaxHighlights(spans: [], isLimited: true) }
+        if let lexical = LexicalSyntax.Language.forFile(snapshot.url) {
+            discardTree()
+            let bytes = Array(snapshot.text.utf8)
+            let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+            let scanned = LexicalSyntax.scan(
+                bytes: bytes, language: lexical, spanLimit: Self.spanLimit, deadline: deadline)
+            guard let spans = Self.utf16Spans(in: snapshot.text, pending: scanned.spans) else {
+                return SyntaxHighlights(spans: [], isLimited: true)
+            }
+            return SyntaxHighlights(spans: spans, isLimited: scanned.isLimited)
+        }
         guard let grammar = SyntaxGrammar.forFile(snapshot.url) else {
             discardTree()
             return SyntaxHighlights(spans: [], isLimited: false)

@@ -20,7 +20,9 @@ struct StagingComparisonSurface: View {
             } description: {
                 Text(error)
             } actions: {
-                Button(L10n.text("Reload Changes")) { model.refreshFiles(immediate: true) }
+                LoffoActionButton(L10n.text("Reload Changes"), tone: .secondary) {
+                    model.refreshFiles(immediate: true)
+                }
             }
         } else if let presentation = session.presentation,
             let row = session.selection.flatMap({ session.rows.byID[$0] })
@@ -28,12 +30,15 @@ struct StagingComparisonSurface: View {
             if presentation.diff?.isCoarse == true { CoarseDiffNotice() }
             if split {
                 if presentation.sideBySide != nil {
+                    let titles = model.sideBySideColumnTitles
                     SideBySideDiffView(
                         presentation: presentation, navigation: session.navigation,
                         hunkCursor: session.cursor, accessibilityName: row.accessibilityName,
                         syntaxTheme: theme,
                         processingAdmission: model.processingAdmission,
                         editorContentIndexCache: model.editorContentIndexCache,
+                        beforeTitle: titles.before,
+                        afterTitle: titles.after,
                         beforeReading: before, afterReading: after)
                 } else {
                     ProgressView(L10n.text("Preparing side-by-side diff…"))

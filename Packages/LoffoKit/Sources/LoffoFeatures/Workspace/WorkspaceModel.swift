@@ -20,8 +20,8 @@ public enum ChangesIndicator: Equatable {
         return showsDiff ? repositoryChangesSession.listing : fileTreeSession.listing
     }
     var quickOpenRevision: UUID {
-        staging.active
-            ? staging.rows.searchableFiles.id : (showsDiff ? changedFilesRevision : fileTreeRevision)
+        if staging.active { return staging.rows.searchableFiles.id }
+        return showsDiff ? changedFilesRevision : fileTreeRevision
     }
     @Published public internal(set) var changesError: String?
     @Published public internal(set) var changesWarning: String?
@@ -65,7 +65,7 @@ public enum ChangesIndicator: Equatable {
     var historyRefreshRequested = false
     @Published var fileTree: FileTreeNode.Children = .empty
     @Published var fileTreeRevision = UUID()
-    @Published public internal(set) var branchLabel = L10n.text("Local folder")
+    @Published public internal(set) var branchLabel = "Local folder"
     let rootSession = WorkspaceRootSession()
     private var rootSessionObservation: AnyCancellable?
     var rootState: WorkspaceRootSession.State { rootSession.state }
@@ -90,27 +90,36 @@ public enum ChangesIndicator: Equatable {
     @Published public internal(set) var repositorySupportsChanges = false
     public var changesIndicator: ChangesIndicator {
         guard root != nil, repositorySupportsChanges || showsDiff else { return .hidden }
-        if changesError != nil || !monitoringAvailable { return .unavailable }
+        if changesError != nil || showsMonitoringUnavailableWarning { return .unavailable }
         if isRefreshingFiles { return .checking }
         guard changesRevision != nil else { return .unavailable }
         if changesWarning != nil { return .partial(changedFiles.count) }
         return changedFiles.isEmpty ? .clean : .count(changedFiles.count)
     }
     var cleanChangesTitle: String {
+        if checkpointSession.activeCheckpoint != nil {
+            return L10n.text("No changes since checkpoint")
+        }
         if changesRevision?.hasPrefix("unborn:") == true { return L10n.text("No files to review yet") }
         return L10n.text("No diff from the last commit")
     }
     /// The last complete nonempty count can stay visible while a newer scan is pending.
     /// It must never outlive an error or stand in for a successfully refreshed result.
     var previousChangesBadgeCount: Int? {
-        guard changesRevision != nil, changesError == nil, monitoringAvailable, !changedFiles.isEmpty
+        guard changesRevision != nil, changesError == nil, !showsMonitoringUnavailableWarning,
+            !changedFiles.isEmpty
         else { return nil }
         return changedFiles.count
     }
     public var syntaxLimited: Bool { presentation?.syntaxLimited ?? false }
     @Published public internal(set) var fileListingWarning: String?
     @Published public internal(set) var baselineLabel = "HEAD"
-    var displayedBaselineLabel: String? { baseline == nil ? nil : baselineLabel }
+    var displayedBaselineLabel: String? {
+        if let checkpointScope = checkpointSession.scopeDisplayLabel {
+            return checkpointScope
+        }
+        return baseline == nil ? nil : baselineLabel
+    }
     @Published public internal(set) var showsDiff = false
     @Published public internal(set) var navigation: CodeNavigation?
     @Published public internal(set) var hunkCursor = 0
@@ -119,11 +128,44 @@ public enum ChangesIndicator: Equatable {
     }
 
     public func isReviewed(_ path: String) -> Bool { repositoryChangesSession.isReviewed(path) }
+    public func changeKind(forPath path: String) -> FileChangeKind? {
+        repositoryChangesSession.file(atPath: path)?.changeKind
+    }
+    public var changesTriageCounts: [(category: ChangeTriageCategory, count: Int)] {
+        repositoryChangesSession.triageCounts
+    }
+
+    public var reviewedChangesCount: Int {
+        changedFiles.reduce(0) { $0 + (isReviewed($1.path) ? 1 : 0) }
+    }
     @Published public internal(set) var expandsContext = false
+    @Published public internal(set) var ignoresWhitespace = false
+    public var diffOptions: DiffOptions { DiffOptions(ignoreWhitespace: ignoresWhitespace) }
+    public let projectSearchSession: ProjectSearchSession
+    public let reviewNotesSession: ReviewNotesSession
+    public let checkpointSession: WorkingTreeCheckpointSession
+    public let recentProjects: RecentProjectsStore?
+    var latestRawGitChanges: FileListing?
+    var latestGitHeadRevision: String?
+    @Published public internal(set) var worktrees: [RepositoryWorktree] = []
+    @Published public internal(set) var isRefreshingWorktrees = false
+    @Published public var changesTriageFilter: ChangeTriageCategory? = nil
+    private var worktreeTask: Task<Void, Never>?
+    private var reviewNotesObservation: AnyCancellable?
+    private var checkpointObservation: AnyCancellable?
     @Published public internal(set) var isPreparingSideBySide = false
     @Published public internal(set) var sideBySidePreparationError: String?
     public internal(set) var sideBySideEnabled = false
     var displayedColumns: [CodeDiffSide?: (owner: UUID, presentation: UUID)] = [:]
+    var displayedImageComparisonRevision: String?
+
+    func markImageComparisonDisplayed(_ comparison: ImageComparisonPreview) {
+        let key =
+            "\(comparison.revision ?? "")|\(comparison.before?.sha256Hex ?? "nil")|\(comparison.after?.sha256Hex ?? "nil")"
+        guard displayedImageComparisonRevision != key else { return }
+        displayedImageComparisonRevision = key
+        objectWillChange.send()
+    }
 
     func columnDisplayChanged(_ side: CodeDiffSide?, owner: UUID, presentation id: UUID?) {
         if let id {
@@ -142,7 +184,13 @@ public enum ChangesIndicator: Equatable {
     var parkedPrimary = false
 
     var displayReadyForReview: Bool {
-        guard visible, !graphVisible(side: false), let presentation else { return false }
+        guard visible, !graphVisible(side: false) else { return false }
+        if case .imageComparison(let cmp) = filePreview {
+            let key =
+                "\(cmp.revision ?? "")|\(cmp.before?.sha256Hex ?? "nil")|\(cmp.after?.sha256Hex ?? "nil")"
+            return displayedImageComparisonRevision == key
+        }
+        guard let presentation else { return false }
         guard sideBySideEnabled else { return displayedColumns[nil]?.presentation == presentation.id }
         guard presentation.sideBySide != nil,
             !isPreparingSideBySide, sideBySidePreparationError == nil
@@ -201,8 +249,15 @@ public enum ChangesIndicator: Equatable {
         editorContentIndexCache: EditorContentIndexCache? = nil,
         outlineProjectionCache: OutlineProjectionCache? = nil,
         thumbnailDisplay: ThumbnailDisplayStore? = nil,
-        editorThemes: EditorThemeSettings? = nil
+        editorThemes: EditorThemeSettings? = nil,
+        recentProjects: RecentProjectsStore? = nil,
+        reviewNotesStore: ReviewNotesStore? = nil
     ) {
+        self.recentProjects = recentProjects
+        self.reviewNotesSession = ReviewNotesSession(store: reviewNotesStore)
+        self.checkpointSession = WorkingTreeCheckpointSession(
+            workspace: workspace, retainedBytes: retainedBytes)
+        self.projectSearchSession = ProjectSearchSession(searcher: workspace)
         self.staging = StagingSession(
             reader: workspace as? any WorkspaceStagingReading, diff: diff, admission: processingAdmission)
         self.fileObserver = observer
@@ -269,6 +324,12 @@ public enum ChangesIndicator: Equatable {
         self.rootSessionObservation = rootSession.didUpdate.sink { [weak self] in
             self?.objectWillChange.send()
         }
+        self.reviewNotesObservation = reviewNotesSession.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
+        }
+        self.checkpointObservation = checkpointSession.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
+        }
         for pane in [primaryPane, companionPane] {
             pane.didChange.sink { [weak self] in self?.objectWillChange.send() }
                 .store(in: &documentSessionObservations)
@@ -327,6 +388,8 @@ public enum ChangesIndicator: Equatable {
         let url = opened.url
         bindPreviewWorkspace(opened)
         guard rootSession.publishOpened(opened, for: epoch) else { return }
+        recentProjects?.record(url)
+        reviewNotesSession.bindWorkspace(canonicalPath: url.path)
         await traceWorkspaceStage("rootWatcherSetup") {
             await observationSession.observeWorkspace(url) { [weak self] change in
                 guard let self, self.projectEpoch == epoch else { return }
@@ -403,7 +466,7 @@ public enum ChangesIndicator: Equatable {
                 branch =
                     listing.usesGitIgnore
                     ? try await traceWorkspaceStage("branchLookup") { try await workspace.branch(in: url) }
-                    : L10n.text("Local folder")
+                    : "Local folder"
                 guard projectEpoch == epoch else { return }
                 if shouldRestartInitialListing(after: listingEpoch) { continue }
                 if metadataRoots.isEmpty, listing.usesGitIgnore {
@@ -436,6 +499,11 @@ public enum ChangesIndicator: Equatable {
             repositorySupportsChanges = listing.usesGitIgnore
             publishFileTree(fileIndex)
             fileListingWarning = warning(for: listing)
+            if listing.usesGitIgnore {
+                refreshWorktrees()
+            } else {
+                worktrees = []
+            }
             if listing.usesGitIgnore || showsDiff || needsFollowupListing {
                 if openSession.hasContentChanges(for: epoch) { workspace.invalidateRepositoryScans(in: url) }
                 enqueueListingRefresh(
@@ -477,7 +545,7 @@ public enum ChangesIndicator: Equatable {
         guard actual == expected else { throw failure }
     }
 
-    public func select(_ path: String) {
+    public func select(_ path: String, initialNavigation: CodeNavigation? = nil) {
         guard let root, let previewWorkspace else { return }
         do {
             _ = try WorkspaceRelativePath.components(of: path)
@@ -493,6 +561,9 @@ public enum ChangesIndicator: Equatable {
         supersedeWorker()
         comparisonSession.clearBaseline()
         documentSession.beginSelection(path)
+        if let initialNavigation {
+            documentSession.setNavigation(initialNavigation)
+        }
         resetFileHistory()
         if isFileHistoryPresented { refreshHistory(in: root, path: path) }
         error = nil
@@ -519,6 +590,7 @@ public enum ChangesIndicator: Equatable {
             root.appendingPathComponent(path),
             onChange: { [weak self] change in
                 guard let self, self.selected?.utf8.elementsEqual(path.utf8) == true else { return }
+                self.reviewNotesSession.markStale(forPath: path)
                 self.enqueueSelectedRefresh(reason: isPolicyPath ? .validate : .file(change))
             },
             onStatusChange: { [weak self] in
@@ -528,10 +600,23 @@ public enum ChangesIndicator: Equatable {
         updateMonitoringStatus()
     }
 
+    var showsMonitoringUnavailableWarning: Bool {
+        !monitoringAvailable
+            && !(observationSession.isRepositoryMonitoringAvailable
+                && observationSession.isSelectedFileStarting)
+    }
+
     func updateMonitoringStatus() {
+        let repoHealthy = observationSession.isRepositoryMonitoringAvailable
         monitoringAvailable = observationSession.isMonitoringAvailable
-        if !monitoringAvailable { repositoryChangesSession.invalidateReviews() }
-        if !monitoringAvailable && root != nil { scheduleMonitoringRetry() }
+        if !repoHealthy {
+            repositoryChangesSession.invalidateReviews()
+        } else if observationSession.isSelectedFileMonitoringFailed, let selected {
+            repositoryChangesSession.removeReview(for: selected)
+        }
+        if !monitoringAvailable && !observationSession.isSelectedFileStarting && root != nil {
+            scheduleMonitoringRetry()
+        }
     }
 
     func noteWorkspaceRootTemporarilyUnavailable() {
@@ -624,6 +709,61 @@ public enum ChangesIndicator: Equatable {
         }
     }
 
+    public func refreshWorktrees() {
+        worktreeTask?.cancel()
+        guard let root else {
+            worktrees = []
+            isRefreshingWorktrees = false
+            return
+        }
+        let reader = workspace
+        let epoch = projectEpoch
+        isRefreshingWorktrees = true
+        worktreeTask = Task { [weak self] in
+            do {
+                let discovered = try await reader.worktrees(in: root)
+                guard let self, !Task.isCancelled, self.projectEpoch == epoch else { return }
+                self.worktrees = discovered
+                self.isRefreshingWorktrees = false
+            } catch {
+                guard let self, !Task.isCancelled, self.projectEpoch == epoch else { return }
+                self.isRefreshingWorktrees = false
+            }
+        }
+    }
+
+    @discardableResult
+    public func selectNextUnreviewedChange() -> Bool {
+        guard !changedFiles.isEmpty else { return false }
+        let scoped: [ProjectFile]
+        if let filter = changesTriageFilter {
+            let matching = changedFiles.filter {
+                ChangeTriageCategory.classify(path: $0.path) == filter && !isReviewed($0.path)
+            }
+            scoped =
+                matching.isEmpty
+                ? changedFiles
+                : changedFiles.filter {
+                    ChangeTriageCategory.classify(path: $0.path) == filter
+                }
+        } else {
+            scoped = changedFiles
+        }
+        let startIdx =
+            selected.flatMap { cur in
+                scoped.firstIndex { $0.path.utf8.elementsEqual(cur.utf8) }
+            } ?? -1
+        for offset in 1...scoped.count {
+            let candidate = scoped[(startIdx + offset) % scoped.count]
+            if !isReviewed(candidate.path) {
+                if !showsDiff { setDiff(true) }
+                openEditor(EditorDestination(path: candidate.path, kind: .changes))
+                return true
+            }
+        }
+        return false
+    }
+
     public func reload() {
         if case .requested(let url) = rootState {
             guard !openSession.isOpening else { return }
@@ -645,6 +785,17 @@ public enum ChangesIndicator: Equatable {
     public func close() { endWorkspaceSession() }
 
     func endWorkspaceSession() {
+        worktreeTask?.cancel()
+        worktreeTask = nil
+        worktrees = []
+        isRefreshingWorktrees = false
+        changesTriageFilter = nil
+        projectSearchSession.clear()
+        reviewNotesSession.unbindWorkspace()
+        checkpointSession.clear()
+        latestRawGitChanges = nil
+        latestGitHeadRevision = nil
+        ignoresWhitespace = false
         editorDrag.clear()
         parkedPrimary = false
         primaryPane.clear()
@@ -656,6 +807,7 @@ public enum ChangesIndicator: Equatable {
         focusesSideEditor = false
         inspectedGraphCommit = nil
         displayedColumns.removeAll()
+        displayedImageComparisonRevision = nil
         staging.close()
         openSession.cancel()
         monitoringRetry?.cancel()
@@ -666,7 +818,7 @@ public enum ChangesIndicator: Equatable {
         comparisonSession.invalidate()
         cancelRefinement()
         rootSession.close()
-        branchLabel = L10n.text("Local folder")
+        branchLabel = "Local folder"
         error = nil
         repositoryChangesSession.invalidateReviews()
         releaseVideoPreview()

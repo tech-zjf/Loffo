@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install
 ```
 
 <div align="center">
-  <sub><strong>6.2 MiB</strong> download · <strong>21 MiB</strong> native app · <strong>84 MiB</strong> steady RAM on a 10k-file repo · <strong>0.001%</strong> idle CPU · <strong>Zero</strong> Git or file writes</sub>
+  <sub><strong>~7.9 MiB</strong> download · <strong>32.6 MiB</strong> native app · <strong>84 MiB</strong> steady RAM on a 10k-file repo · <strong>0.001%</strong> idle CPU · <strong>Zero</strong> Git or file writes</sub>
 </div>
 
 <br>
@@ -42,26 +42,33 @@ Modern coding workflows often leave you reading far more code than you type — 
 
 - **Built to sit beside your editor or AI agent.** Keep Loffo open next to Claude Code, Zed, or VS Code. Save a file — or let an agent edit your repo — and watch diffs, file trees, and review marks update live with zero manual reloads.
 - **Read-only by architecture.** Loffo never writes to your working tree, never modifies `.git/index`, and never runs mutating Git commands. Every Git read executes through a bounded, argument-array `GitRunner` with strict output and lifecycle limits.
-- **True native efficiency.** Written from scratch in Swift 6, AppKit, and TextKit 2 — no Electron, no embedded Chromium, no background language servers, and zero idle helper processes. **97.9% smaller** on disk than VS Code and **87.9% smaller** than Zed.
+- **True native efficiency.** Written from scratch in Swift 6, AppKit, and TextKit 2 — no Electron, no embedded Chromium, no background language servers, and zero idle helper processes. **96.8% smaller** on disk than VS Code and **82.0% smaller** than Zed.
 - **Fast on big files, calm on battery.** Bounded CPU/memory admission, shared immutable caches, and viewport-only TextKit 2 decoration keep a 10,000-file repository with a 20,000-line TypeScript file at **84 MiB** and **0.001% idle CPU**.
 
 ---
 
 ## Features
 
-### Live Git Change Review
+### Live Git Change Review & AI Agent Checkpoints
 
-Open any Git repository with **⌘O** and switch to **Changes**. Inspect your working tree in real time across three read-only scopes:
+Open any Git repository with **⌘O** and switch to **Changes**. Inspect your working tree in real time across four read-only scopes:
 
 | Scope | What you review |
 | --- | --- |
 | **Compare files to HEAD** | All saved changes since the checked-out commit |
+| **Checkpoint → Working Tree** | Only the **new** incremental edits made since you pinned an in-memory checkpoint (**⌥⌘K**) — ideal between multi-turn AI agent runs without touching `.git` |
 | **HEAD → Index** | Changes currently staged for the next commit |
 | **Index → Working Tree** | Unstaged edits since staging, including untracked files |
 
-Switch seamlessly between **Side-by-Side** and **Unified** diffs, jump hunks with **⌥↓ / ⌥↑**, and mark the exact displayed version reviewed with **⌥⌘R**. The moment a new edit is saved to that file, Loffo refreshes the diff and automatically clears the reviewed mark so nothing slips past you.
+Switch seamlessly between **Unified** and **Split** (side-by-side) diffs via the toolbar segmented control — complete with bounded inline word-level highlights and persistent **Ignore Whitespace** / **Show Full File** defaults. Filter changed files by blast-radius category (**Config**, **Core**, **Assets**, **Docs**, **Tests**), jump hunks with **⌥↓ / ⌥↑**, toggle version-bound **Reviewed** marks with **⌥⌘R** (automatically invalidated if the file changes again on disk), and track progress from the docked bottom review bar (**Reviewed X/Y** + one-click **Copy for AI**). Modified, added, or deleted images render in a dedicated **Before / After Visual Image Diff** (Side-by-Side, Swipe split curtain, and Overlay onion-skin with zoom and scroll).
 
-![Side-by-side review of live working-tree changes in Loffo](assets/readme/changes.png)
+### AI Coding Companion & Multi-Worktree Orchestration
+
+- **Structured AI context export**: select any code or diff lines and press **⇧⌘C** (**Copy for AI**) for fenced `path:Lstart-Lend` snippets, or press **⌥⇧⌘C** (**Copy Unreviewed Diffs for AI**, bounded at 128 KiB) to feed remaining changes to a second model for cross-review.
+- **Sandbox-persisted Review Notes**: press **⇧⌘N** on any selection to queue line-anchored review feedback (**⌥⌘N** to inspect cards with syntax-aware code excerpts and click-to-jump navigation). Notes persist locally in `~/Library/Application Support/Loffo` with zero repository writes, automatically flag `stale` if the file changes on disk, and export as one structured prompt.
+- **Parallel Git Worktrees & External Launchers**: click the top-bar worktree pill or press **⌃⌘W** to monitor dirty-file activity across all linked Git worktrees, focus or spawn dedicated windows in 0 ms, or jump straight into your external terminal (Ghostty, iTerm2, Warp, kitty, WezTerm, Alacritty, Terminal) or AI IDE (Antigravity, Cursor, Windsurf, Trae, VS Code, Zed, Xcode, JetBrains) at the exact file and line — or launch Loffo from Terminal via `loffo path/to/file.swift:42 --diff`.
+
+![Side-by-side Dark Mode review of live working-tree changes in Loffo](assets/readme/changes.png)
 
 ### Interactive Git Graph & Commit Inspection
 
@@ -84,24 +91,30 @@ Read across files without losing context. Every window owns a primary tab group 
 
 ![Two source files open side by side in Loffo split editor groups](assets/readme/split-editor.png)
 
-### Native Split Markdown Preview
+### Native Split Markdown Preview & Mermaid Diagrams
 
-Open any Markdown document and press **⇧⌘V** to view highlighted source side by side with a pure AppKit native preview — no WebView, no HTML engine, instant startup, syntax-highlighted fenced code blocks, and independently scrollable wide/long tables.
+Open any Markdown document and press **⇧⌘V** to view highlighted source side by side with a pure AppKit/SwiftUI native preview — no WebView, no HTML engine, instant startup, syntax-highlighted fenced code blocks, native vector **Mermaid diagrams** (`flowchart`/`graph`, `stateDiagram`, `sequenceDiagram` with `Diagram` / `Source` toggle), clickable relative workspace links, and independently scrollable wide/long tables.
 
 ![Markdown source side by side with native AppKit preview in Loffo](assets/readme/markdown-preview.png)
 
-### Instant Quick Open, 17 Tree-sitter Languages & Media Preview
+### Global Trigram Search, Command Palette, Zero-LSP Navigation & Immersive Settings
 
-Press **⌘P** to filter files by path with background-admitted indexing. Bring your favorite syntax colors with **Import Editor Theme…** (supports VS Code and Zed theme JSON files).
+- **Fast navigation without an LSP**: press **⌘P** for Quick Open (`path:line`), **⇧⌘P** (or type `>` in Quick Open) for the **Command Palette**, **⇧⌘F** (or **⌘3**) for trigram-accelerated **Project Search** with case/whole-word/regex toggles, **⌘F** for in-file find (across both `Before` and `After` columns in Split diff, with **F3 / ⇧F3** next/previous), or **⌘+Click** relative imports, file paths, and symbol identifiers (**⌃⌘J** Go to Definition).
+- **Files tree with live Git status dots**: switch sidebar modes instantly with **⌘1** (Files), **⌘2** (Changes), **⌘3** (Search), or collapse the sidebar in any mode with **⌘B**.
+- **Immersive Settings (**⌘,**) & Searchable Keyboard Shortcuts (**⌘/**)**: configure **System / Light / Dark** appearance via visual preview cards, import VS Code or Zed JSON syntax themes with automatic contrast validation, switch **English / 简体中文** live with zero restart, tune persistent reading/diff defaults (font size **⌘+ / ⌘- / ⌘0**, TextKit 2 soft wrap **⌥Z**, Split Diff, Ignore Whitespace, Full Context), and search every shortcut by category.
+
+![Trigram-accelerated full-project search in Dark Mode](assets/readme/search-dark.png)
+
+![Immersive Appearance and Theme Settings in Dark Mode](assets/readme/settings-dark.png)
 
 ![Quick Open filtering files in Loffo’s repository](assets/readme/quick-open.png)
 
 | Category | Built-in syntax highlighting |
 | --- | --- |
-| **Systems & App** | Swift, Rust, Go, Java, Python (including `.pyi`), PHP |
+| **Systems & App** | Swift, Rust, Go, Java, Kotlin, C / C++, Python (including `.pyi`), PHP |
 | **JS / TS** | JavaScript, JSX, TypeScript, TSX, `.cjs`, `.mjs` (React & Next.js) |
 | **Web & Styles** | Vue SFC (including embedded `<script>` and `<style>`), HTML, CSS, SCSS, Less |
-| **Data & Docs** | JSON, JSONC, YAML, TOML, Markdown |
+| **Data, Ops & Docs** | JSON, JSONC, YAML, TOML, SQL, Shell / Bash, Dockerfile, Markdown |
 
 Loffo also previews still images, the first frame of animated images, up to 12 PDF pages, and local MP4, M4V, and MOV video files.
 
@@ -134,9 +147,9 @@ Measured as logical regular-file bytes inside installed bundles on Apple M5 ([ra
 
 | Installed app | Bundle size | Smaller with Loffo |
 | --- | ---: | ---: |
-| **Loffo 0.1.0** | **21.34 MiB** *(6.16 MiB release ZIP)* | — |
-| Zed 1.30.2 | 175.74 MiB | **87.9% smaller** |
-| VS Code 1.148.0 | 1,000.43 MiB | **97.9% smaller** |
+| **Loffo 0.2.0** | **31.52 MiB** *(7.72 MiB release ZIP)* | — |
+| Zed 1.30.2 | 175.74 MiB | **82.1% smaller** |
+| VS Code 1.148.0 | 1,000.43 MiB | **96.8% smaller** |
 
 ### Single-window foreground runtime (10,000-file Git repo · 20,000-line TS · 100 edits)
 
@@ -165,15 +178,15 @@ Loffo is organized as a strict 9-module Swift 6 package ([`Packages/LoffoKit`](P
 
 ```mermaid
 graph TD
-    App["Apps/Loffo (Composition Root)"]
-    App --> Features["LoffoFeatures (Window State & Use Cases)"]
-    App --> Infra["LoffoInfrastructure (FS, Watchers, GitRunner)"]
-    App --> Syntax["LoffoSyntax (17 Tree-sitter Grammars & Pool)"]
-    App --> Diff["LoffoDiff (Bounded Myers Line Diff)"]
-    App --> Doc["LoffoDocument (Bounded I/O & Markdown Parser)"]
-    Features --> EditorUI["LoffoEditorUI (AppKit / TextKit 2 Surface)"]
-    Features --> Design["LoffoDesignSystem (Tokens & Scrollers)"]
-    Features --> Processing["LoffoProcessing (WorkAdmission & Shared Caches)"]
+    App["Apps/Loffo"]
+    App --> Features["LoffoFeatures"]
+    App --> Infra["LoffoInfrastructure"]
+    App --> Syntax["LoffoSyntax"]
+    App --> Diff["LoffoDiff"]
+    App --> Doc["LoffoDocument"]
+    Features --> EditorUI["LoffoEditorUI"]
+    Features --> Design["LoffoDesignSystem"]
+    Features --> Processing["LoffoProcessing"]
     EditorUI --> Design
     EditorUI --> Processing
     Infra --> Doc
@@ -181,7 +194,7 @@ graph TD
     Syntax --> Processing
     Diff --> Processing
     Doc --> Processing
-    Processing --> Domain["LoffoDomain (Immutable Models & Protocols)"]
+    Processing --> Domain["LoffoDomain"]
 ```
 
 - **Strict layer hygiene**: `LoffoDomain` depends only on `Foundation`; `LoffoFeatures` never touches `Process`, `FileHandle`, or Tree-sitter C APIs; `LoffoEditorUI` receives immutable presentations rather than reading disk paths.
@@ -207,7 +220,7 @@ curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install
 Pin a specific version or target directory with environment variables:
 
 ```sh
-LOFFO_VERSION=v0.1.0 LOFFO_INSTALL_DIR="$HOME/Applications" \
+LOFFO_VERSION=v0.2.0 LOFFO_INSTALL_DIR="$HOME/Applications" \
   curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install.sh | sh
 ```
 
@@ -237,13 +250,20 @@ open build/Loffo-Debug.app
 | Shortcut | Action |
 | --- | --- |
 | **⌘O** | Open project folder |
-| **⌘P** | Quick Open / filter files |
-| **⌘B** | Toggle Files sidebar |
-| **⌥↓ / ⌥↑** | Next / previous changed hunk |
-| **⌥⌘R** | Mark displayed diff version as reviewed |
-| **⇧⌘V** | Toggle Split Markdown Preview |
+| **⌘, / ⌘/** | Open Settings / Open searchable Keyboard Shortcuts |
+| **⌘1 / ⌘2 / ⌘3 / ⌘B** | Switch to Files / Changes / Search / Toggle sidebar |
+| **⌘P / ⇧⌘P** | Quick Open (`path:line`; type `>` for Command Palette) / Command Palette |
+| **⌘F / F3 / ⇧F3 / ⇧⌘F** | Find in file (Unified & Split) / Next & Previous match / Search in project |
+| **⌘G / ⌃⌘J** | Go to line / Go to symbol definition (`⌘+Click` paths & symbols) |
+| **⌥⌘K** | Pin in-memory Working Tree Checkpoint for incremental AI diff |
+| **⇧⌘C / ⌥⇧⌘C** | Copy selection for AI / Copy all unreviewed diffs for AI |
+| **⇧⌘N / ⌥⌘N** | Add review note / Toggle Review Notes panel |
+| **⌃⌘W** | Switch Git Worktree |
+| **⌥↓ / ⌥↑ / ⌥⌘↓** | Next / previous hunk / Next unreviewed file |
+| **⌥⌘R** | Toggle reviewed mark on displayed diff or image comparison |
+| **⇧⌘V / ⌥Z** | Toggle Split Markdown Preview / Toggle Soft Wrap |
+| **⌘+ / ⌘- / ⌘0** | Zoom in / Zoom out / Actual font size |
 | **⇧⌘[ / ⇧⌘]** | Cycle tabs in focused editor group |
-| **⌘F** | Find in loaded Git Graph commits |
 | **Double-click title/tab/status bar** | Fill display / restore previous window frame |
 
 ### Explicit reading limits

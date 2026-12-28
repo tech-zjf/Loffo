@@ -100,17 +100,25 @@ struct MarkdownPreviewRowView: View {
             case .bullet:
                 let depth = row.nesting.filter { $0 == .list }.count
                 Text(verbatim: bullet(depth: depth))
-                    .font(.system(size: 12.75)).foregroundStyle(MarkdownPreviewPalette.color(0x9497A0))
+                    .font(.system(size: 12.75))
+                    .foregroundStyle(MarkdownPreviewPalette.adaptiveColor(0x9497A0, dark: 0x7A808E))
             case .number(let number):
                 Text(verbatim: "\(number).")
                     .font(.system(size: 12.3, design: .monospaced))
-                    .foregroundStyle(MarkdownPreviewPalette.color(0x747985))
+                    .foregroundStyle(MarkdownPreviewPalette.adaptiveColor(0x747985, dark: 0x9097A6))
             case .task(let checked):
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(checked ? MarkdownPreviewPalette.color(0x6C737D) : .white)
+                    .fill(
+                        checked
+                            ? MarkdownPreviewPalette.adaptiveColor(0x6C737D, dark: 0x7D8594)
+                            : MarkdownPreviewPalette.paper
+                    )
                     .overlay {
                         RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(MarkdownPreviewPalette.color(checked ? 0x6C737D : 0xC9CBD2))
+                            .strokeBorder(
+                                MarkdownPreviewPalette.adaptiveColor(
+                                    checked ? 0x6C737D : 0xC9CBD2,
+                                    dark: checked ? 0x7D8594 : 0x4A505E))
                         if checked {
                             Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -163,7 +171,7 @@ struct MarkdownPreviewRowView: View {
         }
         if row.nesting.contains(.quote) { return .quote }
         if case .task(checked: true) = row.marker {
-            return .init(size: 15, lineHeight: 27, color: 0x7D8089)
+            return .init(size: 15, lineHeight: 27, color: 0x7D8089, darkColor: 0x858B98)
         }
         return .body
     }
@@ -176,27 +184,35 @@ struct MarkdownCalloutStyle {
     let fill: Color
     let border: Color
     init(_ kind: MarkdownCalloutKind) {
-        let ink: UInt32
-        let background: UInt32
+        let ink: (UInt32, UInt32)
+        let background: (UInt32, UInt32)
+        let borderHex: (UInt32, UInt32)
         switch kind {
-        case .note: (title, symbol, ink, background) = ("Note", "info.circle", 0x526E99, 0xF5F8FC)
-        case .tip: (title, symbol, ink, background) = ("Tip", "checkmark", 0x527D66, 0xF5FAF6)
-        case .important: (title, symbol, ink, background) = ("Important", "diamond", 0x8063A6, 0xF9F6FC)
+        case .note:
+            (title, symbol, ink, background, borderHex) =
+                ("Note", "info.circle", (0x526E99, 0x82AEE8), (0xF5F8FC, 0x18212E), (0xE7EDF5, 0x26354A))
+        case .tip:
+            (title, symbol, ink, background, borderHex) =
+                ("Tip", "checkmark", (0x527D66, 0x75C89B), (0xF5FAF6, 0x17261E), (0xE4EEE7, 0x243D30))
+        case .important:
+            (title, symbol, ink, background, borderHex) =
+                ("Important", "diamond", (0x8063A6, 0xBA98EB), (0xF9F6FC, 0x211B2B), (0xECE6F4, 0x352A47))
         case .warning:
-            (title, symbol, ink, background) = ("Warning", "exclamationmark.triangle", 0x9B7130, 0xFDFAF4)
-        case .caution: (title, symbol, ink, background) = ("Caution", "exclamationmark", 0xAE5459, 0xFDF6F6)
+            (title, symbol, ink, background, borderHex) =
+                (
+                    "Warning", "exclamationmark.triangle", (0x9B7130, 0xE5B567), (0xFDFAF4, 0x282115),
+                    (0xF0E9D9, 0x423520)
+                )
+        case .caution:
+            (title, symbol, ink, background, borderHex) =
+                (
+                    "Caution", "exclamationmark", (0xAE5459, 0xF08389), (0xFDF6F6, 0x2A191B),
+                    (0xF1E2E3, 0x47282B)
+                )
         }
-        tone = MarkdownPreviewPalette.color(ink)
-        fill = MarkdownPreviewPalette.color(background)
-        let borderHex: UInt32 =
-            switch kind {
-            case .note: 0xE7EDF5
-            case .tip: 0xE4EEE7
-            case .important: 0xECE6F4
-            case .warning: 0xF0E9D9
-            case .caution: 0xF1E2E3
-            }
-        border = MarkdownPreviewPalette.color(borderHex)
+        tone = MarkdownPreviewPalette.adaptiveColor(ink.0, dark: ink.1)
+        fill = MarkdownPreviewPalette.adaptiveColor(background.0, dark: background.1)
+        border = MarkdownPreviewPalette.adaptiveColor(borderHex.0, dark: borderHex.1)
     }
 }
 

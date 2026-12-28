@@ -88,6 +88,7 @@ import LoffoDomain
             onChange: onChange, onStatusChange: onStatusChange)
         return Lease(
             active: { [weak self] in self?.entries[key]?.parent != nil },
+            starting: { [weak self] in self?.entries[key]?.setupTask != nil },
             waitUntilReady: { [weak self] in await self?.waitForInitialWatch(key) },
             retry: { [weak self] in await self?.retryFile(key) },
             cancel: { [weak self] in self?.release(key, id: id) })
@@ -359,18 +360,24 @@ private final class WatchSource: @unchecked Sendable {
 @MainActor private final class Lease: ObservationLease {
     private var action: (() -> Void)?
     private let active: () -> Bool
+    private let starting: () -> Bool
     private var readinessAction: (() async -> Void)?
     private let retryAction: () async -> Void
     init(
-        active: @escaping () -> Bool, waitUntilReady: @escaping () async -> Void,
-        retry: @escaping () async -> Void, cancel: @escaping () -> Void
+        active: @escaping () -> Bool,
+        starting: @escaping () -> Bool = { false },
+        waitUntilReady: @escaping () async -> Void,
+        retry: @escaping () async -> Void,
+        cancel: @escaping () -> Void
     ) {
         self.active = active
+        self.starting = starting
         readinessAction = waitUntilReady
         retryAction = retry
         action = cancel
     }
     var isActive: Bool { action != nil && active() }
+    var isStarting: Bool { action != nil && starting() }
     func waitUntilReady() async { if action != nil { await readinessAction?() } }
     func retry() async { if action != nil && !isActive { await retryAction() } }
     func cancel() {

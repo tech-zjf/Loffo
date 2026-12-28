@@ -6,15 +6,18 @@ public struct LoffoPopoverSurface<Content: View>: View {
     let edge: Edge
     private let maximumSize: CGSize
     private let cornerRadius: CGFloat
+    private let showsArrow: Bool
 
     public init(
         edge: Edge = .top, maximumSize: CGSize = CGSize(width: 420, height: 560),
         cornerRadius: CGFloat = LoffoMetrics.cardRadius,
+        showsArrow: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.edge = edge
         self.maximumSize = maximumSize
         self.cornerRadius = cornerRadius
+        self.showsArrow = showsArrow
         self.content = content()
     }
 
@@ -47,22 +50,27 @@ public struct LoffoPopoverSurface<Content: View>: View {
         content
             .loffoScrollCornerClearance(cornerRadius)
             .frame(maxWidth: maximumSize.width, maxHeight: maximumSize.height, alignment: .topLeading)
-            .background(LoffoPalette.surface, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .background(LoffoPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .strokeBorder(LoffoPalette.border.opacity(0.7), lineWidth: 0.75)
             }
             .overlay(alignment: tipAlignment) {
-                PopoverTip(edge: edge)
-                    .fill(LoffoPalette.surface)
-                    .frame(width: tipSize.width, height: tipSize.height)
-                    .offset(tipOffset)
+                if showsArrow {
+                    PopoverTip(edge: edge)
+                        .fill(LoffoPalette.elevatedSurface)
+                        .frame(width: tipSize.width, height: tipSize.height)
+                        .offset(tipOffset)
+                }
             }
-            .padding(.leading, edge == .leading ? 5 : 0)
-            .padding(.trailing, edge == .trailing ? 5 : 0)
-            .padding(.top, edge == .top ? 5 : 0)
-            .padding(.bottom, edge == .bottom ? 5 : 0)
-            .frame(maxWidth: maximumSize.width + 5, maxHeight: maximumSize.height + 5)
+            .padding(.leading, showsArrow && edge == .leading ? 5 : 0)
+            .padding(.trailing, showsArrow && edge == .trailing ? 5 : 0)
+            .padding(.top, showsArrow && edge == .top ? 5 : 0)
+            .padding(.bottom, showsArrow && edge == .bottom ? 5 : 0)
+            .frame(
+                maxWidth: maximumSize.width + (showsArrow ? 5 : 0),
+                maxHeight: maximumSize.height + (showsArrow ? 5 : 0)
+            )
             .clipped()
     }
 }

@@ -101,7 +101,7 @@ struct MarkdownTableView: View {
         .task { await measurement.refine(table, admission: admission) }
         .clipShape(.rect(cornerRadius: 9))
         .overlay {
-            RoundedRectangle(cornerRadius: 9).strokeBorder(MarkdownPreviewPalette.color(0xE5E6EB))
+            RoundedRectangle(cornerRadius: 9).strokeBorder(MarkdownPreviewPalette.tableBorder)
                 .allowsHitTesting(false)
         }
     }
@@ -156,12 +156,16 @@ struct MarkdownTableView: View {
         .background(background(row))
         .overlay(alignment: .trailing) {
             if column + 1 < table.header.count {
-                Rectangle().fill(MarkdownPreviewPalette.color(0xF0F0F3)).frame(width: 1)
+                Rectangle().fill(MarkdownPreviewPalette.tableColumnRule).frame(width: 1)
             }
         }
         .overlay(alignment: .bottom) {
             if row < table.rows.count {
-                Rectangle().fill(MarkdownPreviewPalette.color(row == 0 ? 0xE5E6EB : 0xEEEEF2))
+                Rectangle()
+                    .fill(
+                        row == 0
+                            ? MarkdownPreviewPalette.tableBorder : MarkdownPreviewPalette.tableRowRule
+                    )
                     .frame(height: 1)
             }
         }
@@ -179,7 +183,7 @@ struct MarkdownTableView: View {
     private func background(_ row: Int) -> Color {
         if row == 0 { return MarkdownPreviewPalette.tableHeader }
         if row.isMultiple(of: 2) { return MarkdownPreviewPalette.tableStripe }
-        return .white
+        return MarkdownPreviewPalette.tableCell
     }
 
     private func cellAlignment(_ column: Int) -> NSTextAlignment {

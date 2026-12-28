@@ -145,10 +145,21 @@ extension WorkspaceModel {
                 root: opened.url, path: destination.path, allowMissing: change?.changeKind == .deleted,
                 expectedRootIdentity: opened.identity)
             try snapshot.content.validateComparisonLineEndings()
+            let checkpointLoader: (@Sendable () async throws -> ComparisonInput)? =
+                if checkpointSession.activeCheckpoint != nil {
+                    { [checkpointSession] in
+                        try await checkpointSession.baseline(
+                            for: destination.path, workingText: snapshot.text, in: opened.url)
+                    }
+                } else {
+                    nil
+                }
             let baseline = try await comparisonSession.loadBaseline(
                 root: opened.url, path: destination.path,
                 workingText: snapshot.text, changesRevision: changesRevision, openedWorkspace: opened,
-                cacheGeneration: generation, isCurrent: { !Task.isCancelled && self.projectEpoch == epoch })
+                cacheGeneration: generation,
+                checkpointBaseline: checkpointLoader,
+                isCurrent: { !Task.isCancelled && self.projectEpoch == epoch })
             lease = baseline.lease
             input = ComparisonInput(
                 baseline: baseline.snapshot.content, after: snapshot.text, label: baseline.snapshot.label,
@@ -158,7 +169,9 @@ extension WorkspaceModel {
         default: throw CancellationError()
         }
         try Task.checkCancellation()
-        let result = try await diff.compare(before: input.before, after: input.after)
+        let currentOptions = diffOptions
+        let result = try await diff.compare(
+            before: input.before, after: input.after, options: currentOptions)
         let bytes =
             8 * 1_024 * 1_024 + (input.before.utf8.count + input.after.utf8.count) * 4 + result.lines.count
             * 192
@@ -185,9 +198,16 @@ extension WorkspaceModel {
         return false
     }
 
-    func openEditor(_ destination: EditorDestination, toSide: Bool = false) {
+    func openEditor(
+        _ destination: EditorDestination,
+        toSide: Bool = false,
+        initialNavigation: CodeNavigation? = nil
+    ) {
         if toSide {
             showDocumentTab(side: true)
+            if let initialNavigation {
+                companionPane.setPendingInitialNavigation(initialNavigation, for: destination)
+            }
             sideTabs.open(destination)
             focusesSideEditor = true
             return
@@ -203,11 +223,16 @@ extension WorkspaceModel {
                 setDiff(destination.kind == .changes)
             }
             if tabs.active != destination || selected?.utf8.elementsEqual(destination.path.utf8) != true {
-                select(destination.path)
+                select(destination.path, initialNavigation: initialNavigation)
+            } else if let initialNavigation {
+                documentSession.setNavigation(initialNavigation)
             }
         case .patch, .index:
             if staging.active { setComparisonScope(nil) }
             detachSelectedDocument()
+            if let initialNavigation {
+                primaryPane.setPendingInitialNavigation(initialNavigation, for: destination)
+            }
             tabs.open(destination)
         }
     }

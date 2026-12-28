@@ -132,7 +132,7 @@ import Testing
     #expect(model.error == WorkspaceFailure.binary.localizedDescription)
 }
 
-private actor ComparisonResultBarrier: DiffComputing {
+private actor ComparisonResultBarrier: TestDiffComputing {
     struct Input: Sendable {
         let before: String
         let after: String

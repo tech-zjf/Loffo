@@ -16,16 +16,24 @@ extension GitRunner {
     }
 
     func comparisonBlob(_ object: String, at root: URL) async throws -> SnapshotText {
+        let payload = try await rawBlobData(object, at: root, maximumBytes: TextLimits.bytes)
+        let baseline = try TextLimits.decodeSnapshot(payload, indexed: false)
+        try baseline.validateComparisonLineEndings()
+        return baseline
+    }
+
+    func rawBlobData(_ object: String, at root: URL, maximumBytes: Int) async throws -> Data {
         guard [40, 64].contains(object.utf8.count),
             object.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
         else { throw Self.unavailableBlob }
+        let limit = max(0, maximumBytes)
         let input = GitProcessInput(request: Data("info \(object)\n".utf8)) { header in
-            _ = try Self.blobSize(header, object: object)
+            _ = try Self.blobSize(header, object: object, maximumBytes: limit)
             return Data("contents \(object)\n".utf8)
         }
         let result = try await run(
             ["cat-file", "--batch-command"], at: root,
-            limit: TextLimits.bytes + 2 * GitProcessInput.headerLimit + 1, input: input)
+            limit: limit + 2 * GitProcessInput.headerLimit + 1, input: input)
         let bytes = result.data
         guard result.status == 0, let first = bytes.firstIndex(of: 10) else { throw Self.unavailableBlob }
         let header = bytes[..<first]
@@ -33,24 +41,22 @@ extension GitRunner {
         guard let second = tail.firstIndex(of: 10), tail[..<second] == header else {
             throw Self.unavailableBlob
         }
-        let count = try Self.blobSize(header, object: object)
+        let count = try Self.blobSize(header, object: object, maximumBytes: limit)
         let payload = tail[tail.index(after: second)...]
         guard payload.count == count + 1, payload.last == 10 else { throw Self.unavailableBlob }
-        let baseline = try TextLimits.decodeSnapshot(Data(payload.dropLast()), indexed: false)
-        try baseline.validateComparisonLineEndings()
-        return baseline
+        return Data(payload.dropLast())
     }
 
     private static var unavailableBlob: WorkspaceFailure {
         .unavailable("The baseline object is not available locally.")
     }
 
-    private static func blobSize(_ header: Data, object: String) throws -> Int {
+    private static func blobSize(_ header: Data, object: String, maximumBytes: Int) throws -> Int {
         let prefix = Data("\(object) blob ".utf8)
         guard header.starts(with: prefix) else { throw unavailableBlob }
         let digits = header.dropFirst(prefix.count)
         guard !digits.isEmpty, digits.allSatisfy({ (48...57).contains($0) }) else { throw unavailableBlob }
-        guard let size = Int(String(decoding: digits, as: UTF8.self)), size <= TextLimits.bytes else {
+        guard let size = Int(String(decoding: digits, as: UTF8.self)), size <= maximumBytes else {
             throw WorkspaceFailure.tooLarge
         }
         return size

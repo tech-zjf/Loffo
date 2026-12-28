@@ -6,7 +6,7 @@ import OSLog
 /// Each comparison owns its scratch storage. Shared admission bounds concurrent CPU and memory use.
 public struct LineDiff: DiffComputing {
     private enum Step {
-        case context(String)
+        case context(before: String, after: String)
         case added(String)
         case removed(String)
     }
@@ -24,6 +24,12 @@ public struct LineDiff: DiffComputing {
     }
 
     public func compare(before: String, after: String) async throws -> DiffResult {
+        try await compare(before: before, after: after, options: DiffOptions())
+    }
+
+    public func compare(
+        before: String, after: String, options: DiffOptions
+    ) async throws -> DiffResult {
         let beforeBytes = before.utf8.count
         let afterBytes = after.utf8.count
         // Each nonempty line has at least one byte. A tiny input never needs the entire matrix budget.
@@ -35,24 +41,37 @@ public struct LineDiff: DiffComputing {
         }
         let cost = storage + cells * MemoryLayout<Int32>.stride
         return try await admission.run(bytes: cost, priority: Task.currentPriority) {
-            try compute(before: before, after: after)
+            try compute(before: before, after: after, options: options)
         }
     }
 
-    private func compute(before: String, after: String) throws -> DiffResult {
+    private func compute(before: String, after: String, options: DiffOptions) throws -> DiffResult {
         let signposter = OSSignposter(subsystem: "app.loffo", category: "Diff")
         let interval = signposter.beginInterval("diffComputed")
         defer { signposter.endInterval("diffComputed", interval) }
+        let ignoreWS = options.ignoreWhitespace
+        if !ignoreWS, before.utf8.elementsEqual(after.utf8) {
+            let exactLines = try Self.lines(after) { try Task.checkCancellation() }
+            var output: [DiffLine] = []
+            output.reserveCapacity(exactLines.count)
+            for (idx, line) in exactLines.enumerated() {
+                output.append(DiffLine(text: line, kind: .context, oldNumber: idx + 1, newNumber: idx + 1))
+            }
+            return DiffResult(lines: output, isCoarse: false, options: options)
+        }
         let old = try Self.lines(before) { try Task.checkCancellation() }
         let new = try Self.lines(after) { try Task.checkCancellation() }
         var prefix = 0
-        while prefix < min(old.count, new.count), old[prefix].utf8.elementsEqual(new[prefix].utf8) {
+        while prefix < min(old.count, new.count),
+            Self.linesEqual(old[prefix], new[prefix], ignoreWhitespace: ignoreWS)
+        {
             if prefix.isMultiple(of: 1024) { try Task.checkCancellation() }
             prefix += 1
         }
         var suffix = 0
         while suffix < min(old.count, new.count) - prefix,
-            old[old.count - suffix - 1].utf8.elementsEqual(new[new.count - suffix - 1].utf8)
+            Self.linesEqual(
+                old[old.count - suffix - 1], new[new.count - suffix - 1], ignoreWhitespace: ignoreWS)
         {
             if suffix.isMultiple(of: 1024) { try Task.checkCancellation() }
             suffix += 1
@@ -62,6 +81,16 @@ public struct LineDiff: DiffComputing {
         var output: [DiffLine] = []
         var oldNumber = 1
         var newNumber = 1
+        func appendContext(oldLine: String, newLine: String) {
+            let preservedBefore =
+                ignoreWS && !oldLine.utf8.elementsEqual(newLine.utf8) ? oldLine : nil
+            output.append(
+                DiffLine(
+                    text: newLine, kind: .context, oldNumber: oldNumber, newNumber: newNumber,
+                    beforeText: preservedBefore))
+            oldNumber += 1
+            newNumber += 1
+        }
         func append(_ text: String, _ kind: DiffKind) {
             output.append(
                 DiffLine(
@@ -71,14 +100,14 @@ public struct LineDiff: DiffComputing {
             if kind != .added { oldNumber += 1 }
             if kind != .removed { newNumber += 1 }
         }
-        for line in old.prefix(prefix) { append(line, .context) }
+        for idx in 0..<prefix { appendContext(oldLine: old[idx], newLine: new[idx]) }
         let cells = (a.count + 1).multipliedReportingOverflow(by: b.count + 1)
         let matrixFits = !cells.overflow && cells.partialValue <= cellBudget
         try Task.checkCancellation()
         let hasBothSides = !a.isEmpty && !b.isEmpty
         let myersSteps =
             hasBothSides && !matrixFits
-            ? try Self.myers(a, b, maximumDistance: myersDistanceBudget)
+            ? try Self.myers(a, b, maximumDistance: myersDistanceBudget, ignoreWhitespace: ignoreWS)
             : nil
         let coarse = hasBothSides && !matrixFits && myersSteps == nil
         if coarse || !hasBothSides {
@@ -87,14 +116,15 @@ public struct LineDiff: DiffComputing {
         } else if let myersSteps {
             for step in myersSteps {
                 switch step {
-                case .context(let line): append(line, .context)
+                case .context(let oldLine, let newLine):
+                    appendContext(oldLine: oldLine, newLine: newLine)
                 case .added(let line): append(line, .added)
                 case .removed(let line): append(line, .removed)
                 }
             }
         } else {
             let width = b.count + 1
-            let (oldIDs, newIDs) = try Self.matrixLineIDs(a, b)
+            let (oldIDs, newIDs) = try Self.matrixLineIDs(a, b, ignoreWhitespace: ignoreWS)
             var lengths = [Int32](repeating: 0, count: cells.partialValue)
             for i in stride(from: a.count - 1, through: 0, by: -1) {
                 if i.isMultiple(of: 16) { try Task.checkCancellation() }
@@ -110,7 +140,7 @@ public struct LineDiff: DiffComputing {
             while i < a.count || j < b.count {
                 if (i + j).isMultiple(of: 1024) { try Task.checkCancellation() }
                 if i < a.count && j < b.count && oldIDs[i] == newIDs[j] {
-                    append(a[i], .context)
+                    appendContext(oldLine: a[i], newLine: b[j])
                     i += 1
                     j += 1
                 } else if i < a.count
@@ -124,28 +154,89 @@ public struct LineDiff: DiffComputing {
                 }
             }
         }
-        for line in old.suffix(suffix) { append(line, .context) }
-        return DiffResult(lines: output, isCoarse: coarse)
+        for offset in 0..<suffix {
+            appendContext(
+                oldLine: old[old.count - suffix + offset],
+                newLine: new[new.count - suffix + offset])
+        }
+        if !coarse {
+            try InlineWordDiff.annotate(&output, ignoreWhitespace: ignoreWS)
+        }
+        return DiffResult(lines: output, isCoarse: coarse, options: options)
+    }
+
+    private static func linesEqual(_ lhs: String, _ rhs: String, ignoreWhitespace: Bool) -> Bool {
+        if !ignoreWhitespace { return lhs.utf8.elementsEqual(rhs.utf8) }
+        return normalizedWhitespaceBytes(lhs) == normalizedWhitespaceBytes(rhs)
+    }
+
+    /// Normalizes leading/trailing horizontal spaces/tabs and collapses interior runs to one space,
+    /// while preserving whether a line terminator exists.
+    private static func normalizedWhitespaceBytes(_ line: String) -> [UInt8] {
+        var text = line
+        return text.withUTF8 { bytes in
+            var end = bytes.count
+            var hasTerminator = false
+            if end > 0 {
+                if bytes[end - 1] == 0x0A {
+                    hasTerminator = true
+                    end -= 1
+                    if end > 0, bytes[end - 1] == 0x0D { end -= 1 }
+                } else if (0x0B...0x0D).contains(bytes[end - 1]) {
+                    hasTerminator = true
+                    end -= 1
+                } else if end >= 2, bytes[end - 2] == 0xC2, bytes[end - 1] == 0x85 {
+                    hasTerminator = true
+                    end -= 2
+                } else if end >= 3, bytes[end - 3] == 0xE2, bytes[end - 2] == 0x80,
+                    bytes[end - 1] == 0xA8 || bytes[end - 1] == 0xA9
+                {
+                    hasTerminator = true
+                    end -= 3
+                }
+            }
+            var start = 0
+            while start < end, bytes[start] == 0x20 || bytes[start] == 0x09 { start += 1 }
+            while end > start, bytes[end - 1] == 0x20 || bytes[end - 1] == 0x09 { end -= 1 }
+            var out: [UInt8] = []
+            out.reserveCapacity(end - start + 1)
+            var inSpace = false
+            for idx in start..<end {
+                let b = bytes[idx]
+                if b == 0x20 || b == 0x09 {
+                    if !inSpace {
+                        out.append(0x20)
+                        inSpace = true
+                    }
+                } else {
+                    inSpace = false
+                    out.append(b)
+                }
+            }
+            if hasTerminator { out.append(0x0A) }
+            return out
+        }
     }
 
     /// Intern the smaller side of the matrix once. Swift String equality normalizes Unicode,
     /// so both hashing and collision resolution must use the original bytes including the terminator.
     private struct LineBytes: Hashable {
-        let text: String
+        let bytes: [UInt8]
 
-        static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.text.utf8.elementsEqual(rhs.text.utf8)
-        }
-
-        func hash(into hasher: inout Hasher) {
-            var text = text
-            text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+        init(_ text: String, ignoreWhitespace: Bool) {
+            if ignoreWhitespace {
+                bytes = LineDiff.normalizedWhitespaceBytes(text)
+            } else {
+                bytes = Array(text.utf8)
+            }
         }
     }
 
-    private static func matrixLineIDs(_ old: [String], _ new: [String]) throws -> ([Int], [Int]) {
+    private static func matrixLineIDs(
+        _ old: [String], _ new: [String], ignoreWhitespace: Bool
+    ) throws -> ([Int], [Int]) {
         if old.count > new.count {
-            let (right, left) = try matrixLineIDs(new, old)
+            let (right, left) = try matrixLineIDs(new, old, ignoreWhitespace: ignoreWhitespace)
             return (left, right)
         }
         var identities = [LineBytes: Int](minimumCapacity: old.count)
@@ -153,7 +244,7 @@ public struct LineDiff: DiffComputing {
         left.reserveCapacity(old.count)
         for (index, text) in old.enumerated() {
             if index.isMultiple(of: 256) { try Task.checkCancellation() }
-            let key = LineBytes(text: text)
+            let key = LineBytes(text, ignoreWhitespace: ignoreWhitespace)
             let next = identities.count
             if let id = identities[key] {
                 left.append(id)
@@ -166,14 +257,16 @@ public struct LineDiff: DiffComputing {
         right.reserveCapacity(new.count)
         for (index, text) in new.enumerated() {
             if index.isMultiple(of: 256) { try Task.checkCancellation() }
-            right.append(identities[LineBytes(text: text)] ?? -1)
+            right.append(identities[LineBytes(text, ignoreWhitespace: ignoreWhitespace)] ?? -1)
         }
         return (left, right)
     }
 
     /// Myers finds small edit distances in large files without allocating an N×M matrix.
     /// The distance limit bounds both trace storage and worst-case comparison work.
-    private static func myers(_ old: [String], _ new: [String], maximumDistance: Int) throws -> [Step]? {
+    private static func myers(
+        _ old: [String], _ new: [String], maximumDistance: Int, ignoreWhitespace: Bool
+    ) throws -> [Step]? {
         let maximum = min(maximumDistance, old.count + new.count)
         // Only diagonals reachable within the edit-distance budget are ever addressed.
         let offset = maximum + 1
@@ -197,7 +290,7 @@ public struct LineDiff: DiffComputing {
                 }
                 var y = x - diagonal
                 while x < old.count, y < new.count,
-                    old[x].utf8.elementsEqual(new[y].utf8)
+                    linesEqual(old[x], new[y], ignoreWhitespace: ignoreWhitespace)
                 {
                     if x.isMultiple(of: 1024) { try Task.checkCancellation() }
                     x += 1
@@ -239,7 +332,7 @@ public struct LineDiff: DiffComputing {
                     in: previous, distance: distance - 1, diagonal: previousDiagonal)
                 let previousY = previousX - previousDiagonal
                 while x > previousX, y > previousY {
-                    reversed.append(.context(old[x - 1]))
+                    reversed.append(.context(before: old[x - 1], after: new[y - 1]))
                     x -= 1
                     y -= 1
                 }
@@ -253,7 +346,7 @@ public struct LineDiff: DiffComputing {
             }
         }
         while x > 0, y > 0 {
-            reversed.append(.context(old[x - 1]))
+            reversed.append(.context(before: old[x - 1], after: new[y - 1]))
             x -= 1
             y -= 1
         }

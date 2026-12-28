@@ -88,8 +88,14 @@ public struct SideBySideProjection: Sendable {
             if index.isMultiple(of: 1_024) { try check() }
             let line = lines[index]
             guard line.kind != .context else {
-                rows.append(AlignedDiffRow(before: line, after: line))
-                beforeRows.append(PresentedLine(line: line))
+                let beforeLine =
+                    line.beforeText.map {
+                        DiffLine(
+                            text: $0, kind: .context, oldNumber: line.oldNumber,
+                            newNumber: line.newNumber)
+                    } ?? line
+                rows.append(AlignedDiffRow(before: beforeLine, after: line))
+                beforeRows.append(PresentedLine(line: beforeLine))
                 afterRows.append(PresentedLine(line: line))
                 index += 1
                 continue

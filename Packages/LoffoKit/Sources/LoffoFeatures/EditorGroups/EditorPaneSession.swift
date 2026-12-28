@@ -66,6 +66,7 @@ import LoffoEditorUI
     private(set) var loading = false
     private(set) var cursor = 0
     private(set) var navigation: CodeNavigation?
+    private var pendingInitialNavigation: (destination: EditorDestination, navigation: CodeNavigation)?
 
     func clear() {
         intent = UUID()
@@ -79,24 +80,48 @@ import LoffoEditorUI
         loading = false
     }
 
-    func navigate(to line: Int) {
+    func setPendingInitialNavigation(_ value: CodeNavigation?, for target: EditorDestination) {
+        if let value {
+            pendingInitialNavigation = (target, value)
+            if destination == target {
+                didChange.send()
+                navigation = value
+            }
+        } else if pendingInitialNavigation?.destination == target {
+            pendingInitialNavigation = nil
+        }
+    }
+
+    func applyNavigation(_ value: CodeNavigation) {
         didChange.send()
-        navigation = CodeNavigation(line: line)
+        navigation = value
+    }
+
+    func navigate(to line: Int) {
+        applyNavigation(CodeNavigation(line: line))
     }
 
     func navigateHunk(_ delta: Int) {
         guard let lines = presentation?.hunkStarts, !lines.isEmpty else { return }
         cursor = (cursor + delta % lines.count + lines.count) % lines.count
-        navigate(to: lines[cursor])
+        applyNavigation(CodeNavigation.hunk(index: cursor, unifiedRow: lines[cursor]))
     }
 
     func load(_ target: EditorDestination, model: WorkspaceModel) async {
         guard !Task.isCancelled else { return }
         didChange.send()
+        let initialNav: CodeNavigation? =
+            if let queued = pendingInitialNavigation, queued.destination == target {
+                queued.navigation
+            } else {
+                nil
+            }
+        pendingInitialNavigation = nil
         if destination != target || target.kind == .source { clear() }
         let token = UUID()
         intent = token
         destination = target
+        if let initialNav { navigation = initialNav }
         loading = true
         failure = nil
         do {

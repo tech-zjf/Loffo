@@ -96,6 +96,8 @@ done
 iconutil -c icns "$iconset" -o "$staging/Contents/Resources/Loffo.icns"
 sips -Z 256 "$transparent_icon" --out "$staging/Contents/Resources/LoffoMark.png" >/dev/null
 cp "$root/LICENSE" "$staging/Contents/Resources/LICENSE"
+cp "$root/scripts/loffo-cli.sh" "$staging/Contents/Resources/loffo-cli.sh"
+chmod 755 "$staging/Contents/Resources/loffo-cli.sh"
 plist="$staging/Contents/Info.plist"
 cp "$root/Apps/Loffo/Info.plist" "$plist"
 case "$mode" in

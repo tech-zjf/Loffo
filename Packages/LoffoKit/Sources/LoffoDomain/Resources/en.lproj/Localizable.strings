@@ -1,3 +1,7 @@
+"%ldd" = "%ldd";
+"%ldh" = "%ldh";
+"%ldm" = "%ldm";
+"%lds" = "%lds";
 "A PDF page exceeds the preview dimensions limit." = "A PDF page exceeds the preview dimensions limit.";
 "A line exceeds the 20,000 UTF-16 unit limit." = "A line exceeds the 20,000 UTF-16 unit limit.";
 "A parent folder changed during media access." = "A parent folder changed during media access.";
@@ -8,6 +12,7 @@
 "Changed files could not be listed." = "Changed files could not be listed.";
 "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable." = "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.";
 "Commit details are unavailable." = "Commit details are unavailable.";
+"Detached HEAD" = "Detached HEAD";
 "File history is unavailable." = "File history is unavailable.";
 "File mode changes are not yet supported. This change cannot be reviewed here." = "File mode changes are not yet supported. This change cannot be reviewed here.";
 "Files with unresolved conflicts cannot be staged here." = "Files with unresolved conflicts cannot be staged here.";
@@ -31,8 +36,10 @@
 "Git returned an unsupported reference name." = "Git returned an unsupported reference name.";
 "Git returned incomplete comparison attributes." = "Git returned incomplete comparison attributes.";
 "HEAD changed during the scan. Reload to retry." = "HEAD changed during the scan. Reload to retry.";
+"Invalid regular expression." = "Invalid regular expression.";
 "Loading PDF preview…" = "Loading PDF preview…";
 "Loffo needs permission to read this folder." = "Loffo needs permission to read this folder.";
+"No active working-tree checkpoint." = "No active working-tree checkpoint.";
 "No readable HEAD commit." = "No readable HEAD commit.";
 "No readable HEAD commit. Initial and untracked-file comparisons will be added later." = "No readable HEAD commit. Initial and untracked-file comparisons will be added later.";
 "Only regular files can be opened in this prototype." = "Only regular files can be opened in this prototype.";
@@ -94,6 +101,7 @@
 "The video preview session has ended." = "The video preview session has ended.";
 "The video requested an invalid range of file data." = "The video requested an invalid range of file data.";
 "The video resolution exceeds the preview limit." = "The video resolution exceeds the preview limit.";
+"The working-tree checkpoint exceeds the 16 MB memory budget." = "The working-tree checkpoint exceeds the 16 MB memory budget.";
 "This Git path cannot be represented as UTF-8." = "This Git path cannot be represented as UTF-8.";
 "This PDF exceeds the 1,000-page preview limit." = "This PDF exceeds the 1,000-page preview limit.";
 "This PDF is damaged or has no readable pages." = "This PDF is damaged or has no readable pages.";
@@ -117,3 +125,5 @@
 "Unmerged index entries could not be listed." = "Unmerged index entries could not be listed.";
 "Untracked files could not be listed." = "Untracked files could not be listed.";
 "Video preview is unavailable." = "Video preview is unavailable.";
+"bare" = "bare";
+"now" = "now";

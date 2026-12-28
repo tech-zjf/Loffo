@@ -21,35 +21,46 @@ struct PopoverPlacement {
     let edge: Edge
     let frame: NSRect
 
-    static func resolve(anchor: NSRect, size: NSSize, visibleFrame: NSRect, preferredEdge: Edge)
-        -> PopoverPlacement
-    {
+    static func resolve(
+        anchor: NSRect, size: NSSize, visibleFrame: NSRect, preferredEdge: Edge,
+        alignment: HorizontalAlignment = .center, spacing: CGFloat = 0
+    ) -> PopoverPlacement {
         let width = min(max(1, size.width), max(1, visibleFrame.width))
         let height = min(max(1, size.height), max(1, visibleFrame.height))
         var edge = preferredEdge
         switch edge {
-        case .top where anchor.minY - height < visibleFrame.minY:
-            if anchor.maxY + height <= visibleFrame.maxY { edge = .bottom }
-        case .bottom where anchor.maxY + height > visibleFrame.maxY:
-            if anchor.minY - height >= visibleFrame.minY { edge = .top }
-        case .leading where anchor.maxX + width > visibleFrame.maxX:
-            if anchor.minX - width >= visibleFrame.minX { edge = .trailing }
-        case .trailing where anchor.minX - width < visibleFrame.minX:
-            if anchor.maxX + width <= visibleFrame.maxX { edge = .leading }
+        case .top where anchor.minY - height - spacing < visibleFrame.minY:
+            if anchor.maxY + height + spacing <= visibleFrame.maxY { edge = .bottom }
+        case .bottom where anchor.maxY + height + spacing > visibleFrame.maxY:
+            if anchor.minY - height - spacing >= visibleFrame.minY { edge = .top }
+        case .leading where anchor.maxX + width + spacing > visibleFrame.maxX:
+            if anchor.minX - width - spacing >= visibleFrame.minX { edge = .trailing }
+        case .trailing where anchor.minX - width - spacing < visibleFrame.minX:
+            if anchor.maxX + width + spacing <= visibleFrame.maxX { edge = .leading }
         default:
             break
+        }
+
+        let horizontalOrigin: CGFloat
+        switch alignment {
+        case .leading:
+            horizontalOrigin = anchor.minX
+        case .trailing:
+            horizontalOrigin = anchor.maxX - width
+        default:
+            horizontalOrigin = anchor.midX - width / 2
         }
 
         let origin: NSPoint
         switch edge {
         case .top:
-            origin = NSPoint(x: anchor.midX - width / 2, y: anchor.minY - height)
+            origin = NSPoint(x: horizontalOrigin, y: anchor.minY - height - spacing)
         case .bottom:
-            origin = NSPoint(x: anchor.midX - width / 2, y: anchor.maxY)
+            origin = NSPoint(x: horizontalOrigin, y: anchor.maxY + spacing)
         case .leading:
-            origin = NSPoint(x: anchor.maxX, y: anchor.midY - height / 2)
+            origin = NSPoint(x: anchor.maxX + spacing, y: anchor.midY - height / 2)
         case .trailing:
-            origin = NSPoint(x: anchor.minX - width, y: anchor.midY - height / 2)
+            origin = NSPoint(x: anchor.minX - width - spacing, y: anchor.midY - height / 2)
         }
         let x = min(max(visibleFrame.minX, origin.x), visibleFrame.maxX - width)
         let y = min(max(visibleFrame.minY, origin.y), visibleFrame.maxY - height)
@@ -60,6 +71,9 @@ struct PopoverPlacement {
 private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let arrowEdge: Edge
+    let alignment: HorizontalAlignment
+    let showsArrow: Bool
+    let spacing: CGFloat
     let accessibilityTitle: String?
     let cornerRadius: CGFloat
     let keyDown: ((NSEvent) -> Bool)?
@@ -79,6 +93,9 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     func updateNSView(_ view: PopoverAnchorView, context: Context) {
         context.coordinator.binding = $isPresented
         context.coordinator.arrowEdge = arrowEdge
+        context.coordinator.alignment = alignment
+        context.coordinator.showsArrow = showsArrow
+        context.coordinator.spacing = spacing
         context.coordinator.accessibilityTitle = accessibilityTitle
         context.coordinator.cornerRadius = cornerRadius
         context.coordinator.keyDown = keyDown
@@ -94,6 +111,9 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
     @MainActor final class Coordinator {
         var binding: Binding<Bool>?
         var arrowEdge: Edge = .top
+        var alignment: HorizontalAlignment = .center
+        var showsArrow = true
+        var spacing: CGFloat = 0
         var accessibilityTitle: String?
         var cornerRadius: CGFloat = LoffoMetrics.cardRadius
         var content: (() -> Panel)?
@@ -124,7 +144,8 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                 let maximumSize = Self.maximumPopoverSize(in: visibleFrame)
                 let host = NSHostingView(
                     rootView: LoffoPopoverSurface(
-                        edge: .top, maximumSize: maximumSize, cornerRadius: cornerRadius, content: content))
+                        edge: .top, maximumSize: maximumSize, cornerRadius: cornerRadius,
+                        showsArrow: showsArrow, content: content))
                 let panel = PopoverWindow(
                     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
                     defer: false)
@@ -133,6 +154,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                 panel.hasShadow = true
                 panel.isReleasedWhenClosed = false
                 panel.contentView = host
+                panel.appearance = window.effectiveAppearance
                 panel.becomesKeyOnlyIfNeeded = true
                 window.addChildWindow(panel, ordered: .above)
                 self.host = host
@@ -185,6 +207,7 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
                     return event
                 }
             }
+            panel?.appearance = window.effectiveAppearance
             panel?.setAccessibilityTitle(accessibilityTitle)
             reposition()
             panel?.orderFront(nil)
@@ -221,16 +244,19 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
             let visibleSize = bounds.size
             let maximumSize = Self.maximumPopoverSize(in: bounds)
             host.rootView = LoffoPopoverSurface(
-                edge: edge, maximumSize: maximumSize, cornerRadius: cornerRadius, content: content)
+                edge: edge, maximumSize: maximumSize, cornerRadius: cornerRadius,
+                showsArrow: showsArrow, content: content)
             var size = host.fittingSize
-            size.width = min(size.width, min(visibleSize.width, maximumSize.width + 5))
-            size.height = min(size.height, min(visibleSize.height, maximumSize.height + 5))
+            let arrowPad: CGFloat = showsArrow ? 5 : 0
+            size.width = min(size.width, min(visibleSize.width, maximumSize.width + arrowPad))
+            size.height = min(size.height, min(visibleSize.height, maximumSize.height + arrowPad))
             let placement = PopoverPlacement.resolve(
-                anchor: anchorRect, size: size, visibleFrame: bounds, preferredEdge: edge)
+                anchor: anchorRect, size: size, visibleFrame: bounds, preferredEdge: edge,
+                alignment: alignment, spacing: spacing)
             if placement.edge != edge {
                 host.rootView = LoffoPopoverSurface(
                     edge: placement.edge, maximumSize: maximumSize, cornerRadius: cornerRadius,
-                    content: content)
+                    showsArrow: showsArrow, content: content)
             }
             panel.setFrame(placement.frame, display: true)
         }
@@ -279,14 +305,26 @@ private struct PopoverAnchor<Panel: View>: NSViewRepresentable {
 extension View {
     /// Anchors an application-styled panel to the source view and keeps it within the visible part of the parent window.
     public func loffoPopover<Content: View>(
-        isPresented: Binding<Bool>, arrowEdge: Edge = .top, accessibilityTitle: String? = nil,
-        cornerRadius: CGFloat = LoffoMetrics.cardRadius, keyDown: ((NSEvent) -> Bool)? = nil,
+        isPresented: Binding<Bool>,
+        arrowEdge: Edge = .top,
+        alignment: HorizontalAlignment = .center,
+        showsArrow: Bool = true,
+        spacing: CGFloat = 0,
+        accessibilityTitle: String? = nil,
+        cornerRadius: CGFloat = LoffoMetrics.cardRadius,
+        keyDown: ((NSEvent) -> Bool)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         background(
             PopoverAnchor(
-                isPresented: isPresented, arrowEdge: arrowEdge, accessibilityTitle: accessibilityTitle,
-                cornerRadius: cornerRadius, keyDown: keyDown,
+                isPresented: isPresented,
+                arrowEdge: arrowEdge,
+                alignment: alignment,
+                showsArrow: showsArrow,
+                spacing: spacing,
+                accessibilityTitle: accessibilityTitle,
+                cornerRadius: cornerRadius,
+                keyDown: keyDown,
                 content: content))
     }
 }

@@ -107,6 +107,7 @@ extension WorkspaceModel {
                 break
             }
             repositoryChangesSession.requireReviewValidation(for: relative)
+            reviewNotesSession.markStale(forPath: relative)
             if fileTreeSession.snapshot?.completePaths?.contains(relative) != true { full = true }
         }
         if policy { invalidateRepositoryState() }
@@ -222,7 +223,7 @@ extension WorkspaceModel {
                             : (listing.usesGitIgnore
                                 ? try await self.traceWorkspaceStage("refreshBranchLookup") {
                                     try await self.workspace.branch(in: root)
-                                } : L10n.text("Local folder"))
+                                } : "Local folder")
                         guard self.projectEpoch == epoch, self.listingSession.generation == generation else {
                             continue
                         }
@@ -248,10 +249,10 @@ extension WorkspaceModel {
                         if let fileIndex { self.publishFileTree(fileIndex) }
                         if self.showsDiff || listing.usesGitIgnore {
                             do {
-                                let (changes, changedListing) = try await self.traceWorkspaceStage(
+                                let (rawChanges, _) = try await self.traceWorkspaceStage(
                                     "refreshChangesScan"
                                 ) {
-                                    try await self.scanChanges(in: root, previous: self.publishedChanges)
+                                    try await self.scanChanges(in: root, previous: self.latestRawGitChanges)
                                 }
                                 guard self.projectEpoch == epoch, self.listingSession.generation == generation
                                 else {
@@ -262,7 +263,8 @@ extension WorkspaceModel {
                                 else {
                                     continue
                                 }
-                                if changes.isLimited {
+                                self.latestRawGitChanges = rawChanges
+                                if rawChanges.isLimited {
                                     self.repositoryChangesSession.setError(
                                         L10n.text("The changed-file listing is incomplete."))
                                     self.invalidateChanges(in: root)
@@ -272,8 +274,28 @@ extension WorkspaceModel {
                                     self.fileListingWarning = self.warning(for: listing)
                                     continue
                                 }
+                                let changes: FileListing
+                                if let opened = self.previewWorkspace,
+                                    self.checkpointSession.activeCheckpoint != nil
+                                {
+                                    changes = try await self.checkpointSession.projectIncrementalChanges(
+                                        from: rawChanges, in: opened)
+                                    guard self.projectEpoch == epoch,
+                                        self.listingSession.generation == generation
+                                    else { continue }
+                                } else {
+                                    changes = rawChanges
+                                }
+                                let changedListing =
+                                    changes === self.publishedChanges
+                                    ? false
+                                    : (try !changes.containsSameFiles(
+                                        as: self.publishedChanges?.files ?? []))
+
+                                let previousGitHead = self.latestGitHeadRevision
+                                self.latestGitHeadRevision = rawChanges.revision
                                 if self.isFileHistoryPresented, !self.historyRefreshRequested,
-                                    let previous = self.changesRevision, previous != changes.revision,
+                                    let previous = previousGitHead, previous != rawChanges.revision,
                                     let path = self.focusedDocumentPath
                                 {
                                     self.resetFileHistory()
@@ -292,13 +314,13 @@ extension WorkspaceModel {
                                     self.repositoryChangesSession.invalidateReviews()
                                 }
                                 // The page token includes refs and filters. Changes only supplies HEAD.
-                                let previousHead = self.repositoryHistoryHead ?? self.changesRevision
+                                let previousHead = self.repositoryHistoryHead ?? previousGitHead
                                 self.repositoryChangesSession.publish(changes, filesChanged: changedListing)
                                 // All visible comparison readers must see the metadata for this scan,
                                 // even for edits that leave the path list and HEAD unchanged.
                                 if self.hasVisibleComparisonTab { self.comparisonTabRevision = UUID() }
                                 if self.isGitLogPresented, !self.historyRefreshRequested,
-                                    (previousHead != nil && previousHead != changes.revision)
+                                    (previousHead != nil && previousHead != rawChanges.revision)
                                         || self.repositoryHistoryError != nil
                                 {
                                     self.loadRepositoryHistory(reset: true)

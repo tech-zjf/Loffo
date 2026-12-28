@@ -16,6 +16,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         let comparisonRevision: String?
         let expanded: Bool
         let sideBySide: Bool
+        let options: DiffOptions
     }
     private struct Entry {
         let presentation: CodePresentation
@@ -73,12 +74,13 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         return PreviewCacheGeneration(cacheEpoch: cacheEpoch, workspaceEpoch: workspaceEpoch)
     }
 
-    public func release(workspace: OpenedWorkspaceRoot) {
+    @discardableResult
+    public func release(workspace: OpenedWorkspaceRoot) -> Bool {
         let key = workspace
-        guard let leases = workspaceLeases[key] else { return }
+        guard let leases = workspaceLeases[key] else { return false }
         if leases > 1 {
             workspaceLeases[key] = leases - 1
-            return
+            return false
         }
         workspaceLeases.removeValue(forKey: key)
         workspaceEpochs.removeValue(forKey: key)
@@ -87,16 +89,17 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         removeEntries(where: { $0.workspace == key })
         removeImages(where: { $0.workspace == key })
         removePDFs(where: { $0.workspace == key })
+        return true
     }
 
     public func value(
         workspace: OpenedWorkspaceRoot, path: String, comparison: Bool, comparisonRevision: String? = nil,
-        expanded: Bool, sideBySide: Bool = false
+        expanded: Bool, sideBySide: Bool = false, options: DiffOptions = DiffOptions()
     ) -> CodePresentation? {
         let key = Key(
             workspace: workspace, path: Data(path.utf8),
             comparison: comparison, comparisonRevision: comparisonRevision, expanded: expanded,
-            sideBySide: sideBySide)
+            sideBySide: sideBySide, options: comparison ? options : DiffOptions())
         return entry(for: key)?.presentation
     }
 
@@ -105,7 +108,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     ) -> CodePresentation? {
         let key = Key(
             workspace: workspace, path: Data(path.utf8), comparison: false, comparisonRevision: nil,
-            expanded: false, sideBySide: false)
+            expanded: false, sideBySide: false, options: DiffOptions())
         guard let entry = entry(for: key), entry.refinement > 0, entry.version == snapshot.version,
             entry.presentation.readingContentID == snapshot.content.id
         else { return nil }
@@ -182,6 +185,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
     public func insert(
         _ presentation: CodePresentation, workspace: OpenedWorkspaceRoot, path: String, comparison: Bool,
         comparisonRevision: String? = nil, expanded: Bool, sideBySide: Bool = false,
+        options: DiffOptions = DiffOptions(),
         version: UInt64, refinement: UInt64 = 0,
         generation expectedGeneration: PreviewCacheGeneration
     ) {
@@ -190,7 +194,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         let key = Key(
             workspace: workspaceKey, path: Data(path.utf8),
             comparison: comparison, comparisonRevision: comparisonRevision, expanded: expanded,
-            sideBySide: sideBySide)
+            sideBySide: sideBySide, options: comparison ? options : DiffOptions())
         // A budget or timeout fallback is useful for first paint only. Let the next
         // reader retry, and never displace a successful refinement of the same snapshot.
         let refinement = !comparison && presentation.syntaxLimited ? 0 : refinement
@@ -207,7 +211,7 @@ public struct PreviewCacheGeneration: Equatable, Sendable {
         let otherLayout = Key(
             workspace: key.workspace, path: key.path, comparison: key.comparison,
             comparisonRevision: key.comparisonRevision,
-            expanded: key.expanded, sideBySide: !key.sideBySide)
+            expanded: key.expanded, sideBySide: !key.sideBySide, options: key.options)
         if let old = entries.removeValue(forKey: otherLayout) {
             bytes -= old.cost
             order.removeAll { $0 == otherLayout }

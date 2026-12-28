@@ -12,6 +12,8 @@ struct SideBySideDiffView: View {
     let syntaxTheme: EditorSyntaxTheme
     let processingAdmission: WorkAdmission
     let editorContentIndexCache: EditorContentIndexCache
+    var beforeTitle: String? = nil
+    var afterTitle: String? = nil
 
     var onColumnDisplay: (@MainActor (CodeDiffSide, UUID, UUID?) -> Void)?
     var beforeReading: EditorReadingSession? = nil
@@ -32,8 +34,10 @@ struct SideBySideDiffView: View {
     }
 
     private var splitNavigation: CodeNavigation? {
-        guard let navigation, let starts = projection?.hunkStarts, !starts.isEmpty else { return nil }
-        return CodeNavigation(line: starts[min(hunkCursor, starts.count - 1)], id: navigation.id)
+        guard let navigation, let projection,
+            let row = navigation.resolvedSideBySideRow(in: projection)
+        else { return nil }
+        return CodeNavigation(line: row, id: navigation.id)
     }
 
     var body: some View {
@@ -41,10 +45,12 @@ struct SideBySideDiffView: View {
             if let projection {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        heading("Before")
-                        Rectangle().fill(LoffoPalette.border).frame(width: 1)
-                        heading("After")
-                    }.frame(height: LoffoMetrics.reviewColumnHeader)
+                        heading(beforeTitle ?? L10n.text("Before"))
+                        Rectangle().fill(LoffoPalette.border.opacity(0.85)).frame(width: 0.75)
+                        heading(afterTitle ?? L10n.text("After"))
+                    }
+                    .frame(height: 26)
+                    .background(LoffoPalette.sidebarSurface.opacity(0.7))
                     HStack(spacing: 0) {
                         CodeEditor(
                             presentation: column(projection.before),
@@ -56,7 +62,7 @@ struct SideBySideDiffView: View {
                             onDisplayChange: displayCallback(for: .before)
                         )
                         .environment(\.loffoScrollTrackInsets, EdgeInsets())
-                        Rectangle().fill(LoffoPalette.border).frame(width: 1)
+                        Rectangle().fill(LoffoPalette.border.opacity(0.85)).frame(width: 0.75)
                         CodeEditor(
                             presentation: column(projection.after),
                             navigation: splitNavigation,
@@ -86,11 +92,13 @@ struct SideBySideDiffView: View {
     }
 
     private func heading(_ title: String) -> some View {
-        Text(L10n.text(title))
-            .font(LoffoTypography.section)
+        Text(verbatim: title)
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(LoffoPalette.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .padding(.leading, 12)
-            .overlay(alignment: .bottom) { LoffoPalette.border.frame(height: 0.5) }
+            .padding(.horizontal, 12)
+            .overlay(alignment: .bottom) { LoffoPalette.border.opacity(0.85).frame(height: 0.5) }
     }
 }

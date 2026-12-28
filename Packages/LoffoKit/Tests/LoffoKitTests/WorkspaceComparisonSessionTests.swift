@@ -22,7 +22,7 @@ private actor WorkspaceComparisonReaderStub: WorkspaceComparisonReading {
     }
 }
 
-private actor CancellationAwareComparisonDiff: DiffComputing {
+private actor CancellationAwareComparisonDiff: TestDiffComputing {
     private(set) var hasStarted = false
 
     func compare(before: String, after: String) async throws -> DiffResult {

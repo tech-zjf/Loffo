@@ -35,34 +35,58 @@ public struct PublicationGate: Sendable {
     }
 }
 
+public struct DiffOptions: Sendable, Hashable {
+    public var ignoreWhitespace: Bool
+    public init(ignoreWhitespace: Bool = false) {
+        self.ignoreWhitespace = ignoreWhitespace
+    }
+}
+
 public enum DiffKind: Sendable, Equatable { case context, added, removed }
 public struct DiffLine: Sendable, Equatable {
     public let text: String
+    /// Preserves the exact baseline spelling for context rows matched under `ignoreWhitespace`.
+    package let beforeText: String?
     public let kind: DiffKind
     public let oldNumber: Int?
     public let newNumber: Int?
-    public init(text: String, kind: DiffKind, oldNumber: Int?, newNumber: Int?) {
+    /// UTF-16 ranges inside this row's display body (`0..<bodyLength`) highlighting word-level edits.
+    public let inlineChanges: [NSRange]
+    public init(
+        text: String, kind: DiffKind, oldNumber: Int?, newNumber: Int?,
+        inlineChanges: [NSRange] = [], beforeText: String? = nil
+    ) {
         self.text = text
+        self.beforeText = beforeText
         self.kind = kind
         self.oldNumber = oldNumber
         self.newNumber = newNumber
+        self.inlineChanges = inlineChanges
     }
 }
 
 public struct DiffResult: Sendable {
     public let lines: [DiffLine]
     public let isCoarse: Bool
+    public let options: DiffOptions
     public var added: Int { lines.reduce(0) { $0 + ($1.kind == .added ? 1 : 0) } }
     public var removed: Int { lines.reduce(0) { $0 + ($1.kind == .removed ? 1 : 0) } }
     public var text: String { lines.map(\.text).joined() }
-    public init(lines: [DiffLine], isCoarse: Bool) {
+    public init(lines: [DiffLine], isCoarse: Bool, options: DiffOptions = DiffOptions()) {
         self.lines = lines
         self.isCoarse = isCoarse
+        self.options = options
     }
 }
 
 public protocol DiffComputing: Sendable {
-    func compare(before: String, after: String) async throws -> DiffResult
+    func compare(before: String, after: String, options: DiffOptions) async throws -> DiffResult
+}
+
+extension DiffComputing {
+    public func compare(before: String, after: String) async throws -> DiffResult {
+        try await compare(before: before, after: after, options: DiffOptions())
+    }
 }
 
 /// The two arrays use their original input's UTF-16 coordinates in every display layout.
@@ -143,6 +167,34 @@ public struct CodePresentation: Sendable {
         copy.sideBySide = projection
         copy.estimatedCacheBytes += projection?.estimatedAdditionalCacheBytes ?? 0
         return copy
+    }
+
+    /// O(1) displayed line count used for soft-wrap threshold checks without scanning text on the main actor.
+    public var estimatedLineCount: Int {
+        if let rows { return rows.count }
+        if let starts = readingLineStarts { return starts.count }
+        if let starts = diffLineStarts { return starts.count }
+        return 0
+    }
+
+    /// Maximum 1-based logical source line number represented by this presentation.
+    public var maximumSourceLine: Int {
+        if let lines = diff?.lines, !lines.isEmpty {
+            var high = 1
+            for item in lines.reversed() {
+                if let n = item.newNumber { high = max(high, n) }
+                if let o = item.oldNumber { high = max(high, o) }
+                if high > 1 { break }
+            }
+            for item in lines {
+                if let n = item.newNumber, n > high { high = n }
+                if let o = item.oldNumber, o > high { high = o }
+            }
+            return high
+        }
+        if let starts = readingLineStarts { return max(1, starts.count) }
+        if let starts = diffLineStarts { return max(1, starts.count - 1) }
+        return max(1, text.reduce(1) { $0 + ($1 == "\n" ? 1 : 0) })
     }
 
     package init(reading snapshot: TextSnapshot, highlights: SyntaxHighlights? = nil) {
