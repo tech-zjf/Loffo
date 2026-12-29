@@ -22,6 +22,7 @@ extension WorkspaceView {
                             .foregroundStyle(LoffoPalette.text.opacity(0.9))
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .frame(maxWidth: 220, alignment: .leading)
                         if hasMultipleWorktrees {
                             Text(verbatim: "\(model.worktrees.count)")
                                 .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
@@ -486,6 +487,7 @@ extension WorkspaceView {
         }
         .padding(2)
         .frame(height: 26)
+        .fixedSize(horizontal: true, vertical: false)
         .background(
             LoffoPalette.toolbarControlFill,
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)

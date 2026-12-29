@@ -1034,23 +1034,25 @@ public struct CodeEditor: NSViewRepresentable {
                         forUTF16Offset: max(range.location, NSMaxRange(range) - 1), lineStarts: lineStarts))
                 if startRow <= endRow {
                     for rowIdx in startRow...endRow {
-                        let resolvedLine =
-                            current.rows.flatMap { $0.indices.contains(rowIdx) ? $0[rowIdx].line : nil }
-                            ?? (current.diff.flatMap {
-                                $0.lines.indices.contains(rowIdx) ? $0.lines[rowIdx] : nil
-                            })
-                        guard let diffLine = resolvedLine,
+                        guard let diffLine = current.diffLine(atRow: rowIdx),
                             diffLine.kind != .context,
                             !diffLine.inlineChanges.isEmpty
                         else {
                             continue
                         }
                         let rowStart = lineStarts[rowIdx]
+                        let rowEnd =
+                            rowIdx + 1 < lineStarts.count
+                            ? min(lineStarts[rowIdx + 1], storage.length)
+                            : storage.length
+                        let rowBounds = NSRange(location: rowStart, length: max(0, rowEnd - rowStart))
                         let wordColor = NSColor(
                             diffLine.kind == .added
                                 ? LoffoPalette.addedWordBackground : LoffoPalette.removedWordBackground)
                         for span in diffLine.inlineChanges where span.length > 0 {
-                            let docSpan = NSRange(location: rowStart + span.location, length: span.length)
+                            let docSpan = NSIntersectionRange(
+                                NSRange(location: rowStart + span.location, length: span.length),
+                                rowBounds)
                             let intersection = NSIntersectionRange(docSpan, range)
                             if intersection.length > 0, NSMaxRange(intersection) <= storage.length {
                                 storage.addAttribute(.backgroundColor, value: wordColor, range: intersection)

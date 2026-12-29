@@ -325,6 +325,7 @@ public struct LoffoPillButton: View {
             }
             .padding(.horizontal, 8)
             .frame(height: height)
+            .fixedSize(horizontal: true, vertical: false)
             .background(backgroundColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay {
                 if showsBorder {

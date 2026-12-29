@@ -60,3 +60,51 @@ import Testing
     #expect(split.before.text.contains("    let count = 1\n"))
     #expect(split.after.text.contains("        let   count = 1\n"))
 }
+
+@Test func sideBySidePlaceholderRowsNeverFallBackToDiffLinesForInlineHighlights() async throws {
+    let diff = LineDiff()
+    let before = """
+        import Foundation
+
+        public struct CodeNavigation: Sendable {
+            public let id: UUID
+            public let line: Int
+        }
+        """
+    let after = """
+        import Foundation
+
+        public struct CodeNavigation: Sendable, Equatable {
+            public enum Target: Sendable, Equatable {
+                case displayRow(Int)
+            }
+            public let id: UUID
+            public let line: Int
+        }
+        """
+    let result = try await diff.compare(before: before, after: after)
+    let split = SideBySideProjection(result: result)
+    let beforePresentation = CodePresentation(
+        column: split.before, diff: result, hunkStarts: split.hunkStarts,
+        estimatedCacheBytes: 0, id: UUID())
+
+    // Row 3 in `before` is a virtual placeholder aligned with added lines on the right,
+    // while `result.lines[3]` is the added `Equatable` line carrying inlineChanges.
+    #expect(split.before.rows[3].isPlaceholder)
+    #expect(split.before.rows[3].line == nil)
+    #expect(result.lines[3].kind == .added)
+    #expect(!result.lines[3].inlineChanges.isEmpty)
+
+    // `diffLine(atRow:)` must strictly return nil for placeholder rows rather than leaking `result.lines[3]`.
+    #expect(beforePresentation.diffLine(atRow: 3) == nil)
+    for (rowIndex, row) in split.before.rows.enumerated() where row.isPlaceholder {
+        #expect(beforePresentation.diffLine(atRow: rowIndex) == nil)
+    }
+
+    // Unified hunk headings (line == nil, heading != nil) must also never fall back to `result.lines[rowIndex]`.
+    let unified = UnifiedProjection(result: result, expanded: false)
+    let unifiedPresentation = CodePresentation(result: result, unified: unified)
+    for (rowIndex, row) in unified.rows.enumerated() where row.heading != nil {
+        #expect(unifiedPresentation.diffLine(atRow: rowIndex) == nil)
+    }
+}

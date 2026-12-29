@@ -169,6 +169,18 @@ public struct CodePresentation: Sendable {
         return copy
     }
 
+    /// Resolves the diff line belonging to a displayed row without ever falling back from
+    /// a projected placeholder or hunk-heading row to `diff.lines[rowIndex]`.
+    package func diffLine(atRow rowIndex: Int) -> DiffLine? {
+        if let rows {
+            return rows.indices.contains(rowIndex) ? rows[rowIndex].line : nil
+        }
+        if let diff {
+            return diff.lines.indices.contains(rowIndex) ? diff.lines[rowIndex] : nil
+        }
+        return nil
+    }
+
     /// O(1) displayed line count used for soft-wrap threshold checks without scanning text on the main actor.
     public var estimatedLineCount: Int {
         if let rows { return rows.count }
