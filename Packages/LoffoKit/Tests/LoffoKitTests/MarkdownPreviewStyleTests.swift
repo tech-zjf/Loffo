@@ -386,6 +386,7 @@ import Testing
     let host = NSHostingView(rootView: MarkdownTableView(table: table).frame(width: 710))
     host.frame = NSRect(origin: .zero, size: host.fittingSize)
     let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .aqua)
     window.isReleasedWhenClosed = false
     window.contentView = host
     window.orderBack(nil)

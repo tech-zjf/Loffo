@@ -27,7 +27,7 @@ struct CommitSummary: View {
                             Image(systemName: "square.on.square").font(.system(size: 8))
                         }.padding(.horizontal, 5).padding(.vertical, 2)
                             .background(.black.opacity(0.025), in: RoundedRectangle(cornerRadius: 4))
-                    }.buttonStyle(.plain).help(L10n.text("Copy commit ID"))
+                    }.buttonStyle(.plain).loffoCursor(.pointingHand).help(L10n.text("Copy commit ID"))
                         .accessibilityLabel(L10n.text("Copy commit ID"))
                     if let date = first.committedAt {
                         Text("·")
@@ -130,6 +130,7 @@ struct FileHistoryList: View {
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .loffoCursor(.pointingHand)
                     .accessibilityIdentifier("file-history-" + commit.id)
                     .help(commit.id)
                     .contextMenu {
@@ -193,7 +194,7 @@ struct SelectedLineHistory: View {
                 requested = true
             } label: {
                 Label(L10n.format("Last change to line %ld", line), systemImage: "person.text.rectangle")
-            }.buttonStyle(.plain).disabled(requested)
+            }.buttonStyle(.plain).disabled(requested).loffoCursor(.pointingHand)
             if let result {
                 Text(verbatim: result.subject).lineLimit(3).help(result.subject)
                 Button {
@@ -201,13 +202,13 @@ struct SelectedLineHistory: View {
                     NSPasteboard.general.setString(result.id, forType: .string)
                 } label: {
                     Text(verbatim: String(result.id.prefix(10)) + " · " + result.author)
-                }.buttonStyle(.plain).help(L10n.text("Copy commit ID"))
+                }.buttonStyle(.plain).loffoCursor(.pointingHand).help(L10n.text("Copy commit ID"))
                 Button {
                     open(result, result.parents.first)
                 } label: {
                     Label(L10n.text("Open commit patch"), systemImage: "doc.text.magnifyingglass")
                 }
-                .buttonStyle(.plain).foregroundStyle(LoffoPalette.accent)
+                .buttonStyle(.plain).foregroundStyle(LoffoPalette.accent).loffoCursor(.pointingHand)
                 .accessibilityIdentifier("line-history-patch-" + result.id)
                 .contextMenu { HistoryCommitMenu(commit: result, open: open) }
             } else if let status {

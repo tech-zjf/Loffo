@@ -27,6 +27,7 @@ struct CommitInspectionPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button(action: close) { Label(L10n.text("Git Graph"), systemImage: "chevron.backward") }
+                    .loffoCursor(.pointingHand)
                 Text(commit.subject).font(LoffoTypography.section).lineLimit(1)
                 Spacer()
                 if let comparisonBase {
@@ -45,6 +46,7 @@ struct CommitInspectionPanel: View {
                     }.fixedSize().help(L10n.text("Compare with parent"))
                 }
                 Button(action: close) { Image(systemName: "xmark") }
+                    .loffoCursor(.pointingHand)
                     .accessibilityLabel(L10n.text("Close commit details"))
             }.buttonStyle(.plain).padding(.horizontal, 12).frame(height: 32)
             Divider()
@@ -89,7 +91,7 @@ struct CommitInspectionPanel: View {
                                             Text(L10n.text("Binary"))
                                         }
                                     }.padding(.horizontal, 10).frame(height: 25).contentShape(Rectangle())
-                                }.buttonStyle(.plain).help(change.path)
+                                }.buttonStyle(.plain).loffoCursor(.pointingHand).help(change.path)
                                     .accessibilityLabel(Text(verbatim: change.path))
                                     .accessibilityIdentifier("commit-file-" + change.path)
                                     .onDrag { model.editorDrag.begin(.file(destination)) }

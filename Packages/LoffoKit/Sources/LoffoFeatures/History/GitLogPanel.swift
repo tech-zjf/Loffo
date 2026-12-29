@@ -79,7 +79,7 @@ struct GitLogPanel: View {
                                                 .horizontal, 10
                                             )
                                             .frame(height: 26).contentShape(Rectangle())
-                                        }.buttonStyle(.plain)
+                                        }.buttonStyle(.plain).loffoCursor(.pointingHand)
                                     }
                                     ForEach(model.repositoryHistory) { commit in
                                         let references = referencesByCommit[commit.id] ?? []
@@ -155,10 +155,11 @@ struct GitLogPanel: View {
                                             }.padding(.horizontal, 10).frame(height: 26)
                                                 .background(
                                                     highlighted == commit.id || focusedCommit == commit.id
-                                                        ? LoffoPalette.selection : Color.clear
+                                                        ? LoffoPalette.neutralSelection : Color.clear
                                                 )
                                                 .contentShape(Rectangle())
                                         }.buttonStyle(.plain)
+                                            .loffoCursor(.pointingHand)
                                             .focused($focusedCommit, equals: commit.id)
                                             .onKeyPress(.downArrow) {
                                                 move(from: commit.id, by: 1, in: proxy)
@@ -288,7 +289,10 @@ struct GitLogPanel: View {
                 .frame(maxWidth: compact ? 115 : 195, alignment: .leading)
 
                 Spacer(minLength: 0)
-                Toggle(
+                LoffoCheckbox(
+                    compact ? nil : L10n.text("Show Remote Branches"),
+                    iconOnly: compact ? "cloud" : nil,
+                    accessibilityLabel: L10n.text("Show Remote Branches"),
                     isOn: Binding(
                         get: { filter.showsRemoteBranches },
                         set: { showsRemote in
@@ -301,12 +305,7 @@ struct GitLogPanel: View {
                                     referenceName: selectedReference, showsRemoteBranches: showsRemote))
                         }
                     )
-                ) {
-                    if compact { Image(systemName: "cloud") } else { Text(L10n.text("Show Remote Branches")) }
-                }
-                .accessibilityLabel(L10n.text("Show Remote Branches"))
-                .help(L10n.text("Show Remote Branches"))
-                .toggleStyle(.checkbox)
+                )
                 .fixedSize()
             }
             HStack(spacing: stacked ? 6 : 10) {

@@ -73,14 +73,27 @@ struct ScrollAnchor: Sendable {
     let line: Int
     let utf16Offset: Int
     let intraLine: Double
-    static func capture(lineStarts: [Int], y: Double) -> ScrollAnchor {
-        let line = min(lineStarts.count - 1, max(0, Int((y - 4) / Double(LoffoMetrics.line))))
+
+    static func capture(
+        lineStarts: [Int], y: Double, lineHeight: Double = Double(LoffoMetrics.line)
+    ) -> ScrollAnchor {
+        let step = max(1, lineHeight)
+        let line = min(lineStarts.count - 1, max(0, Int((y - 4) / step)))
         return ScrollAnchor(
-            line: line, utf16Offset: lineStarts[line], intraLine: y - Double(line) * Double(LoffoMetrics.line)
+            line: line, utf16Offset: lineStarts[line], intraLine: y - Double(line) * step
         )
     }
 
-    func restoredY(lineStarts: [Int], patch: TextPatch) -> Double {
+    static func captureWrapped(
+        line: Int, lineStarts: [Int], intraLine: Double
+    ) -> ScrollAnchor {
+        let clamped = min(max(0, line), max(0, lineStarts.count - 1))
+        let offset = lineStarts.indices.contains(clamped) ? lineStarts[clamped] : 0
+        return ScrollAnchor(line: clamped, utf16Offset: offset, intraLine: max(0, intraLine))
+    }
+
+    func restoredLine(lineStarts: [Int], patch: TextPatch) -> Int {
+        guard !lineStarts.isEmpty else { return 0 }
         let target = patch.map(utf16Offset)
         var low = 0
         var high = lineStarts.count
@@ -88,6 +101,13 @@ struct ScrollAnchor: Sendable {
             let middle = low + (high - low) / 2
             if lineStarts[middle] <= target { low = middle + 1 } else { high = middle }
         }
-        return max(0, Double(max(0, low - 1)) * Double(LoffoMetrics.line) + intraLine)
+        return min(lineStarts.count - 1, max(0, low - 1))
+    }
+
+    func restoredY(
+        lineStarts: [Int], patch: TextPatch, lineHeight: Double = Double(LoffoMetrics.line)
+    ) -> Double {
+        let step = max(1, lineHeight)
+        return max(0, Double(restoredLine(lineStarts: lineStarts, patch: patch)) * step + intraLine)
     }
 }

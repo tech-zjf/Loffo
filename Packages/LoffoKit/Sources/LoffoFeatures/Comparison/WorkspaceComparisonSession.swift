@@ -41,14 +41,15 @@ struct WorkspaceBaselineSelection {
     }
 
     func compare(
-        before: String, after: String, retaining baselineLease: BaselineLease,
+        before: String, after: String, options: DiffOptions = DiffOptions(),
+        retaining baselineLease: BaselineLease,
         isCurrent: @MainActor () -> Bool
     ) async throws -> DiffResult {
         try validateCurrent(isCurrent)
         let diff = diff
         let worker = Task { [baselineLease] in
             defer { withExtendedLifetime(baselineLease) {} }
-            return try await diff.compare(before: before, after: after)
+            return try await diff.compare(before: before, after: after, options: options)
         }
         let workerID = UUID()
         diffWorkerID = workerID
@@ -76,11 +77,21 @@ struct WorkspaceBaselineSelection {
     func loadBaseline(
         root: URL, path: String, workingText: String, changesRevision: String?,
         openedWorkspace: OpenedWorkspaceRoot, cacheGeneration: PreviewCacheGeneration,
+        checkpointBaseline: (@Sendable () async throws -> ComparisonInput)? = nil,
         isCurrent: @MainActor () -> Bool
     ) async throws -> (snapshot: BaselineSnapshot, lease: BaselineLease) {
         let permit = try await baselineAdmission.acquire(bytes: BaselineLease.reservedBytes)
         let lease = BaselineLease(permit: permit)
         try validateCurrent(isCurrent)
+
+        if let checkpointBaseline {
+            let input = try await checkpointBaseline()
+            try validateCurrent(isCurrent)
+            let snapshot = try await BaselineSnapshot.capture(
+                input, work: projectionWork, retainedBytes: retainedBytes)
+            try validateCurrent(isCurrent)
+            return (snapshot, lease)
+        }
 
         let snapshot: BaselineSnapshot
         if let key = WorkspaceRevisionKey(

@@ -127,11 +127,19 @@ public struct MarkdownInline: Sendable, Equatable {
     public let styles: MarkdownInlineStyle
     /// A web link can be opened explicitly by the presentation layer. Images carry only their label.
     public let destination: URL?
+    /// An unschemed relative repository document target (e.g. `docs/guide.md#L12`), never a web or custom URL.
+    public let relativeTarget: String?
 
-    public init(text: String, styles: MarkdownInlineStyle = [], destination: URL? = nil) {
+    public init(
+        text: String,
+        styles: MarkdownInlineStyle = [],
+        destination: URL? = nil,
+        relativeTarget: String? = nil
+    ) {
         self.text = text
         self.styles = styles
         self.destination = destination
+        self.relativeTarget = relativeTarget
     }
 }
 

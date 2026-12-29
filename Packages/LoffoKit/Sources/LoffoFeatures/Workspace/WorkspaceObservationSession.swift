@@ -13,10 +13,25 @@ import LoffoDomain
     private var generation = UUID()
     private var selectedFileGeneration = UUID()
 
-    var isMonitoringAvailable: Bool {
+    /// True while repository-wide FSEvents and Git metadata watches remain active.
+    /// Switching the selected file must not invalidate other files' review marks while this holds.
+    var isRepositoryMonitoringAvailable: Bool {
         !rootTemporarilyUnavailable && !workspaceLeases.isEmpty
             && workspaceLeases.allSatisfy(\.isActive)
             && repositoryFileLeases.values.allSatisfy(\.isActive)
+    }
+
+    var isSelectedFileStarting: Bool {
+        selectedFileLease?.isStarting == true
+    }
+
+    var isSelectedFileMonitoringFailed: Bool {
+        guard let lease = selectedFileLease else { return false }
+        return !lease.isActive && !lease.isStarting
+    }
+
+    var isMonitoringAvailable: Bool {
+        isRepositoryMonitoringAvailable
             && (selectedFileLease?.isActive ?? true) && (companion?.lease.isActive ?? true)
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import LoffoDesignSystem
 import SwiftUI
 
 /// A one-point separator with a wider hit region. AppKit delivers individual drag events; there is
@@ -46,8 +47,13 @@ public struct PaneResizeHandle: NSViewRepresentable {
     }
     required init?(coder: NSCoder) { nil }
 
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     public override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 233 / 255, green: 233 / 255, blue: 237 / 255, alpha: 1).setFill()
+        NSColor(LoffoPalette.border).setFill()
         NSRect(x: floor(bounds.midX), y: 0, width: 1, height: bounds.height).fill()
         if window?.firstResponder === self {
             NSColor.keyboardFocusIndicatorColor.setFill()

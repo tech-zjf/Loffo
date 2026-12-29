@@ -1,38 +1,96 @@
+import AppKit
 import Foundation
 import LoffoDesignSystem
 import LoffoDomain
 import SwiftUI
 
-/// Semantic editor colors. VS Code TextMate theme scopes are mapped into these stable categories.
+/// Semantic editor colors. VS Code TextMate theme scopes and Zed syntax maps resolve for both
+/// light and dark reading surfaces while preserving WCAG 4.5 contrast.
 public struct EditorSyntaxTheme: Sendable, Equatable {
     public static let maximumImportBytes = 2 * 1_024 * 1_024
     private var colors: [SyntaxKind: String]
     private var foregroundHex: String
+    private var darkColors: [SyntaxKind: String]
+    private var darkForegroundHex: String
 
-    public static let standard = EditorSyntaxTheme(colors: [
+    private static let standardLightColors: [SyntaxKind: String] = [
         .keyword: "AD1AF2", .string: "337B5C", .comment: "0D6E21", .number: "E07A20",
         .type: "000950", .importPath: "D61F27", .functionCall: "850023", .constructor: "006270",
         .parameter: "4470F6", .property: "6F42C1", .constant: "B85C00",
         .heading: "34304A", .markup: "8B6B40", .link: "176B87", .code: "4D5967",
-    ])
+    ]
+
+    private static let standardDarkColors: [SyntaxKind: String] = [
+        .keyword: "D38CFF", .string: "7FD4A8", .comment: "7B8794", .number: "F4A261",
+        .type: "8ECAE6", .importPath: "FF8585", .functionCall: "F59E9E", .constructor: "70D6D6",
+        .parameter: "8EB2FF", .property: "C3A6FF", .constant: "F2B872",
+        .heading: "E2DCFF", .markup: "D9B98B", .link: "72C8E8", .code: "A6B5C6",
+    ]
+
+    public static let standard = EditorSyntaxTheme(
+        lightColors: standardLightColors, lightForeground: "000950",
+        darkColors: standardDarkColors, darkForeground: "E6EAF2")
 
     public init(colors: [SyntaxKind: String], foreground: String = "000950") {
-        self.colors = colors.mapValues(ReadingRGB.readableInk)
-        foregroundHex = ReadingRGB.readableInk(foreground)
+        self.init(
+            lightColors: colors, lightForeground: foreground,
+            darkColors: colors, darkForeground: foreground)
+    }
+
+    private init(
+        lightColors: [SyntaxKind: String], lightForeground: String,
+        darkColors: [SyntaxKind: String], darkForeground: String
+    ) {
+        self.colors = lightColors.mapValues { ReadingRGB.readableInk($0, for: .light) }
+        self.foregroundHex = ReadingRGB.readableInk(lightForeground, for: .light)
+        self.darkColors = darkColors.mapValues { ReadingRGB.readableInk($0, for: .dark) }
+        self.darkForegroundHex = ReadingRGB.readableInk(darkForeground, for: .dark)
     }
 
     public func color(for kind: SyntaxKind) -> Color {
-        Color(hex: hexColor(for: kind))
+        Color(nsColor: nsColor(for: kind))
     }
 
     public func hexColor(for kind: SyntaxKind) -> String {
         colors[kind] ?? Self.standard.colors[kind] ?? "000950"
     }
 
-    public var hexForeground: String { foregroundHex }
-    public var foreground: Color { Color(hex: foregroundHex) }
+    public func hexDarkColor(for kind: SyntaxKind) -> String {
+        darkColors[kind] ?? Self.standard.darkColors[kind] ?? "E6EAF2"
+    }
 
-    /// Imports syntax colors from VS Code/TextMate or Zed theme JSON without changing Loffo's UI.
+    public var hexForeground: String { foregroundHex }
+    public var hexDarkForeground: String { darkForegroundHex }
+    public var foreground: Color { Color(nsColor: nsForeground) }
+
+    public var nsForeground: NSColor {
+        Self.dynamicNSColor(lightHex: foregroundHex, darkHex: darkForegroundHex)
+    }
+
+    public func nsColor(for kind: SyntaxKind) -> NSColor {
+        Self.dynamicNSColor(lightHex: hexColor(for: kind), darkHex: hexDarkColor(for: kind))
+    }
+
+    private static func dynamicNSColor(lightHex: String, darkHex: String) -> NSColor {
+        let light = nsColor(hex: lightHex, fallback: 0x10111A)
+        let dark = nsColor(hex: darkHex, fallback: 0xE6EAF2)
+        return NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    private static func nsColor(hex: String, fallback: UInt64) -> NSColor {
+        var value = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        if value.count == 8 { value = String(value.prefix(6)) }
+        let number = UInt64(value, radix: 16) ?? fallback
+        return NSColor(
+            srgbRed: CGFloat((number >> 16) & 0xFF) / 255,
+            green: CGFloat((number >> 8) & 0xFF) / 255,
+            blue: CGFloat(number & 0xFF) / 255,
+            alpha: 1)
+    }
+
+    /// Imports syntax colors from VS Code/TextMate or Zed theme JSON without changing Loffo's chrome.
     public init(importing data: Data) throws {
         guard data.count <= Self.maximumImportBytes,
             let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -56,32 +114,43 @@ public struct EditorSyntaxTheme: Sendable, Equatable {
         guard let style = themeObject["style"] as? [String: Any],
             let syntax = style["syntax"] as? [String: Any]
         else { throw ThemeImportError.invalidTheme }
-        var result = Self.standard.colors
+        var lightResult = Self.standardLightColors
+        var darkResult = Self.standardDarkColors
         for (name, rawStyle) in syntax {
             let value = rawStyle as? [String: Any]
             let color = value?["color"] as? String ?? rawStyle as? String
             guard let color, Self.isHexColor(color) else { continue }
-            Self.apply(color: color, scope: name.lowercased(), to: &result)
+            Self.apply(color: color, scope: name.lowercased(), to: &lightResult)
+            Self.apply(color: color, scope: name.lowercased(), to: &darkResult)
         }
         guard !syntax.isEmpty else { throw ThemeImportError.invalidTheme }
-        let foreground: String
+        let lightForeground: String
+        let darkForeground: String
         if let value = style["foreground"] as? String, Self.isHexColor(value) {
-            foreground = value
+            lightForeground = value
+            darkForeground = value
         } else {
-            foreground = Self.standard.hexForeground
+            lightForeground = Self.standard.hexForeground
+            darkForeground = Self.standard.hexDarkForeground
         }
-        self.init(colors: result, foreground: foreground)
+        self.init(
+            lightColors: lightResult, lightForeground: lightForeground,
+            darkColors: darkResult, darkForeground: darkForeground)
     }
 
     private static func importingVSCode(
         tokenColors: [[String: Any]], foreground: String?
     ) throws -> EditorSyntaxTheme {
-        var result = Self.standard.colors
-        let defaultForeground: String
+        var lightResult = Self.standardLightColors
+        var darkResult = Self.standardDarkColors
+        let lightForeground: String
+        let darkForeground: String
         if let value = foreground, Self.isHexColor(value) {
-            defaultForeground = value
+            lightForeground = value
+            darkForeground = value
         } else {
-            defaultForeground = Self.standard.hexForeground
+            lightForeground = Self.standard.hexForeground
+            darkForeground = Self.standard.hexDarkForeground
         }
         for rule in tokenColors {
             guard let settings = rule["settings"] as? [String: Any],
@@ -97,11 +166,14 @@ public struct EditorSyntaxTheme: Sendable, Equatable {
                 continue
             }
             for scope in scopes.map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }) {
-                Self.apply(color: foreground, scope: scope, to: &result)
+                Self.apply(color: foreground, scope: scope, to: &lightResult)
+                Self.apply(color: foreground, scope: scope, to: &darkResult)
             }
         }
         guard !tokenColors.isEmpty else { throw ThemeImportError.invalidTheme }
-        return EditorSyntaxTheme(colors: result, foreground: defaultForeground)
+        return EditorSyntaxTheme(
+            lightColors: lightResult, lightForeground: lightForeground,
+            darkColors: darkResult, darkForeground: darkForeground)
     }
 
     private static func apply(color: String, scope: String, to colors: inout [SyntaxKind: String]) {
@@ -179,19 +251,4 @@ public struct EditorSyntaxTheme: Sendable, Equatable {
 
 public enum ThemeImportError: Error {
     case invalidTheme
-}
-
-extension Color {
-    fileprivate init(hex: String) {
-        var value = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-        if value.count == 8 { value = String(value.prefix(6)) }
-        let number = UInt64(value, radix: 16) ?? 0x10111A
-        self.init(
-            .sRGB,
-            red: Double((number >> 16) & 0xFF) / 255,
-            green: Double((number >> 8) & 0xFF) / 255,
-            blue: Double(number & 0xFF) / 255,
-            opacity: 1
-        )
-    }
 }

@@ -10,8 +10,36 @@ struct QuickOpenPanel: View {
     let navigationIndices: NavigationIndexStore
     let filesRevision: UUID
     let admission: WorkAdmission
-    let onOpen: (String, UUID) -> Void
+    let onOpen: (String, UUID, Int?) -> Void
     let onDismiss: () -> Void
+
+    init(
+        query: Binding<String>, listing: FileListing?, navigationIndices: NavigationIndexStore,
+        filesRevision: UUID, admission: WorkAdmission,
+        onOpen: @escaping (String, UUID, Int?) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self._query = query
+        self.listing = listing
+        self.navigationIndices = navigationIndices
+        self.filesRevision = filesRevision
+        self.admission = admission
+        self.onOpen = onOpen
+        self.onDismiss = onDismiss
+    }
+
+    init(
+        query: Binding<String>, listing: FileListing?, navigationIndices: NavigationIndexStore,
+        filesRevision: UUID, admission: WorkAdmission,
+        onOpen: @escaping (String, UUID) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.init(
+            query: query, listing: listing, navigationIndices: navigationIndices,
+            filesRevision: filesRevision, admission: admission,
+            onOpen: { path, rev, _ in onOpen(path, rev) },
+            onDismiss: onDismiss)
+    }
 
     @FocusState private var searchFocused: Bool
     @State private var selectedIndex = 0
@@ -30,8 +58,28 @@ struct QuickOpenPanel: View {
         return index
     }
 
+    static func splitQueryAndLine(_ raw: String) -> (fileQuery: String, line: Int?) {
+        guard let colon = raw.lastIndex(of: ":"), colon > raw.startIndex else {
+            return (raw, nil)
+        }
+        let suffix = raw[raw.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        // Support `file.swift:142` and `file.swift:L142` and `file.swift:142:8`
+        let lineToken = suffix.split(separator: ":").first.map(String.init) ?? suffix
+        let digits =
+            (lineToken.hasPrefix("L") || lineToken.hasPrefix("l"))
+            ? String(lineToken.dropFirst()) : lineToken
+        if let line = Int(digits), line >= 1 {
+            return (String(raw[..<colon]), line)
+        }
+        return (raw, nil)
+    }
+
+    private var parsedQuery: (fileQuery: String, line: Int?) {
+        Self.splitQueryAndLine(query)
+    }
+
     private var searchRequest: QuickOpenSearchRequest {
-        QuickOpenSearchRequest(query: query, revision: filesRevision, ready: index != nil)
+        QuickOpenSearchRequest(query: parsedQuery.fileQuery, revision: filesRevision, ready: index != nil)
     }
 
     private var result: QuickOpenSearchResults? {
@@ -44,7 +92,7 @@ struct QuickOpenPanel: View {
     private var matches: [ProjectFile] { result?.files ?? [] }
 
     private var searchStatus: String {
-        if query.isEmpty { return L10n.text("Type to search files") }
+        if parsedQuery.fileQuery.isEmpty { return L10n.text("Type to search files") }
         if indexed?.revision == filesRevision, case .failure(let error) = indexed?.outcome {
             return error.localizedDescription
         }
@@ -63,6 +111,7 @@ struct QuickOpenPanel: View {
             Color.clear
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
+                .loffoCursor(.arrow)
                 .onTapGesture(perform: onDismiss)
 
             VStack(spacing: 0) {
@@ -71,9 +120,15 @@ struct QuickOpenPanel: View {
                     .loffoScrollCornerClearance(LoffoMetrics.cardRadius, edges: .bottom)
             }
             .frame(width: 560)
-            .background(LoffoPalette.surface)
+            .background(LoffoPalette.elevatedSurface)
+            .background(LoffoCursorShield())
+            .loffoCursor(.arrow)
             .clipShape(RoundedRectangle(cornerRadius: LoffoMetrics.cardRadius, style: .circular))
-            .shadow(color: .black.opacity(0.18), radius: 22, y: 8)
+            .overlay {
+                RoundedRectangle(cornerRadius: LoffoMetrics.cardRadius, style: .circular)
+                    .strokeBorder(LoffoPalette.border.opacity(0.8), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.24), radius: 22, y: 8)
             .padding(.top, 12)
             .onTapGesture {}
         }
@@ -121,13 +176,13 @@ struct QuickOpenPanel: View {
                 tieHistory = updatedHistory
                 response = (request, .success(found))
                 if let submission, submission.hasSameInput(as: request),
-                    query.utf8.elementsEqual(request.query.utf8)
+                    parsedQuery.fileQuery.utf8.elementsEqual(request.query.utf8)
                 {
                     self.submission = nil
                     if let exact = found.files.first(where: {
                         $0.path.utf8.elementsEqual(submission.query.utf8)
                     }) {
-                        onOpen(exact.path, submission.revision)
+                        onOpen(exact.path, submission.revision, parsedQuery.line)
                     }
                 }
             } catch is CancellationError {
@@ -219,10 +274,16 @@ struct QuickOpenPanel: View {
         }
     }
 
+    private func rowBackground(isSelected: Bool, isHovered: Bool) -> Color {
+        if isSelected { return LoffoPalette.neutralSelection }
+        if isHovered { return LoffoPalette.hoverSurface }
+        return .clear
+    }
+
     private func resultRow(_ path: String, index: Int) -> some View {
         Button {
             guard matches.indices.contains(index), matches[index].path == path else { return }
-            onOpen(path, filesRevision)
+            onOpen(path, filesRevision, parsedQuery.line)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: "doc")
@@ -241,14 +302,13 @@ struct QuickOpenPanel: View {
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(
-                index == selectedIndex
-                    ? LoffoPalette.selection
-                    : index == hoveredIndex ? LoffoPalette.selection.opacity(0.35) : .clear,
+                rowBackground(isSelected: index == selectedIndex, isHovered: index == hoveredIndex),
                 in: RoundedRectangle(cornerRadius: 6)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .loffoCursor(.pointingHand)
         .onHover { isHovering in
             if isHovering {
                 hoveredIndex = index
@@ -268,8 +328,8 @@ struct QuickOpenPanel: View {
 
     private func openSelected() {
         if let selectedPath {
-            onOpen(selectedPath, filesRevision)
-        } else if !query.isEmpty && result == nil {
+            onOpen(selectedPath, filesRevision, parsedQuery.line)
+        } else if !parsedQuery.fileQuery.isEmpty && result == nil {
             // Return can arrive before the search completes. Only open an exact path the user typed.
             submission = searchRequest
         }

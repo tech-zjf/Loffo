@@ -39,16 +39,16 @@ Sources inside the larger modules are grouped by domain concern:
 
 ```text
 Sources/
-├── LoffoDomain/          Diff/ · Document/ · Git/ · Markdown/ · Localization/
+├── LoffoDomain/          Crypto/ · Diff/ · Document/ · Git/ · Markdown/ · Localization/
 ├── LoffoProcessing/      WorkAdmission · SharedProjectionCache · RetainedByteLedger
 ├── LoffoDocument/        Snapshot loading · UTF-8 validation · MarkdownPreviewParser
 ├── LoffoSyntax/          Engine/ · Languages/ · SyntaxQueries/ · Vendor/
-├── LoffoDiff/            LineDiff (bounded Myers comparison)
+├── LoffoDiff/            LineDiff (bounded Myers & inline word comparison)
 ├── LoffoInfrastructure/  Git/ · Media/ · Observation/ · Workspace/
-├── LoffoDesignSystem/    Palette · Typography · Controls · ScrollTrackInsets
+├── LoffoDesignSystem/    Palette · Typography · LoffoControls · LoffoCursor · LoffoModalCard · LoffoPopover · ScrollTrackInsets
 ├── LoffoEditorUI/        Chrome/ · Editor/ · Media/ · RichText/
 └── LoffoFeatures/        Comparison/ · EditorGroups/ · History/ · Markdown/
-                          Media/ · Navigation/ · Sidebar/ · Workspace/
+                          Media/ · Navigation/ · Search/ · Settings/ · Sidebar/ · Workspace/
 ```
 
 ## Editor groups and tabs
@@ -119,6 +119,9 @@ Workspace providers expose focused capabilities for root identity, file catalogs
 - `WorkspaceComparisonSession` owns the selected baseline revision, comparison freshness token, confirmed document generation, revision-validated baseline loading/caching, and cancellable ordinary-Diff worker. The worker retains its baseline lease until execution exits; invalidating the session cancels it.
 - `WorkspaceOpenSession` owns one window's initial-open task and epoch-scoped changes observed during the first listing, including bounded structural restarts and content-change follow-up decisions.
 - `RepositoryChangesSession` owns the immutable Changes snapshot, per-file review marks and their revision.
+- `WorkingTreeCheckpointSession` owns one window's ephemeral, read-only working-tree checkpoint (`Checkpoint → Working Tree`), retaining baseline text/digests under a bounded `RetainedByteLedger` `.checkpoint` lease without writing to the repository or `.git`.
+- `ReviewNotesSession` and `ReviewNotesStore` own the per-workspace AI review notes queue, persisting atomically inside Loffo's Application Support sandbox while keeping repositories 100% read-only.
+- `ProjectSearchSession` owns bounded, cancellable full-project text/regex search backed by `WorkAdmission` and `RetainedByteLedger` `.searchIndex` trigram pruning.
 - `WorkspaceObservationSession` owns the window's workspace, repository-file and selected-file leases, readiness, retry and cancellation.
 
 `WorkspaceModel` mirrors session updates to preserve existing view observation, retains root identity validation, presentation orchestration and cross-session invalidation where workspace epochs are owned. `WorkspaceComparisonSession` receives focused reader and Diff capabilities and validates its per-request callback after asynchronous boundaries; it does not own workspace identity or publish UI state. Keep these boundaries when extracting other flows: a child session may own its work and canonical state, but it must receive explicit validation callbacks and must not copy root identity or become a generic service facade.

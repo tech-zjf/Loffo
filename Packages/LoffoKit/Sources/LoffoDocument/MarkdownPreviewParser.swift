@@ -99,17 +99,28 @@ private struct Projection {
         var text = first.text
         var styles = first.styles
         var destination = first.destination
+        var relativeTarget = first.relativeTarget
         for inline in inlines.dropFirst() {
-            if styles == inline.styles, destination == inline.destination {
+            if styles == inline.styles,
+                destination == inline.destination,
+                relativeTarget == inline.relativeTarget
+            {
                 text.append(inline.text)
             } else {
-                result.append(.init(text: text, styles: styles, destination: destination))
+                result.append(
+                    .init(
+                        text: text, styles: styles,
+                        destination: destination, relativeTarget: relativeTarget))
                 text = inline.text
                 styles = inline.styles
                 destination = inline.destination
+                relativeTarget = inline.relativeTarget
             }
         }
-        result.append(.init(text: text, styles: styles, destination: destination))
+        result.append(
+            .init(
+                text: text, styles: styles,
+                destination: destination, relativeTarget: relativeTarget))
         return result
     }
 
@@ -327,7 +338,10 @@ private struct Projection {
         if intent.contains(.strikethrough) { styles.insert(.strikethrough) }
         if run.link != nil { styles.insert(.link) }
         if run.imageURL != nil { styles.insert(.imageAlternative) }
-        return MarkdownInline(text: text, styles: styles, destination: run.link.flatMap(Self.webDestination))
+        let web = run.link.flatMap(Self.webDestination)
+        let relative = web == nil ? run.link.flatMap(Self.relativeWorkspaceTarget) : nil
+        return MarkdownInline(
+            text: text, styles: styles, destination: web, relativeTarget: relative)
     }
 
     private static func webDestination(_ url: URL) -> URL? {
@@ -335,5 +349,14 @@ private struct Projection {
             let host = url.host, !host.isEmpty, url.user == nil, url.password == nil
         else { return nil }
         return url
+    }
+
+    private static func relativeWorkspaceTarget(_ url: URL) -> String? {
+        guard url.scheme == nil, url.host == nil, url.user == nil, url.password == nil else {
+            return nil
+        }
+        let raw = url.relativeString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, !raw.hasPrefix("//"), !raw.hasPrefix("#") else { return nil }
+        return raw
     }
 }

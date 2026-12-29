@@ -484,7 +484,8 @@ public protocol WorkspaceMediaPreviewReading: Sendable {
 /// Leaf services should depend on the smallest capability they need.
 public protocol WorkspaceReading: WorkspaceRootAccess, WorkspaceCatalogReading, WorkspaceHistoryReading,
     WorkspaceComparisonReading, WorkspaceDocumentReading, WorkspaceUserSelectedDataReading,
-    WorkspaceMediaPreviewReading
+    WorkspaceMediaPreviewReading, WorkspaceTextSearching, WorkspaceWorktreeReading,
+    WorkspaceCheckpointReading
 {
 }
 
@@ -508,9 +509,14 @@ public struct ComparisonInput: Sendable {
 
 @MainActor public protocol ObservationLease: AnyObject {
     var isActive: Bool { get }
+    var isStarting: Bool { get }
     func waitUntilReady() async
     func retry() async
     func cancel()
+}
+
+extension ObservationLease {
+    public var isStarting: Bool { false }
 }
 /// File content events are only emitted when every event in a batch is a regular-file modification.
 /// Unknown, structural, dropped or coalesced events require a full rescan.

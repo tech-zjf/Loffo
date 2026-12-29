@@ -45,7 +45,40 @@
                                 (Double(WorkspaceView.minimumWindowSize.height)...1080).contains(parts[1])
                             {
                                 window.setContentSize(NSSize(width: parts[0], height: parts[1]))
+                                window.center()
                             }
+                        }
+                        if command == "open-settings" {
+                            NotificationCenter.default.post(
+                                name: Notification.Name("app.loffo.debug-workspace-action"),
+                                object: "open-settings-appearance")
+                        }
+                        if command == "open-shortcuts" {
+                            NotificationCenter.default.post(
+                                name: Notification.Name("app.loffo.debug-workspace-action"),
+                                object: "open-settings-shortcuts")
+                        }
+                        if command == "command-palette" {
+                            NotificationCenter.default.post(
+                                name: Notification.Name("app.loffo.debug-workspace-action"),
+                                object: "open-command-palette")
+                        }
+                        if command == "project-search",
+                            let window = NSApp.windows.first(where: { $0.isVisible }),
+                            let event = NSEvent.keyEvent(
+                                with: .keyDown, location: .zero, modifierFlags: [.command],
+                                timestamp: ProcessInfo.processInfo.systemUptime,
+                                windowNumber: window.windowNumber,
+                                context: nil, characters: "3", charactersIgnoringModifiers: "3",
+                                isARepeat: false,
+                                keyCode: 20)
+                        {
+                            _ = window.performKeyEquivalent(with: event)
+                        }
+                        if command == "scroll-markdown-to" {
+                            NotificationCenter.default.post(
+                                name: Notification.Name("app.loffo.debug-scroll-mermaid"),
+                                object: nil)
                         }
                         if command == "open-git-log" { model?.setGitLogPresented(true) }
                         if command == "close-git-log" { model?.setGitLogPresented(false) }
@@ -149,7 +182,9 @@
                         if command == "split-graph" {
                             model?.placeGraphToSideForCapture()
                         }
-                        if let command, ["capture", "capture-popover"].contains(command), let destination {
+                        if let command, ["capture", "capture-popover", "capture-window"].contains(command),
+                            let destination
+                        {
                             let window: NSWindow?
                             if command == "capture-popover" {
                                 let workspace = NSApp.windows.first {
@@ -159,7 +194,11 @@
                             } else {
                                 window = NSApp.windows.first(where: { $0.isVisible })
                             }
-                            guard let view = window?.contentView else { return }
+                            let targetView: NSView? =
+                                command == "capture-window"
+                                ? (window?.contentView?.superview ?? window?.contentView)
+                                : window?.contentView
+                            guard let view = targetView else { return }
                             view.layoutSubtreeIfNeeded()
                             capture(
                                 view, to: URL(fileURLWithPath: destination),

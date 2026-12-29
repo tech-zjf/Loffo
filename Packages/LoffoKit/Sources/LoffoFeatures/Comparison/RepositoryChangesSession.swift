@@ -12,6 +12,7 @@ import LoffoDomain
     }
 
     private(set) var files: [ProjectFile] = []
+    private(set) var triageCounts: [(category: ChangeTriageCategory, count: Int)] = []
     private var filesByPath: [Data: ProjectFile] = [:]
     private(set) var filesRevision = UUID()
     private(set) var listing: FileListing?
@@ -76,6 +77,14 @@ import LoffoDomain
             filesByPath = listing.files.reduce(into: [:]) { index, file in
                 if index[Data(file.path.utf8)] == nil { index[Data(file.path.utf8)] = file }
             }
+            var counts: [ChangeTriageCategory: Int] = [:]
+            for file in listing.files {
+                counts[ChangeTriageCategory.classify(path: file.path), default: 0] += 1
+            }
+            triageCounts = ChangeTriageCategory.allCases.compactMap { cat in
+                guard let count = counts[cat], count > 0 else { return nil }
+                return (cat, count)
+            }
             filesRevision = UUID()
             let reviewable = Set(
                 listing.files.filter {
@@ -97,6 +106,7 @@ import LoffoDomain
         warning = nil
         listing = nil
         files = []
+        triageCounts = []
         filesByPath = [:]
         filesRevision = UUID()
         reviewedFiles.removeAll()

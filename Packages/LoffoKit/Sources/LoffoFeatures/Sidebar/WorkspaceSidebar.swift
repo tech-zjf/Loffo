@@ -10,6 +10,8 @@ struct WorkspaceSidebar: View {
     private let isCollapsed: Bool
     private let openStagingRow: (StagingRow.ID) -> Void
     private let openFile: (String) -> Void
+    private let onQuickOpen: (() -> Void)?
+    private let onCopyUnreviewedForAI: (() -> Void)?
 
     @FocusState private var focusedStaging: Data?
     @State private var requestedStagingFocus: Data?
@@ -62,11 +64,15 @@ struct WorkspaceSidebar: View {
     init(
         model: WorkspaceModel, filter: Binding<String>, isCollapsed: Bool,
         openStagingRow: ((StagingRow.ID) -> Void)? = nil,
+        onQuickOpen: (() -> Void)? = nil,
+        onCopyUnreviewedForAI: (() -> Void)? = nil,
         openFile: @escaping (String) -> Void
     ) {
         self.model = model
         self._filter = filter
         self.isCollapsed = isCollapsed
+        self.onQuickOpen = onQuickOpen
+        self.onCopyUnreviewedForAI = onCopyUnreviewedForAI
         self.openStagingRow =
             openStagingRow ?? { id in
                 model.showDocumentTab()
@@ -107,10 +113,26 @@ struct WorkspaceSidebar: View {
         return sidebarMatches
     }
 
+    private var availableTriageCounts: [(category: ChangeTriageCategory, count: Int)] {
+        model.changesTriageCounts
+    }
+
+    private var effectiveTriageFilter: ChangeTriageCategory? {
+        guard let active = model.changesTriageFilter else { return nil }
+        return availableTriageCounts.contains(where: { $0.category == active }) ? active : nil
+    }
+
     private var changedFilesForSidebar: [ProjectFile] {
-        guard !filter.isEmpty else { return model.changedFiles }
-        guard let matches = currentSidebarMatches else { return [] }
-        return matches.changes
+        let base: [ProjectFile]
+        if filter.isEmpty {
+            base = model.changedFiles
+        } else if let matches = currentSidebarMatches {
+            base = matches.changes
+        } else {
+            return []
+        }
+        guard let triage = effectiveTriageFilter else { return base }
+        return base.filter { ChangeTriageCategory.classify(path: $0.path) == triage }
     }
 
     private func filterSidebar(_ query: SidebarQuery?) async {
@@ -146,19 +168,14 @@ struct WorkspaceSidebar: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.showsDiff {
-                HStack {
-                    Text(L10n.text("Changes")).font(LoffoTypography.section)
-                        .foregroundStyle(LoffoPalette.secondary)
-                    Spacer()
-                    if model.staging.reader != nil && model.repositorySupportsChanges {
-                        comparisonScopeMenu
-                    }
-                    gitLogButton
+                changesHeader
+                if !model.staging.active, let active = effectiveTriageFilter {
+                    let count =
+                        availableTriageCounts.first(where: { $0.category == active })?.count ?? 0
+                    activeTriageStrip(category: active, count: count)
                 }
-                .padding(.leading, LoffoMetrics.changesListInset + 8)
-                .padding(.trailing, LoffoMetrics.changesListInset)
-                .frame(height: LoffoMetrics.reviewColumnHeader)
-                .overlay(alignment: .bottom) { LoffoPalette.border.frame(height: 0.5) }
+            } else {
+                filesHeader
             }
             ScrollViewReader { proxy in
                 LoffoScrollView(onScrollView: { fileTreeScrollView = $0 }) {
@@ -178,19 +195,23 @@ struct WorkspaceSidebar: View {
                             let revision = filter.isEmpty ? treeRowsRevision : currentSidebarMatches?.revision
                             let selected = selectedFilePath.map { FileTreePathID(value: $0[...]) }
                             let focused = focusedFileTreeRow
+                            let languageCode = LoffoLocalization.resolvedLanguageCode()
                             ForEach(rows) { row in
+                                let gitStatus =
+                                    row.node.isDirectory ? nil : model.changeKind(forPath: row.node.path)
                                 TreeRowControl(
                                     revision: revision, path: row.id, selected: selected == row.id,
-                                    focused: focused == row.id
+                                    focused: focused == row.id, changeKind: gitStatus,
+                                    languageCode: languageCode
                                 ) {
-                                    treeRow(row, rows: rows, proxy: proxy)
+                                    treeRow(row, rows: rows, proxy: proxy, changeKind: gitStatus)
                                 }.equatable()
                             }
                         }
                     }
                     .id(model.showsDiff)
-                    .padding(.horizontal, model.showsDiff ? LoffoMetrics.changesListInset : 0)
-                    .padding(.top, model.showsDiff ? 4 : 8)
+                    .padding(.horizontal, LoffoMetrics.changesListInset)
+                    .padding(.top, model.showsDiff ? 4 : 6)
                 }
                 .onReceive(model.staging.$rows) { incoming in
                     // Capture the focused row before SwiftUI removes its button from the hierarchy.
@@ -204,9 +225,12 @@ struct WorkspaceSidebar: View {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     switch sidebarSelection {
-                    case .file(let id?): proxy.scrollTo(id)
-                    case .review(let id?): proxy.scrollTo(id)
-                    case .staging(let id?): proxy.scrollTo(id)
+                    case .file(let id?):
+                        if !isFileRowVisible(id) { proxy.scrollTo(id, anchor: .center) }
+                    case .review(let id?):
+                        if !isChangeRowVisible(id) { proxy.scrollTo(id, anchor: .center) }
+                    case .staging(let id?):
+                        if !isStagingRowVisible(id) { proxy.scrollTo(id, anchor: .center) }
                     default: break
                     }
                 }
@@ -214,20 +238,20 @@ struct WorkspaceSidebar: View {
             if let matches = currentSidebarMatches, matches.treeRows.isEmpty && matches.changes.isEmpty {
                 Text(matches.error ?? L10n.text("No matching files")).font(.system(size: 11))
                     .foregroundStyle(LoffoPalette.secondary).padding(.vertical, 8)
+                    .padding(.horizontal, 12)
             }
             if let warning = model.fileListingWarning {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .font(.system(size: 10)).foregroundStyle(LoffoPalette.secondary)
                     .lineLimit(2).padding(.vertical, 6)
-                    .padding(.horizontal, model.showsDiff ? LoffoMetrics.changesListInset : 0)
+                    .padding(.horizontal, 12)
+            }
+            if model.showsDiff && !model.staging.active && !model.changedFiles.isEmpty {
+                changesReviewFooter
             }
         }
-        .padding(.leading, model.showsDiff ? 0 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(LoffoPalette.sidebarSurface)
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(LoffoPalette.border).frame(width: 0.5)
-        }
         .task(id: sidebarQuery) { await filterSidebar(sidebarQuery) }
         .onAppear { rebuildVisibleFileRows() }
         .onDisappear {
@@ -241,12 +265,209 @@ struct WorkspaceSidebar: View {
         }
     }
 
+    private var filesHeader: some View {
+        HStack(spacing: 6) {
+            Text(L10n.text("Files"))
+                .font(LoffoTypography.section)
+                .foregroundStyle(LoffoPalette.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let onQuickOpen {
+                LoffoIconButton(
+                    systemImage: "magnifyingglass",
+                    label: L10n.text("Quick Open File…"),
+                    size: 24,
+                    iconSize: 11.5,
+                    action: onQuickOpen)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: LoffoMetrics.reviewColumnHeader)
+        .overlay(alignment: .bottom) { LoffoPalette.border.opacity(0.85).frame(height: 0.5) }
+    }
+
+    private var changesHeader: some View {
+        HStack(spacing: 4) {
+            if model.staging.reader != nil && model.repositorySupportsChanges {
+                comparisonScopeMenu
+            } else {
+                Text(L10n.text("Changes"))
+                    .font(LoffoTypography.section)
+                    .foregroundStyle(LoffoPalette.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if model.repositorySupportsChanges && model.checkpointSession.isAvailable {
+                checkpointPinButton
+            }
+            let triageBuckets = availableTriageCounts
+            if !model.staging.active && triageBuckets.count >= 2 {
+                triageFilterMenu(buckets: triageBuckets)
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .frame(height: LoffoMetrics.reviewColumnHeader)
+        .overlay(alignment: .bottom) { LoffoPalette.border.opacity(0.85).frame(height: 0.5) }
+    }
+
+    private var changesReviewFooter: some View {
+        let reviewed = model.reviewedChangesCount
+        let total = model.changedFiles.count
+        let hasUnreviewed = reviewed < total
+        return HStack(spacing: 6) {
+            Button {
+                if hasUnreviewed {
+                    model.selectNextUnreviewedChange()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(
+                        systemName: hasUnreviewed
+                            ? "arrow.down.circle" : "checkmark.circle.fill"
+                    )
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(hasUnreviewed ? LoffoPalette.secondary : LoffoPalette.added)
+                    Text(
+                        hasUnreviewed
+                            ? "\(L10n.text("Reviewed")) \(reviewed)/\(total)"
+                            : L10n.text("All Reviewed")
+                    )
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(hasUnreviewed ? LoffoPalette.text : LoffoPalette.added)
+                    .lineLimit(1)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 24)
+                .background(
+                    hasUnreviewed ? LoffoPalette.toolbarControlFill : LoffoPalette.addedSubtle,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(!hasUnreviewed)
+            .loffoCursor(.pointingHand)
+            .help(
+                hasUnreviewed
+                    ? L10n.format(
+                        "Reviewed %ld of %ld · Click for next unreviewed (⌥⌘↓)", reviewed, total)
+                    : L10n.format("Reviewed %ld of %ld changed files", reviewed, total)
+            )
+            .accessibilityLabel(
+                hasUnreviewed
+                    ? L10n.text("Next unreviewed file")
+                    : L10n.format("Reviewed %ld of %ld changed files", reviewed, total)
+            )
+
+            Spacer(minLength: 4)
+
+            if hasUnreviewed, let onCopyUnreviewedForAI {
+                LoffoPillButton(
+                    L10n.text("Copy for AI"),
+                    icon: "doc.on.doc",
+                    style: .bordered,
+                    height: 24,
+                    action: onCopyUnreviewedForAI
+                )
+                .help(L10n.text("Copy Unreviewed Diffs for AI"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(LoffoPalette.sidebarSurface)
+        .overlay(alignment: .top) { LoffoPalette.border.opacity(0.85).frame(height: 0.5) }
+    }
+
+    private func triageFilterMenu(
+        buckets: [(category: ChangeTriageCategory, count: Int)]
+    ) -> some View {
+        let active = effectiveTriageFilter
+        var items: [ToolbarMenuItem] = [
+            ToolbarMenuItem(
+                "all",
+                L10n.text("All"),
+                icon: "line.3.horizontal.decrease",
+                selected: active == nil,
+                shortcut: "\(model.changedFiles.count)")
+        ]
+        for (index, item) in buckets.enumerated() {
+            items.append(
+                ToolbarMenuItem(
+                    item.category.rawValue,
+                    L10n.text(item.category.displayTitle),
+                    icon: triageIcon(for: item.category),
+                    selected: active == item.category,
+                    shortcut: "\(item.count)",
+                    sectionBreakBefore: index == 0))
+        }
+        return LoffoToolbarMenu(
+            L10n.text("Filter Files"),
+            icon: active == nil
+                ? "line.3.horizontal.decrease"
+                : "line.3.horizontal.decrease.circle.fill",
+            items: items
+        ) { chosen in
+            model.changesTriageFilter =
+                chosen == "all" ? nil : ChangeTriageCategory(rawValue: chosen)
+        }
+        .help(L10n.text("Filter Files"))
+    }
+
+    private func activeTriageStrip(category: ChangeTriageCategory, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                model.changesTriageFilter = nil
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: triageIcon(for: category))
+                        .font(.system(size: 10, weight: .medium))
+                    Text(L10n.text(category.displayTitle))
+                        .font(.system(size: 11, weight: .medium))
+                    Text(verbatim: "\(count)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .opacity(0.8)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .padding(.leading, 1)
+                }
+                .foregroundStyle(LoffoPalette.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(LoffoPalette.selection, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .loffoCursor(.pointingHand)
+            .help(L10n.text("Show All"))
+            .accessibilityLabel(L10n.text("Show All"))
+            Spacer()
+        }
+        .padding(.horizontal, LoffoMetrics.changesListInset + 8)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+    }
+
+    private func triageIcon(for category: ChangeTriageCategory) -> String {
+        switch category {
+        case .config: "slider.horizontal.3"
+        case .core: "chevron.left.forwardslash.chevron.right"
+        case .assets: "photo"
+        case .docs: "doc.text"
+        case .tests: "checkmark.seal"
+        }
+    }
+
     @ViewBuilder private func changesRows(in proxy: ScrollViewProxy) -> some View {
         let rows = ChangedFileRows(files: changedFilesForSidebar)
+        let showsTriageBadges = availableTriageCounts.count >= 2 && effectiveTriageFilter == nil
         ForEach(rows, id: \.id) { entry in
             let file = entry.file
+            let badge =
+                showsTriageBadges ? ChangeTriageCategory.classify(path: file.path).shortBadge : nil
             ChangedFileSidebarRow(
-                id: entry.id, path: file.path,
+                id: entry.id, path: file.path, rootURL: model.root,
                 focus: $focusedChange,
                 moveFocus: { step in
                     // Preserve fast key repeats without searching the full changed-file list.
@@ -265,16 +486,19 @@ struct WorkspaceSidebar: View {
                     requestedChangeFocus = next
                     focusedChangeIndex = index
                     focusedChange = next
-                    proxy.scrollTo(next)
+                    keepChangeRowVisible(at: index, id: next, proxy: proxy)
                 },
                 changeKind: file.changeKind,
+                triageBadge: badge,
                 isSelected: selectedFilePath?.utf8.elementsEqual(file.path.utf8) == true,
                 isReviewed: model.isReviewed(file.path),
                 focusChanged: { focusedChangeIndex = entry.index }
             ) {
                 openFile(file.path)
             }
-            .onDrag { model.editorDrag.begin(.file(EditorDestination(path: file.path, kind: .changes))) }
+            .onDrag {
+                model.editorDrag.begin(.file(EditorDestination(path: file.path, kind: .changes)))
+            }
             .onChange(of: requestedChangeFocus == entry.id, initial: true) {
                 if requestedChangeFocus == entry.id {
                     focusedChange = entry.id
@@ -284,13 +508,79 @@ struct WorkspaceSidebar: View {
         }
     }
 
+    private func keepChangeRowVisible(
+        at index: Int, id: FileTreePathID, proxy: ScrollViewProxy
+    ) {
+        guard let scrollView = fileTreeScrollView else {
+            proxy.scrollTo(id)
+            return
+        }
+        let bounds = scrollView.contentView.bounds
+        guard bounds.height > 0 else {
+            proxy.scrollTo(id)
+            return
+        }
+        let rowHeight = LoffoMetrics.changesRow
+        let rowTop = 4 + CGFloat(index) * rowHeight
+        guard
+            let boundary = FileTreeNode.scrollBoundary(
+                rowTop: rowTop, rowHeight: rowHeight, visibleTop: bounds.minY,
+                visibleHeight: bounds.height
+            )
+        else { return }
+        switch boundary {
+        case .top: proxy.scrollTo(id, anchor: .top)
+        case .bottom: proxy.scrollTo(id, anchor: .bottom)
+        }
+    }
+
+    private func isFileRowVisible(_ id: FileTreePathID) -> Bool {
+        guard let scrollView = fileTreeScrollView,
+            scrollView.contentView.bounds.height > 0,
+            let rows = filter.isEmpty ? visibleFileRows : currentSidebarMatches?.treeRows,
+            let index = rows.firstIndex(where: { $0.id == id })
+        else { return false }
+        let rowTop = 8 + CGFloat(index) * LoffoMetrics.row
+        let bounds = scrollView.contentView.bounds
+        return FileTreeNode.scrollBoundary(
+            rowTop: rowTop, rowHeight: LoffoMetrics.row, visibleTop: bounds.minY,
+            visibleHeight: bounds.height) == nil
+    }
+
+    private func isChangeRowVisible(_ id: FileTreePathID) -> Bool {
+        guard let scrollView = fileTreeScrollView,
+            scrollView.contentView.bounds.height > 0
+        else { return false }
+        let files = changedFilesForSidebar
+        guard let index = files.firstIndex(where: { FileTreePathID(value: $0.path[...]) == id }) else {
+            return false
+        }
+        let rowTop = 4 + CGFloat(index) * LoffoMetrics.changesRow
+        let bounds = scrollView.contentView.bounds
+        return FileTreeNode.scrollBoundary(
+            rowTop: rowTop, rowHeight: LoffoMetrics.changesRow, visibleTop: bounds.minY,
+            visibleHeight: bounds.height) == nil
+    }
+
+    private func isStagingRowVisible(_ id: Data) -> Bool {
+        guard let scrollView = fileTreeScrollView,
+            scrollView.contentView.bounds.height > 0,
+            let index = model.staging.rows.filePositions[id]
+        else { return false }
+        let rowTop = 4 + CGFloat(index) * LoffoMetrics.changesRow
+        let bounds = scrollView.contentView.bounds
+        return FileTreeNode.scrollBoundary(
+            rowTop: rowTop, rowHeight: LoffoMetrics.changesRow, visibleTop: bounds.minY,
+            visibleHeight: bounds.height) == nil
+    }
+
     @ViewBuilder private func stagingRows(in proxy: ScrollViewProxy) -> some View {
         let rows = model.staging.rows
         ForEach(rows.files) { row in
             let selected = model.stagingRowForOpening(path: row.id)
             ChangedFileSidebarRow(
                 id: row.id, accessibilityName: row.accessibilityName,
-                path: row.path,
+                path: row.path, rootURL: model.root,
                 focus: $focusedStaging,
                 moveFocus: { step in
                     let current = focusedStaging ?? row.id
@@ -325,14 +615,17 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    private func treeRow(_ row: FileTreeRow, rows: [FileTreeRow], proxy: ScrollViewProxy) -> some View {
+    private func treeRow(
+        _ row: FileTreeRow, rows: [FileTreeRow], proxy: ScrollViewProxy,
+        changeKind: FileChangeKind?
+    ) -> some View {
         let node = row.node
         let path = node.path
         let isDirectory = node.isDirectory
         let isSelected = selectedFilePath.map { row.id.value.utf8.elementsEqual($0.utf8) } ?? false
-        let indentation = CGFloat(min(row.depth, 5)) * 20
+        let indentation = CGFloat(min(row.depth, 5)) * 18
         let background: Color = {
-            if isSelected { return LoffoPalette.selection }
+            if isSelected { return LoffoPalette.neutralSelection }
             if focusedFileTreeRow == row.id { return LoffoPalette.sidebarKeyboardFocus }
             return .clear
         }()
@@ -344,28 +637,44 @@ struct WorkspaceSidebar: View {
                 openFile(path)
             }
         }
+        let accessibilityStateKey: String
+        if isDirectory {
+            accessibilityStateKey = row.isExpanded ? "Expanded" : "Collapsed"
+        } else {
+            accessibilityStateKey = isSelected ? "Selected" : "Not selected"
+        }
         let button = Button(action: activateRow) {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 if isDirectory {
                     Image(systemName: !row.isExpanded ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 8)).frame(width: 8)
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(LoffoPalette.secondary.opacity(0.8))
+                        .frame(width: 8)
                 } else {
                     Color.clear.frame(width: 8, height: 1)
                 }
-                Image(systemName: isDirectory ? "folder" : "doc")
-                    .font(.system(size: 11, weight: .light)).frame(width: 14)
-                    .foregroundStyle(LoffoPalette.secondary)
-                Text(node.name).padding(.leading, isDirectory ? 4 : 0)
+                Image(systemName: isDirectory ? "folder" : "doc.text")
+                    .font(.system(size: 11.5, weight: .regular)).frame(width: 14)
+                    .foregroundStyle(
+                        isSelected ? LoffoPalette.text.opacity(0.8) : LoffoPalette.secondary)
+                Text(node.name).padding(.leading, isDirectory ? 2 : 0)
                     .font(LoffoTypography.body).fontWeight(isDirectory ? .medium : .regular)
+                    .foregroundStyle(LoffoPalette.text)
                     .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                if let changeKind {
+                    Circle()
+                        .fill(treeChangeDotColor(for: changeKind))
+                        .frame(width: 5.5, height: 5.5)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.leading, indentation + 3).padding(.trailing, 8)
             .frame(height: LoffoMetrics.row)
             .background {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: indentation + 4)
-                    RoundedRectangle(cornerRadius: 9).fill(background)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(background)
                 }
             }
             .overlay(alignment: .leading) {
@@ -377,7 +686,7 @@ struct WorkspaceSidebar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).modifier(PathTooltip(text: path))
+        .buttonStyle(.plain).loffoCursor(.pointingHand).modifier(PathTooltip(text: path))
         .focusable(true)
         .focused($focusedFileTreeRow, equals: row.id)
         .focusEffectDisabled()
@@ -415,17 +724,28 @@ struct WorkspaceSidebar: View {
             return .handled
         }
         .accessibilityLabel(path)
-        .accessibilityValue(
-            L10n.text(
-                isDirectory
-                    ? (row.isExpanded ? "Expanded" : "Collapsed")
-                    : (isSelected ? "Selected" : "Not selected")))
+        .accessibilityValue(L10n.text(accessibilityStateKey))
         return Group {
             if isDirectory {
-                button
+                button.contextMenu {
+                    ExternalFileActionsMenu(
+                        rootURL: model.root, relativePath: path, isDirectory: true)
+                }
             } else {
-                button.onDrag { model.editorDrag.begin(.file(EditorDestination(path: path, kind: .source))) }
+                button
+                    .contextMenu {
+                        ExternalFileActionsMenu(rootURL: model.root, relativePath: path)
+                    }
+                    .onDrag { model.editorDrag.begin(.file(EditorDestination(path: path, kind: .source))) }
             }
+        }
+    }
+
+    private func treeChangeDotColor(for kind: FileChangeKind) -> Color {
+        switch kind {
+        case .untracked, .added: LoffoPalette.added
+        case .deleted, .conflicted: LoffoPalette.removed
+        case .modified, .renamed, .indexDeleted: LoffoPalette.modified
         }
     }
 
@@ -497,50 +817,148 @@ struct WorkspaceSidebar: View {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    private var gitLogButton: some View {
-        Button {
-            model.setGitLogPresented(true)
+    private var checkpointPinButton: some View {
+        let isComparingPin = model.checkpointSession.activeCheckpoint != nil
+        let hasPin = model.checkpointSession.checkpoint != nil
+        return Button {
+            model.focusesSideEditor = false
+            if NSEvent.modifierFlags.contains(.option), hasPin {
+                model.clearWorkingTreeCheckpoint()
+            } else if hasPin && !isComparingPin {
+                model.setCheckpointComparisonActive(true)
+            } else {
+                model.pinWorkingTreeCheckpoint()
+            }
         } label: {
-            CommitGraphIcon()
-                .frame(width: 16, height: 16)
-                .padding(.horizontal, 6)
-                .frame(minHeight: 24)
-                .contentShape(Rectangle())
+            Group {
+                if let active = model.checkpointSession.activeCheckpoint {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(verbatim: active.timeLabel)
+                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .fixedSize()
+                        }
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                } else {
+                    Image(systemName: hasPin ? "pin.fill" : "pin")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+            }
+            .foregroundStyle(isComparingPin ? LoffoPalette.accent : LoffoPalette.secondary)
+            .padding(.horizontal, isComparingPin ? 6 : 0)
+            .frame(minWidth: 24, minHeight: 24)
+            .background(
+                isComparingPin ? LoffoPalette.accentSubtle : .clear,
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(model.isGitLogPresented ? LoffoPalette.accent : LoffoPalette.secondary)
-        .accessibilityAddTraits(model.isGitLogPresented ? [.isSelected] : [])
-        .accessibilityLabel(L10n.text("Git Graph"))
-        .help(L10n.text("Git Graph"))
+        .disabled(model.checkpointSession.isCapturing)
+        .loffoCursor(.pointingHand)
+        .help(
+            isComparingPin
+                ? L10n.text("Update working-tree checkpoint to now (⌥Click to clear)")
+                : L10n.text("Pin working-tree checkpoint for incremental AI review (⌥⌘K)")
+        )
+        .accessibilityLabel(L10n.text("Pin Working Tree Checkpoint"))
     }
 
     private var comparisonScopeMenu: some View {
         let selectedGroup = model.comparisonScope
+        let activeCheckpoint = model.checkpointSession.activeCheckpoint
+        let savedCheckpoint = model.checkpointSession.checkpoint
+        var items: [ToolbarMenuItem] = [
+            ToolbarMenuItem(
+                "head", L10n.text("Compare files to HEAD"), icon: "arrow.triangle.branch",
+                selected: selectedGroup == nil && activeCheckpoint == nil,
+                sectionTitle: L10n.text("View Scope")),
+            ToolbarMenuItem(
+                "staged", L10n.text("HEAD → Index"), icon: "tray",
+                selected: selectedGroup == .staged),
+            ToolbarMenuItem(
+                "unstaged", L10n.text("Index → Working Tree"), icon: "doc",
+                selected: selectedGroup != nil && selectedGroup != .staged),
+        ]
+        if let savedCheckpoint {
+            items.append(
+                ToolbarMenuItem(
+                    "checkpoint",
+                    L10n.format("Checkpoint (%@) → Working Tree", savedCheckpoint.timeLabel),
+                    icon: "pin.fill",
+                    selected: activeCheckpoint != nil))
+        }
+
+        var addedActionsHeader = false
+        let actionsHeader = L10n.text("Review Actions")
+        if savedCheckpoint != nil {
+            items.append(
+                ToolbarMenuItem(
+                    "repin", L10n.text("Update Checkpoint to Now"), icon: "arrow.clockwise",
+                    shortcut: "⌥⌘K", sectionTitle: actionsHeader))
+            items.append(
+                ToolbarMenuItem(
+                    "clear-pin", L10n.text("Clear Working Tree Checkpoint"), icon: "pin.slash"))
+            addedActionsHeader = true
+        } else if model.checkpointSession.isAvailable {
+            items.append(
+                ToolbarMenuItem(
+                    "repin", L10n.text("Pin Working Tree Checkpoint"), icon: "pin",
+                    shortcut: "⌥⌘K", sectionTitle: actionsHeader))
+            addedActionsHeader = true
+        }
+        if !model.staging.active && model.reviewedChangesCount < model.changedFiles.count,
+            onCopyUnreviewedForAI != nil
+        {
+            items.append(
+                ToolbarMenuItem(
+                    "copy-unreviewed", L10n.text("Copy Unreviewed Diffs for AI"),
+                    icon: "doc.on.doc",
+                    shortcut: "⌥⇧⌘C",
+                    sectionTitle: addedActionsHeader ? nil : actionsHeader))
+        }
+        let scopeTitle: String
+        if let savedCheckpoint, activeCheckpoint != nil {
+            scopeTitle = L10n.format("Checkpoint (%@) → Working Tree", savedCheckpoint.timeLabel)
+        } else if selectedGroup == .staged {
+            scopeTitle = L10n.text("HEAD → Index")
+        } else if selectedGroup == nil {
+            scopeTitle = L10n.text("Compare files to HEAD")
+        } else {
+            scopeTitle = L10n.text("Index → Working Tree")
+        }
         return LoffoToolbarMenu(
-            L10n.text("Compare revisions"), icon: "arrow.left.arrow.right",
-            items: [
-                ToolbarMenuItem(
-                    "head", L10n.text("Compare files to HEAD"), icon: "arrow.triangle.branch",
-                    selected: selectedGroup == nil),
-                ToolbarMenuItem(
-                    "staged", L10n.text("HEAD → Index"), icon: "tray",
-                    selected: selectedGroup == .staged),
-                ToolbarMenuItem(
-                    "unstaged", L10n.text("Index → Working Tree"), icon: "doc",
-                    selected: selectedGroup != nil && selectedGroup != .staged),
-            ]
+            L10n.text("Compare revisions"),
+            title: scopeTitle,
+            borderless: true,
+            items: items
         ) { id in
             // The comparison menu controls the live review. A second group's tab keeps its version.
             model.focusesSideEditor = false
-            model.setComparisonScope(id == "head" ? nil : (id == "staged" ? .staged : .unstaged))
+            switch id {
+            case "head":
+                model.setComparisonScope(nil)
+            case "staged":
+                model.setComparisonScope(.staged)
+            case "unstaged":
+                model.setComparisonScope(.unstaged)
+            case "checkpoint":
+                model.setCheckpointComparisonActive(true)
+            case "repin":
+                model.pinWorkingTreeCheckpoint()
+            case "clear-pin":
+                model.clearWorkingTreeCheckpoint()
+            case "copy-unreviewed":
+                onCopyUnreviewedForAI?()
+            default:
+                break
+            }
         }
-        .help(
-            L10n.text(
-                selectedGroup == .staged
-                    ? "HEAD → Index"
-                    : selectedGroup == nil ? "Compare files to HEAD" : "Index → Working Tree"
-            )
-        )
+        .help(scopeTitle)
     }
 }
 
@@ -551,11 +969,15 @@ private struct TreeRowControl<Content: View>: View, Equatable {
     let path: FileTreePathID
     let selected: Bool
     let focused: Bool
+    let changeKind: FileChangeKind?
+    let languageCode: String
     let content: () -> Content
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.revision == rhs.revision && lhs.path == rhs.path
             && lhs.selected == rhs.selected && lhs.focused == rhs.focused
+            && lhs.changeKind == rhs.changeKind
+            && lhs.languageCode == rhs.languageCode
     }
 
     var body: some View { content() }

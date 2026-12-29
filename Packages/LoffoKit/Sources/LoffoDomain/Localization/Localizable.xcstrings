@@ -1,12 +1,82 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%ldd": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ldd"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ld天"
+          }
+        }
+      }
+    },
+    "%ldh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ldh"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ld小时"
+          }
+        }
+      }
+    },
+    "%ldm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ldm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ld分"
+          }
+        }
+      }
+    },
+    "%lds": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ld秒"
+          }
+        }
+      }
+    },
     "A PDF page exceeds the preview dimensions limit.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "A PDF page exceeds the preview dimensions limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF 页面超出预览尺寸限制。"
           }
         }
       }
@@ -18,6 +88,12 @@
             "state": "translated",
             "value": "A line exceeds the 20,000 UTF-16 unit limit."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单行长度超出 20,000 个 UTF-16 单元限制。"
+          }
         }
       }
     },
@@ -27,6 +103,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "A parent folder changed during media access."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问媒体文件期间上级文件夹发生了变更。"
           }
         }
       }
@@ -38,6 +120,12 @@
             "state": "translated",
             "value": "A parent folder is a symbolic link or is no longer a directory."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上级文件夹是符号链接或已不再是目录。"
+          }
         }
       }
     },
@@ -48,675 +136,11 @@
             "state": "translated",
             "value": "A readable HEAD is required to list changes."
           }
-        }
-      }
-    },
-    "CRLF/CR comparison is not yet validated. Use Files to read this document.": {
-      "localizations": {
-        "en": {
+        },
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CRLF/CR comparison is not yet validated. Use Files to read this document."
-          }
-        }
-      }
-    },
-    "Changed files could not be listed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changed files could not be listed."
-          }
-        }
-      }
-    },
-    "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable."
-          }
-        }
-      }
-    },
-    "File history is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File history is unavailable."
-          }
-        }
-      }
-    },
-    "File mode changes are not yet supported. This change cannot be reviewed here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File mode changes are not yet supported. This change cannot be reviewed here."
-          }
-        }
-      }
-    },
-    "Files with unresolved conflicts cannot be staged here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files with unresolved conflicts cannot be staged here."
-          }
-        }
-      }
-    },
-    "Git configuration changed during the scan. Reload to retry.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git configuration changed during the scan. Reload to retry."
-          }
-        }
-      }
-    },
-    "Git exceeded the prototype's time or output budget.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git exceeded the prototype's time or output budget."
-          }
-        }
-      }
-    },
-    "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O)."
-          }
-        }
-      }
-    },
-    "Git left output pipes open after process-group cleanup.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git left output pipes open after process-group cleanup."
-          }
-        }
-      }
-    },
-    "Git metadata location is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git metadata location is unavailable."
-          }
-        }
-      }
-    },
-    "Git received an invalid argument or environment value.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git received an invalid argument or environment value."
-          }
-        }
-      }
-    },
-    "Git returned an incomplete protocol response.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an incomplete protocol response."
-          }
-        }
-      }
-    },
-    "Git returned an invalid baseline tree entry.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid baseline tree entry."
-          }
-        }
-      }
-    },
-    "Git returned an invalid file mode setting.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid file mode setting."
-          }
-        }
-      }
-    },
-    "Git returned an invalid history record.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid history record."
-          }
-        }
-      }
-    },
-    "Git returned an invalid object identifier.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid object identifier."
-          }
-        }
-      }
-    },
-    "Git returned an invalid revision.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid revision."
-          }
-        }
-      }
-    },
-    "Git returned incomplete comparison attributes.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned incomplete comparison attributes."
-          }
-        }
-      }
-    },
-    "The Git file mode could not be verified.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The Git file mode could not be verified."
-          }
-        }
-      }
-    },
-    "HEAD changed during the scan. Reload to retry.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HEAD changed during the scan. Reload to retry."
-          }
-        }
-      }
-    },
-    "Repository history changed during the scan. Reload to retry.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repository history changed during the scan. Reload to retry."
-          }
-        }
-      }
-    },
-    "Loading PDF preview…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading PDF preview…"
-          }
-        }
-      }
-    },
-    "Loffo needs permission to read this folder.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loffo needs permission to read this folder."
-          }
-        }
-      }
-    },
-    "No readable HEAD commit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No readable HEAD commit."
-          }
-        }
-      }
-    },
-    "No readable HEAD commit. Initial and untracked-file comparisons will be added later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No readable HEAD commit. Initial and untracked-file comparisons will be added later."
-          }
-        }
-      }
-    },
-    "Only regular files can be opened in this prototype.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only regular files can be opened in this prototype."
-          }
-        }
-      }
-    },
-    "Only regular text files can be staged here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only regular text files can be staged here."
-          }
-        }
-      }
-    },
-    "Only stable regular files can be previewed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only stable regular files can be previewed."
-          }
-        }
-      }
-    },
-    "Outline grammar unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Outline grammar unavailable."
-          }
-        }
-      }
-    },
-    "Outline parser unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Outline parser unavailable."
-          }
-        }
-      }
-    },
-    "PDF page %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF page %@"
-          }
-        }
-      }
-    },
-    "PDF preview": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF preview"
-          }
-        }
-      }
-    },
-    "PDF preview unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF preview unavailable"
-          }
-        }
-      }
-    },
-    "Password-protected PDFs cannot be previewed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Password-protected PDFs cannot be previewed."
-          }
-        }
-      }
-    },
-    "Repository history is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repository history is unavailable."
-          }
-        }
-      }
-    },
-    "Showing the first 12 pages. Scroll to review them.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Showing the first 12 pages. Scroll to review them."
-          }
-        }
-      }
-    },
-    "Symbolic links and submodules cannot be reviewed as text files.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Symbolic links and submodules cannot be reviewed as text files."
-          }
-        }
-      }
-    },
-    "Symbolic links cannot be opened as files.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Symbolic links cannot be opened as files."
-          }
-        }
-      }
-    },
-    "The PDF exceeds the 32 MB preview limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The PDF exceeds the 32 MB preview limit."
-          }
-        }
-      }
-    },
-    "The baseline exceeds the 30,000-line prototype limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The baseline exceeds the 30,000-line prototype limit."
-          }
-        }
-      }
-    },
-    "The baseline object is not available locally.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The baseline object is not available locally."
-          }
-        }
-      }
-    },
-    "The baseline tree is not available locally.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The baseline tree is not available locally."
-          }
-        }
-      }
-    },
-    "The comparison exceeds the processing budget.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The comparison exceeds the processing budget."
-          }
-        }
-      }
-    },
-    "The file changed while staging. Refresh Changes to verify the indexed version.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file changed while staging. Refresh Changes to verify the indexed version."
-          }
-        }
-      }
-    },
-    "The file could not be staged. Refresh Changes and check its state.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file could not be staged. Refresh Changes and check its state."
-          }
-        }
-      }
-    },
-    "The file could not be unstaged. Refresh Changes and check its state.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file could not be unstaged. Refresh Changes and check its state."
-          }
-        }
-      }
-    },
-    "The file is changing during reading. Waiting for the next update.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file is changing during reading. Waiting for the next update."
-          }
-        }
-      }
-    },
-    "The file path is outside the opened folder.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file path is outside the opened folder."
-          }
-        }
-      }
-    },
-    "The file version could not be staged safely.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file version could not be staged safely."
-          }
-        }
-      }
-    },
-    "The file version could not be verified for staging.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The file version could not be verified for staging."
-          }
-        }
-      }
-    },
-    "The folder cannot be read.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The folder cannot be read."
-          }
-        }
-      }
-    },
-    "The generated PDF preview exceeds its memory budget.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The generated PDF preview exceeds its memory budget."
-          }
-        }
-      }
-    },
-    "The generated image preview exceeds its memory budget.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The generated image preview exceeds its memory budget."
-          }
-        }
-      }
-    },
-    "The image dimensions exceed the preview limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The image dimensions exceed the preview limit."
-          }
-        }
-      }
-    },
-    "The image file exceeds the 16 MB preview limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The image file exceeds the 16 MB preview limit."
-          }
-        }
-      }
-    },
-    "The index changed during the operation. Refresh Changes to verify it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The index changed during the operation. Refresh Changes to verify it."
-          }
-        }
-      }
-    },
-    "The media byte range is out of bounds.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The media byte range is out of bounds."
-          }
-        }
-      }
-    },
-    "The media file changed during a range read.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The media file changed during a range read."
-          }
-        }
-      }
-    },
-    "The media file changed during preview.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The media file changed during preview."
-          }
-        }
-      }
-    },
-    "The media read lease has been closed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The media read lease has been closed."
-          }
-        }
-      }
-    },
-    "The media reader requested an oversized byte range.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The media reader requested an oversized byte range."
-          }
-        }
-      }
-    },
-    "The media reader requested bytes past the end of the file.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The media reader requested bytes past the end of the file."
-          }
-        }
-      }
-    },
-    "The opened folder changed after it was selected.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The opened folder changed after it was selected."
-          }
-        }
-      }
-    },
-    "The opened folder changed while it was being opened.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The opened folder changed while it was being opened."
-          }
-        }
-      }
-    },
-    "The opened folder is no longer available.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The opened folder is no longer available."
-          }
-        }
-      }
-    },
-    "The repository branch cannot be read.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The repository branch cannot be read."
+            "value": "列出变更需要可读的 HEAD 提交。"
           }
         }
       }
@@ -728,385 +152,59 @@
             "state": "translated",
             "value": "Another process owns the Git index lock."
           }
-        }
-      }
-    },
-    "Git index lock ownership could not be verified.": {
-      "localizations": {
-        "en": {
+        },
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git index lock ownership could not be verified."
+            "value": "另一个进程正占用 Git 索引锁。"
           }
         }
       }
     },
-    "Snapshot memory accounting could not be reconciled.": {
+    "CRLF/CR comparison is not yet validated. Use Files to read this document.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Snapshot memory accounting could not be reconciled."
+            "value": "CRLF/CR comparison is not yet validated. Use Files to read this document."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂未验证 CRLF/CR 换行对比，请在“文件”中阅读此文档。"
           }
         }
       }
     },
-    "The shared processing budget is full. Retry after other work finishes.": {
+    "Changed files could not be listed.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The shared processing budget is full. Retry after other work finishes."
+            "value": "Changed files could not be listed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法列出变更文件。"
           }
         }
       }
     },
-    "The staging comparison changed. Refresh Changes and select the file again.": {
+    "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The staging comparison changed. Refresh Changes and select the file again."
+            "value": "Changed-file listing is unavailable while Git filter drivers are configured. Files remain readable."
           }
-        }
-      }
-    },
-    "The video file changed during preview.": {
-      "localizations": {
-        "en": {
+        },
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "The video file changed during preview."
-          }
-        }
-      }
-    },
-    "The video preview session has ended.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The video preview session has ended."
-          }
-        }
-      }
-    },
-    "The video requested an invalid range of file data.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The video requested an invalid range of file data."
-          }
-        }
-      }
-    },
-    "The video resolution exceeds the preview limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The video resolution exceeds the preview limit."
-          }
-        }
-      }
-    },
-    "This Git path cannot be represented as UTF-8.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This Git path cannot be represented as UTF-8."
-          }
-        }
-      }
-    },
-    "This PDF exceeds the 1,000-page preview limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This PDF exceeds the 1,000-page preview limit."
-          }
-        }
-      }
-    },
-    "This PDF is damaged or has no readable pages.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This PDF is damaged or has no readable pages."
-          }
-        }
-      }
-    },
-    "This document exceeds the supported line count.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This document exceeds the supported line count."
-          }
-        }
-      }
-    },
-    "This document format is not supported for preview.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This document format is not supported for preview."
-          }
-        }
-      }
-    },
-    "This file does not contain a video track.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file does not contain a video track."
-          }
-        }
-      }
-    },
-    "This file exceeds the prototype's 2 MB reading limit.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file exceeds the prototype's 2 MB reading limit."
-          }
-        }
-      }
-    },
-    "This file has unresolved Git conflicts. Resolve them before reviewing the change.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file has unresolved Git conflicts. Resolve them before reviewing the change."
-          }
-        }
-      }
-    },
-    "This file is not present in HEAD. Added-file comparison is not yet implemented.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not present in HEAD. Added-file comparison is not yet implemented."
-          }
-        }
-      }
-    },
-    "This file is not valid UTF-8. Its contents have not been modified.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file is not valid UTF-8. Its contents have not been modified."
-          }
-        }
-      }
-    },
-    "This file uses %@. Reading is available; exact comparison is not supported by this prototype.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file uses %@. Reading is available; exact comparison is not supported by this prototype."
-          }
-        }
-      }
-    },
-    "This folder does not have an available Git baseline.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder does not have an available Git baseline."
-          }
-        }
-      }
-    },
-    "This image format is not supported for preview.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This image format is not supported for preview."
-          }
-        }
-      }
-    },
-    "This image is damaged or has no decodable first frame.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This image is damaged or has no decodable first frame."
-          }
-        }
-      }
-    },
-    "This operation requires a text file.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This operation requires a text file."
-          }
-        }
-      }
-    },
-    "This video format is not supported for preview.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This video format is not supported for preview."
-          }
-        }
-      }
-    },
-    "This workspace provider cannot verify folder identity.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This workspace provider cannot verify folder identity."
-          }
-        }
-      }
-    },
-    "Too many video data requests are pending.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Too many video data requests are pending."
-          }
-        }
-      }
-    },
-    "Too many video previews are already open.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Too many video previews are already open."
-          }
-        }
-      }
-    },
-    "Unmerged index entries could not be listed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unmerged index entries could not be listed."
-          }
-        }
-      }
-    },
-    "Untracked files could not be listed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Untracked files could not be listed."
-          }
-        }
-      }
-    },
-    "Video preview is unavailable.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Video preview is unavailable."
-          }
-        }
-      }
-    },
-    "Git returned an invalid HEAD reference.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid HEAD reference."
-          }
-        }
-      }
-    },
-    "Git references could not be read.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git references could not be read."
-          }
-        }
-      }
-    },
-    "Git returned an invalid reference record.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid reference record."
-          }
-        }
-      }
-    },
-    "Git returned an invalid reference target.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an invalid reference target."
-          }
-        }
-      }
-    },
-    "Git returned an unsupported reference name.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Git returned an unsupported reference name."
-          }
-        }
-      }
-    },
-    "The current branch changed during the scan. Reload to retry.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The current branch changed during the scan. Reload to retry."
-          }
-        }
-      }
-    },
-    "The selected Git reference is no longer available.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The selected Git reference is no longer available."
-          }
-        }
-      }
-    },
-    "The retained text memory budget is full. Close an unused document and try again.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The retained text memory budget is full. Close an unused document and try again."
+            "value": "配置了 Git 过滤器驱动时无法列出变更文件，但文件仍正常可读。"
           }
         }
       }
@@ -1118,6 +216,812 @@
             "state": "translated",
             "value": "Commit details are unavailable."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提交详情不可用。"
+          }
+        }
+      }
+    },
+    "Detached HEAD": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detached HEAD"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游离 HEAD"
+          }
+        }
+      }
+    },
+    "File history is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File history is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件历史记录不可用。"
+          }
+        }
+      }
+    },
+    "File mode changes are not yet supported. This change cannot be reviewed here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File mode changes are not yet supported. This change cannot be reviewed here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持文件权限模式变更，无法在此审阅该变更。"
+          }
+        }
+      }
+    },
+    "Files with unresolved conflicts cannot be staged here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files with unresolved conflicts cannot be staged here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存在未解决冲突的文件无法在此暂存。"
+          }
+        }
+      }
+    },
+    "Git configuration changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git configuration changed during the scan. Reload to retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描期间 Git 配置发生变更，请重新加载重试。"
+          }
+        }
+      }
+    },
+    "Git exceeded the prototype's time or output budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git exceeded the prototype's time or output budget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 执行超出了时间或输出预算。"
+          }
+        }
+      }
+    },
+    "Git index lock ownership could not be verified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git index lock ownership could not be verified."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法验证 Git 索引锁归属状态。"
+          }
+        }
+      }
+    },
+    "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git is unavailable. Install or update the Xcode Command Line Tools or Homebrew Git, then open this folder again (⌘O)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 不可用。请安装或更新 Xcode 命令行工具或 Homebrew Git，然后重新打开此文件夹 (⌘O)。"
+          }
+        }
+      }
+    },
+    "Git left output pipes open after process-group cleanup.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git left output pipes open after process-group cleanup."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进程组清理后 Git 仍遗留未关闭的输出管道。"
+          }
+        }
+      }
+    },
+    "Git metadata location is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git metadata location is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 元数据位置不可用。"
+          }
+        }
+      }
+    },
+    "Git received an invalid argument or environment value.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git received an invalid argument or environment value."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 收到无效的参数或环境变量。"
+          }
+        }
+      }
+    },
+    "Git references could not be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git references could not be read."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 Git 引用。"
+          }
+        }
+      }
+    },
+    "Git returned an incomplete protocol response.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an incomplete protocol response."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了不完整的协议响应。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid HEAD reference.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid HEAD reference."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的 HEAD 引用。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid baseline tree entry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid baseline tree entry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的基线目录树条目。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid file mode setting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid file mode setting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的文件权限模式。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid history record.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid history record."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的历史记录。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid object identifier.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid object identifier."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的对象标识符。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid reference record.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid reference record."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的引用记录。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid reference target.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid reference target."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的引用目标。"
+          }
+        }
+      }
+    },
+    "Git returned an invalid revision.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an invalid revision."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了无效的版本标识。"
+          }
+        }
+      }
+    },
+    "Git returned an unsupported reference name.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned an unsupported reference name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了不受支持的引用名称。"
+          }
+        }
+      }
+    },
+    "Git returned incomplete comparison attributes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git returned incomplete comparison attributes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git 返回了不完整的对比属性。"
+          }
+        }
+      }
+    },
+    "HEAD changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEAD changed during the scan. Reload to retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描期间 HEAD 发生变更，请重新加载重试。"
+          }
+        }
+      }
+    },
+    "Invalid regular expression.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid regular expression."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效的正则表达式。"
+          }
+        }
+      }
+    },
+    "Loading PDF preview…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading PDF preview…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载 PDF 预览…"
+          }
+        }
+      }
+    },
+    "Loffo needs permission to read this folder.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loffo needs permission to read this folder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loffo 需要读取此文件夹的权限。"
+          }
+        }
+      }
+    },
+    "No active working-tree checkpoint.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No active working-tree checkpoint."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前没有活动的工作区检查点。"
+          }
+        }
+      }
+    },
+    "No readable HEAD commit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No readable HEAD commit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可读的 HEAD 提交。"
+          }
+        }
+      }
+    },
+    "No readable HEAD commit. Initial and untracked-file comparisons will be added later.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No readable HEAD commit. Initial and untracked-file comparisons will be added later."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可读的 HEAD 提交。初始提交与未跟踪文件对比将在后续支持。"
+          }
+        }
+      }
+    },
+    "Only regular files can be opened in this prototype.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only regular files can be opened in this prototype."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅支持打开普通文件。"
+          }
+        }
+      }
+    },
+    "Only regular text files can be staged here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only regular text files can be staged here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅支持在此暂存普通文本文件。"
+          }
+        }
+      }
+    },
+    "Only stable regular files can be previewed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only stable regular files can be previewed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅支持预览稳定的普通文件。"
+          }
+        }
+      }
+    },
+    "Outline grammar unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline grammar unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大纲语法规则不可用。"
+          }
+        }
+      }
+    },
+    "Outline parser unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline parser unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大纲解析器不可用。"
+          }
+        }
+      }
+    },
+    "PDF page %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF page %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF 第 %@ 页"
+          }
+        }
+      }
+    },
+    "PDF preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF 预览"
+          }
+        }
+      }
+    },
+    "PDF preview unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF preview unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF 预览不可用"
+          }
+        }
+      }
+    },
+    "Password-protected PDFs cannot be previewed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password-protected PDFs cannot be previewed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受密码保护的 PDF 无法预览。"
+          }
+        }
+      }
+    },
+    "Repository history changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository history changed during the scan. Reload to retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描期间仓库历史发生变更，请重新加载重试。"
+          }
+        }
+      }
+    },
+    "Repository history is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository history is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仓库历史记录不可用。"
+          }
+        }
+      }
+    },
+    "Showing the first 12 pages. Scroll to review them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the first 12 pages. Scroll to review them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅显示前 12 页，滚动即可浏览。"
+          }
+        }
+      }
+    },
+    "Snapshot memory accounting could not be reconciled.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snapshot memory accounting could not be reconciled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快照内存记账校验失败。"
+          }
+        }
+      }
+    },
+    "Symbolic links and submodules cannot be reviewed as text files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolic links and submodules cannot be reviewed as text files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "符号链接与子模块无法作为文本文件审阅。"
+          }
+        }
+      }
+    },
+    "Symbolic links cannot be opened as files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolic links cannot be opened as files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "符号链接无法作为普通文件打开。"
+          }
+        }
+      }
+    },
+    "The Git file mode could not be verified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Git file mode could not be verified."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法验证 Git 文件模式。"
+          }
+        }
+      }
+    },
+    "The PDF exceeds the 32 MB preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The PDF exceeds the 32 MB preview limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 PDF 超出 32 MB 预览上限。"
+          }
+        }
+      }
+    },
+    "The baseline exceeds the 30,000-line prototype limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The baseline exceeds the 30,000-line prototype limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基线文件超出 30,000 行上限。"
+          }
+        }
+      }
+    },
+    "The baseline object is not available locally.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The baseline object is not available locally."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地缺少基线 Git 对象。"
+          }
+        }
+      }
+    },
+    "The baseline tree is not available locally.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The baseline tree is not available locally."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地缺少基线目录树。"
+          }
         }
       }
     },
@@ -1127,6 +1031,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "The commit exceeds the 2,000-file inspection limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该提交超出 2,000 个文件的检视上限。"
           }
         }
       }
@@ -1138,15 +1048,11 @@
             "state": "translated",
             "value": "The commit file list contains an unreadable path."
           }
-        }
-      }
-    },
-    "The parent of this commit is unavailable in this history.": {
-      "localizations": {
-        "en": {
+        },
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "The parent of this commit is unavailable in this history."
+            "value": "提交文件列表中包含无法读取的路径。"
           }
         }
       }
@@ -1158,6 +1064,12 @@
             "state": "translated",
             "value": "The commit file list is unavailable."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提交文件列表不可用。"
+          }
         }
       }
     },
@@ -1167,6 +1079,412 @@
           "stringUnit": {
             "state": "translated",
             "value": "The commit patch is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提交补丁不可用。"
+          }
+        }
+      }
+    },
+    "The comparison exceeds the processing budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The comparison exceeds the processing budget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对比任务超出处理资源预算。"
+          }
+        }
+      }
+    },
+    "The current branch changed during the scan. Reload to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current branch changed during the scan. Reload to retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描期间当前分支发生变更，请重新加载重试。"
+          }
+        }
+      }
+    },
+    "The file changed while staging. Refresh Changes to verify the indexed version.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file changed while staging. Refresh Changes to verify the indexed version."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存期间文件发生变更，请刷新“变更”以核对索引版本。"
+          }
+        }
+      }
+    },
+    "The file could not be staged. Refresh Changes and check its state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be staged. Refresh Changes and check its state."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法暂存该文件，请刷新“变更”并检查状态。"
+          }
+        }
+      }
+    },
+    "The file could not be unstaged. Refresh Changes and check its state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be unstaged. Refresh Changes and check its state."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法取消暂存该文件，请刷新“变更”并检查状态。"
+          }
+        }
+      }
+    },
+    "The file is changing during reading. Waiting for the next update.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is changing during reading. Waiting for the next update."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取期间文件正在被写入，正在等待下一次更新。"
+          }
+        }
+      }
+    },
+    "The file path is outside the opened folder.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file path is outside the opened folder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件路径位于当前打开的文件夹之外。"
+          }
+        }
+      }
+    },
+    "The file version could not be staged safely.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file version could not be staged safely."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安全暂存该文件版本。"
+          }
+        }
+      }
+    },
+    "The file version could not be verified for staging.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file version could not be verified for staging."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存前无法验证文件版本。"
+          }
+        }
+      }
+    },
+    "The folder cannot be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder cannot be read."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取该文件夹。"
+          }
+        }
+      }
+    },
+    "The generated PDF preview exceeds its memory budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The generated PDF preview exceeds its memory budget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成的 PDF 预览超出内存预算。"
+          }
+        }
+      }
+    },
+    "The generated image preview exceeds its memory budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The generated image preview exceeds its memory budget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成的图片预览超出内存预算。"
+          }
+        }
+      }
+    },
+    "The image dimensions exceed the preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image dimensions exceed the preview limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片分辨率超出预览上限。"
+          }
+        }
+      }
+    },
+    "The image file exceeds the 16 MB preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image file exceeds the 16 MB preview limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片文件超出 16 MB 预览上限。"
+          }
+        }
+      }
+    },
+    "The index changed during the operation. Refresh Changes to verify it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The index changed during the operation. Refresh Changes to verify it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作期间 Git 索引发生变更，请刷新“变更”以核对。"
+          }
+        }
+      }
+    },
+    "The media byte range is out of bounds.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media byte range is out of bounds."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体读取字节范围越界。"
+          }
+        }
+      }
+    },
+    "The media file changed during a range read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media file changed during a range read."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分段读取期间媒体文件发生变更。"
+          }
+        }
+      }
+    },
+    "The media file changed during preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media file changed during preview."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览期间媒体文件发生变更。"
+          }
+        }
+      }
+    },
+    "The media read lease has been closed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media read lease has been closed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体读取租约已关闭。"
+          }
+        }
+      }
+    },
+    "The media reader requested an oversized byte range.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media reader requested an oversized byte range."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体读取器请求了过大的字节区间。"
+          }
+        }
+      }
+    },
+    "The media reader requested bytes past the end of the file.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The media reader requested bytes past the end of the file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体读取器请求了超出文件末尾的数据。"
+          }
+        }
+      }
+    },
+    "The opened folder changed after it was selected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The opened folder changed after it was selected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选文件夹在打开后发生了变更。"
+          }
+        }
+      }
+    },
+    "The opened folder changed while it was being opened.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The opened folder changed while it was being opened."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹在打开过程中发生了变更。"
+          }
+        }
+      }
+    },
+    "The opened folder is no longer available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The opened folder is no longer available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前打开的文件夹已不可用。"
+          }
+        }
+      }
+    },
+    "The parent of this commit is unavailable in this history.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The parent of this commit is unavailable in this history."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前历史记录中缺少该提交的父提交。"
           }
         }
       }
@@ -1178,6 +1496,412 @@
             "state": "translated",
             "value": "The patch exceeds the display limit."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "补丁大小超出显示上限。"
+          }
+        }
+      }
+    },
+    "The repository branch cannot be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The repository branch cannot be read."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取仓库分支信息。"
+          }
+        }
+      }
+    },
+    "The retained text memory budget is full. Close an unused document and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The retained text memory budget is full. Close an unused document and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "驻留文本内存预算已满，请关闭未使用的文档后重试。"
+          }
+        }
+      }
+    },
+    "The selected Git reference is no longer available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected Git reference is no longer available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选 Git 引用已不可用。"
+          }
+        }
+      }
+    },
+    "The shared processing budget is full. Retry after other work finishes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The shared processing budget is full. Retry after other work finishes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享计算资源预算已满，请等待其他任务完成后重试。"
+          }
+        }
+      }
+    },
+    "The staging comparison changed. Refresh Changes and select the file again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The staging comparison changed. Refresh Changes and select the file again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂存对比已过期，请刷新“变更”并重新选择文件。"
+          }
+        }
+      }
+    },
+    "The video file changed during preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video file changed during preview."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览期间视频文件发生变更。"
+          }
+        }
+      }
+    },
+    "The video preview session has ended.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video preview session has ended."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频预览会话已结束。"
+          }
+        }
+      }
+    },
+    "The video requested an invalid range of file data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video requested an invalid range of file data."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频播放器请求了无效的文件数据区间。"
+          }
+        }
+      }
+    },
+    "The video resolution exceeds the preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video resolution exceeds the preview limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频分辨率超出预览上限。"
+          }
+        }
+      }
+    },
+    "The working-tree checkpoint exceeds the 16 MB memory budget.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The working-tree checkpoint exceeds the 16 MB memory budget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区检查点超出了 16 MB 内存预算。"
+          }
+        }
+      }
+    },
+    "This Git path cannot be represented as UTF-8.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Git path cannot be represented as UTF-8."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Git 路径无法表示为 UTF-8。"
+          }
+        }
+      }
+    },
+    "This PDF exceeds the 1,000-page preview limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF exceeds the 1,000-page preview limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 PDF 超出 1,000 页预览上限。"
+          }
+        }
+      }
+    },
+    "This PDF is damaged or has no readable pages.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF is damaged or has no readable pages."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 PDF 已损坏或不包含可读页面。"
+          }
+        }
+      }
+    },
+    "This document exceeds the supported line count.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document exceeds the supported line count."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文档超出支持的最大行数。"
+          }
+        }
+      }
+    },
+    "This document format is not supported for preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document format is not supported for preview."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持预览此文档格式。"
+          }
+        }
+      }
+    },
+    "This file does not contain a video track.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file does not contain a video track."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件不包含视频轨道。"
+          }
+        }
+      }
+    },
+    "This file exceeds the prototype's 2 MB reading limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file exceeds the prototype's 2 MB reading limit."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件超出 2 MB 阅读上限。"
+          }
+        }
+      }
+    },
+    "This file has unresolved Git conflicts. Resolve them before reviewing the change.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file has unresolved Git conflicts. Resolve them before reviewing the change."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件存在未解决的 Git 冲突，请先解决冲突再审阅变更。"
+          }
+        }
+      }
+    },
+    "This file is not present in HEAD. Added-file comparison is not yet implemented.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not present in HEAD. Added-file comparison is not yet implemented."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件不在 HEAD 中，暂未实现新增文件对比。"
+          }
+        }
+      }
+    },
+    "This file is not valid UTF-8. Its contents have not been modified.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is not valid UTF-8. Its contents have not been modified."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件不是有效的 UTF-8 编码，内容未被修改。"
+          }
+        }
+      }
+    },
+    "This file uses %@. Reading is available; exact comparison is not supported by this prototype.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file uses %@. Reading is available; exact comparison is not supported by this prototype."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件使用 %@ 编码，支持阅读，但暂不支持精确对比。"
+          }
+        }
+      }
+    },
+    "This folder does not have an available Git baseline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder does not have an available Git baseline."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹没有可用的 Git 基线。"
+          }
+        }
+      }
+    },
+    "This image format is not supported for preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image format is not supported for preview."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持预览此图片格式。"
+          }
+        }
+      }
+    },
+    "This image is damaged or has no decodable first frame.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image is damaged or has no decodable first frame."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此图片已损坏或无法解码首帧。"
+          }
+        }
+      }
+    },
+    "This operation requires a text file.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This operation requires a text file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此操作需要文本文件。"
+          }
         }
       }
     },
@@ -1187,6 +1911,156 @@
           "stringUnit": {
             "state": "translated",
             "value": "This patch contains text outside UTF-8."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此补丁包含非 UTF-8 文本。"
+          }
+        }
+      }
+    },
+    "This video format is not supported for preview.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This video format is not supported for preview."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持预览此视频格式。"
+          }
+        }
+      }
+    },
+    "This workspace provider cannot verify folder identity.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This workspace provider cannot verify folder identity."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区提供程序无法验证文件夹身份。"
+          }
+        }
+      }
+    },
+    "Too many video data requests are pending.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many video data requests are pending."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待处理的视频数据请求过多。"
+          }
+        }
+      }
+    },
+    "Too many video previews are already open.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many video previews are already open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时打开的视频预览数量过多。"
+          }
+        }
+      }
+    },
+    "Unmerged index entries could not be listed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmerged index entries could not be listed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法列出未合并的索引条目。"
+          }
+        }
+      }
+    },
+    "Untracked files could not be listed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untracked files could not be listed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法列出未跟踪的文件。"
+          }
+        }
+      }
+    },
+    "Video preview is unavailable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video preview is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频预览不可用。"
+          }
+        }
+      }
+    },
+    "bare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bare"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "裸仓库"
+          }
+        }
+      }
+    },
+    "now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚刚"
           }
         }
       }

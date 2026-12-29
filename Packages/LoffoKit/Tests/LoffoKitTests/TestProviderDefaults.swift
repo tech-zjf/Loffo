@@ -4,6 +4,17 @@ import LoffoDomain
 /// Minimal syntax behavior is available only to deterministic test doubles.
 protocol TestSyntaxProviding: SyntaxProviding {}
 
+protocol TestDiffComputing: DiffComputing {
+    func compare(before: String, after: String) async throws -> DiffResult
+}
+
+extension TestDiffComputing {
+    func compare(before: String, after: String, options: DiffOptions) async throws -> DiffResult {
+        let result = try await compare(before: before, after: after)
+        return DiffResult(lines: result.lines, isCoarse: result.isCoarse, options: options)
+    }
+}
+
 extension TestSyntaxProviding {
     func highlightsWithStatus(for snapshot: TextSnapshot) async -> SyntaxHighlights {
         SyntaxHighlights(spans: await highlights(for: snapshot), isLimited: false)

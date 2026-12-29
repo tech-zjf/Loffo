@@ -553,7 +553,7 @@ private struct DenseProjectionSyntax: TestSyntaxProviding {
     #expect(model.presentation == nil)
 }
 
-private actor SlowFirstDiff: DiffComputing {
+private actor SlowFirstDiff: TestDiffComputing {
     private let real = LineDiff()
     private(set) var started = false
     private(set) var cancelled = false
@@ -602,7 +602,7 @@ private actor SlowFirstDiff: DiffComputing {
     }
 }
 
-private actor CountingDiff: DiffComputing {
+private actor CountingDiff: TestDiffComputing {
     private var calls = 0
     func compare(before: String, after: String) async throws -> DiffResult {
         calls += 1
@@ -694,7 +694,7 @@ private actor CountingTreeSyntax: TestSyntaxProviding {
     #expect(await diff.callCount() > comparisons)
 }
 
-private actor TwoWindowDiff: DiffComputing {
+private actor TwoWindowDiff: TestDiffComputing {
     private let real = LineDiff()
     private(set) var firstStarted = false
     private(set) var firstCancelled = false
@@ -722,7 +722,7 @@ private actor TwoWindowDiff: DiffComputing {
     }
 }
 
-private actor RetiredDiffRace: DiffComputing {
+private actor RetiredDiffRace: TestDiffComputing {
     private var firstContinuation: CheckedContinuation<Void, Never>?
     private(set) var firstStarted = false
     private(set) var firstFinished = false

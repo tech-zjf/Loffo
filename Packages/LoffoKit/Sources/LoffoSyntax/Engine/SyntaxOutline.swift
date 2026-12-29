@@ -7,6 +7,10 @@ public enum SyntaxOutline {
     private static let symbolLimit = 256
 
     public static func extract(_ text: String, _ url: URL) throws -> DocumentOutline {
+        if let lexical = LexicalSyntax.Language.forFile(url) {
+            try Task.checkCancellation()
+            return try LexicalSyntax.extractOutline(text, language: lexical)
+        }
         guard let grammar = SyntaxGrammar.forFile(url), let kinds = declarationKinds[grammar],
             let language = grammar.language
         else { return .unsupported }

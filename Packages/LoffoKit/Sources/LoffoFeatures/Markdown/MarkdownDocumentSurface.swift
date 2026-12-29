@@ -10,6 +10,7 @@ struct MarkdownDocumentSurface<Source: View>: View {
     var syntax: (any SyntaxProviding)?
     let isWindowVisible: Bool
     let navigationID: UUID?
+    var onOpenRelativeLink: ((String) -> Bool)? = nil
     @ViewBuilder let source: (EditorReadingSession) -> Source
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,6 +22,7 @@ struct MarkdownDocumentSurface<Source: View>: View {
         presentation: CodePresentation, parser: any MarkdownPreviewing, isPreviewing: Binding<Bool>,
         syntax: (any SyntaxProviding)? = nil, isWindowVisible: Bool, navigationID: UUID?,
         tabBookmark: EditorReadingSession? = nil,
+        onOpenRelativeLink: ((String) -> Bool)? = nil,
         @ViewBuilder source: @escaping (EditorReadingSession) -> Source
     ) {
         self.presentation = presentation
@@ -29,6 +31,7 @@ struct MarkdownDocumentSurface<Source: View>: View {
         self.syntax = syntax
         self.isWindowVisible = isWindowVisible
         self.navigationID = navigationID
+        self.onOpenRelativeLink = onOpenRelativeLink
         self.source = source
         self._session = State(initialValue: EditorReadingSession(tabBookmark: tabBookmark))
     }
@@ -86,7 +89,7 @@ struct MarkdownDocumentSurface<Source: View>: View {
                     }
                     MarkdownPreviewPanel(
                         presentation: presentation, parser: parser, isWindowVisible: isWindowVisible,
-                        syntax: syntax
+                        syntax: syntax, onOpenRelativeLink: onOpenRelativeLink
                     )
                     .frame(width: split ? width - sourceWidth - MarkdownSplitLayout.dividerWidth : width)
                 }

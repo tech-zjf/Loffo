@@ -82,4 +82,57 @@ extension TestWorkspaceReading {
     ) async throws -> Bool {
         false
     }
+
+    func searchText(
+        _ query: ProjectSearchQuery,
+        in root: URL,
+        paths: [String],
+        expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> ProjectSearchResults {
+        ProjectSearchResults(
+            files: [], totalMatches: 0, searchedFileCount: 0, skippedFileCount: 0, isLimited: false)
+    }
+
+    func releaseSearchCache(for root: URL) async {}
+
+    func worktrees(in root: URL) async throws -> [RepositoryWorktree] {
+        []
+    }
+
+    func fileDigestIfPresent(
+        in root: URL, path: String, expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> WorkingTreeFileDigest? {
+        nil
+    }
+
+    func blobDigestAtRevision(
+        in root: URL, path: String, revision: String
+    ) async throws -> WorkingTreeFileDigest? {
+        nil
+    }
+
+    func baselineAtRevision(
+        in root: URL, path: String, revision: String, workingText: String
+    ) async throws -> ComparisonInput {
+        try await baseline(in: root, path: path, workingText: workingText)
+    }
+
+    func changedPathsBetweenRevisions(
+        in root: URL, from baseRevision: String, to targetRevision: String
+    ) async throws -> [ProjectFile] {
+        []
+    }
+
+    func baselineImageObservation(
+        in root: URL, path: String, revision: String?
+    ) async throws -> (observation: ImageAssetObservation?, label: String, revision: String) {
+        throw ImagePreviewFailure.unsupportedFormat
+    }
+
+    func workingImageObservation(
+        in root: URL, path: String, allowMissing: Bool,
+        expectedRootIdentity: WorkspaceRootIdentity?
+    ) async throws -> ImageAssetObservation? {
+        throw ImagePreviewFailure.unsupportedFormat
+    }
 }

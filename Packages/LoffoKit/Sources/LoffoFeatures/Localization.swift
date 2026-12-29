@@ -1,13 +1,20 @@
 import Foundation
 import LoffoDomain
 
-enum L10n {
+package enum L10n {
     private static let resources = LoffoPackageResources.bundle(
         named: "LoffoKit_LoffoFeatures", swiftPM: .module)
 
-    static func format(_ key: String, _ count: Int) -> String { String(format: text(key), count) }
-    static func format(_ key: String, _ value: String) -> String { String(format: text(key), value) }
-    static func text(_ key: String) -> String {
-        String(localized: String.LocalizationValue(key), bundle: resources)
+    package static func format(_ key: String, _ count: Int) -> String {
+        String(format: text(key), count)
+    }
+    package static func format(_ key: String, _ first: Int, _ second: Int) -> String {
+        String(format: text(key), first, second)
+    }
+    package static func format(_ key: String, _ value: String) -> String {
+        String(format: text(key), value)
+    }
+    package static func text(_ key: String, languageOverride: String? = nil) -> String {
+        LoffoPackageResources.localizedText(key, in: resources, languageOverride: languageOverride)
     }
 }

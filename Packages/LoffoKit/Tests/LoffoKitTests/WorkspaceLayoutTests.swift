@@ -270,6 +270,24 @@ import Testing
         preferredEdge: .leading)
     #expect(rightPlacement.edge == .leading)
     #expect(rightPlacement.frame.minX >= availableAnchor.maxX)
+
+    // Leading-aligned top-bar popovers align their left edge with the trigger instead of covering the rail.
+    let headerAnchor = NSRect(x: 220, y: 760, width: 84, height: 24)
+    let leadingBelow = PopoverPlacement.resolve(
+        anchor: headerAnchor, size: NSSize(width: 368, height: 220), visibleFrame: visible,
+        preferredEdge: .top, alignment: .leading, spacing: 6)
+    #expect(leadingBelow.edge == .top)
+    #expect(leadingBelow.frame.minX == headerAnchor.minX)
+    #expect(leadingBelow.frame.maxY == headerAnchor.minY - 6)
+
+    // Trailing-aligned right-side popovers align their right edge with the trigger.
+    let trailingAnchor = NSRect(x: 1280, y: 760, width: 26, height: 26)
+    let trailingBelow = PopoverPlacement.resolve(
+        anchor: trailingAnchor, size: NSSize(width: 300, height: 200), visibleFrame: visible,
+        preferredEdge: .top, alignment: .trailing, spacing: 6)
+    #expect(trailingBelow.edge == .top)
+    #expect(trailingBelow.frame.maxX == trailingAnchor.maxX)
+    #expect(trailingBelow.frame.maxY == trailingAnchor.minY - 6)
 }
 
 @Test @MainActor func toolbarPopoverStaysInItsParentWindow() throws {

@@ -57,7 +57,9 @@ public actor LocalWorkspace: WorkspaceReading {
     var activeRevalidationSubscribers: Int { revalidationOwners.count }
     let io = BoundedIO()
     let documents: DocumentStore
+    let searchTrigrams: ProjectSearchTrigramCache
     let previewAdmission: WorkAdmission
+    let processingAdmission: WorkAdmission
     let git: GitRunner?
     let environmentOverride: [String: String]?
     let revalidationDelayNanoseconds: UInt64
@@ -65,10 +67,13 @@ public actor LocalWorkspace: WorkspaceReading {
         gitExecutable: URL?,
         previewAdmission: WorkAdmission = WorkAdmission(
             maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes),
+        processingAdmission: WorkAdmission = WorkAdmission(),
         retainedBytes: RetainedByteLedger = RetainedByteLedger()
     ) {
         documents = DocumentStore(io: BoundedIO(), retainedBytes: retainedBytes)
+        searchTrigrams = ProjectSearchTrigramCache(retainedBytes: retainedBytes)
         self.previewAdmission = previewAdmission
+        self.processingAdmission = processingAdmission
         git = gitExecutable.map(GitRunner.init)
         environmentOverride = nil
         revalidationDelayNanoseconds = 10_000_000
@@ -76,10 +81,13 @@ public actor LocalWorkspace: WorkspaceReading {
 
     public init(
         gitCandidates: [URL], previewAdmission: WorkAdmission,
+        processingAdmission: WorkAdmission = WorkAdmission(),
         retainedBytes: RetainedByteLedger = RetainedByteLedger()
     ) {
         documents = DocumentStore(io: BoundedIO(), retainedBytes: retainedBytes)
+        searchTrigrams = ProjectSearchTrigramCache(retainedBytes: retainedBytes)
         self.previewAdmission = previewAdmission
+        self.processingAdmission = processingAdmission
         git = gitCandidates.isEmpty ? nil : GitRunner(candidates: gitCandidates)
         environmentOverride = nil
         revalidationDelayNanoseconds = 10_000_000
@@ -90,10 +98,13 @@ public actor LocalWorkspace: WorkspaceReading {
         revalidationDelayNanoseconds: UInt64 = 10_000_000,
         previewAdmission: WorkAdmission = WorkAdmission(
             maximumJobs: 1, maximumBytes: PDFPreviewLimits.maximumWorkingBytes),
+        processingAdmission: WorkAdmission = WorkAdmission(),
         retainedBytes: RetainedByteLedger = RetainedByteLedger()
     ) {
         documents = DocumentStore(io: BoundedIO(), retainedBytes: retainedBytes)
+        searchTrigrams = ProjectSearchTrigramCache(retainedBytes: retainedBytes)
         self.previewAdmission = previewAdmission
+        self.processingAdmission = processingAdmission
         git = gitExecutable.map {
             GitRunner(executable: $0, environment: environment, timeoutNanoseconds: gitTimeoutNanoseconds)
         }
@@ -170,7 +181,10 @@ public actor LocalWorkspace: WorkspaceReading {
             limit: maximumBytes, expectedRootIdentity: nil)
     }
 
-    public func discardCachedSnapshots() async { await documents.discardCachedSnapshots() }
+    public func discardCachedSnapshots() async {
+        searchTrigrams.discardAll()
+        await documents.discardCachedSnapshots()
+    }
     #if DEBUG
         public var diagnosticCachedBytes: Int { get async { await documents.diagnosticCachedBytes } }
     #endif

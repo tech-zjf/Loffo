@@ -22,6 +22,8 @@ public actor RetainedByteLedger {
     public enum Category: String, Hashable, Sendable {
         case snapshot
         case baseline
+        case searchIndex
+        case checkpoint
     }
 
     public struct Metrics: Equatable, Sendable {
@@ -31,6 +33,10 @@ public actor RetainedByteLedger {
         public let snapshotReservations: Int
         public let baselineBytes: Int
         public let baselineReservations: Int
+        public let searchIndexBytes: Int
+        public let searchIndexReservations: Int
+        public let checkpointBytes: Int
+        public let checkpointReservations: Int
     }
 
     private struct Reservation {
@@ -77,7 +83,11 @@ public actor RetainedByteLedger {
                 snapshotBytes: state.bytesByCategory[.snapshot, default: 0],
                 snapshotReservations: state.reservationsByCategory[.snapshot, default: 0],
                 baselineBytes: state.bytesByCategory[.baseline, default: 0],
-                baselineReservations: state.reservationsByCategory[.baseline, default: 0])
+                baselineReservations: state.reservationsByCategory[.baseline, default: 0],
+                searchIndexBytes: state.bytesByCategory[.searchIndex, default: 0],
+                searchIndexReservations: state.reservationsByCategory[.searchIndex, default: 0],
+                checkpointBytes: state.bytesByCategory[.checkpoint, default: 0],
+                checkpointReservations: state.reservationsByCategory[.checkpoint, default: 0])
         }
     }
     public func estimatedBytes(in category: Category) -> Int {

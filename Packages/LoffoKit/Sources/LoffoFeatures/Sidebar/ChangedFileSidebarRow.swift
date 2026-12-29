@@ -31,10 +31,12 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     let id: ID
     var accessibilityName: String? = nil
     let path: String
+    var rootURL: URL? = nil
     @State private var showsPath = false
     let focus: FocusState<ID?>.Binding
     let moveFocus: (Int) -> Void
     let changeKind: FileChangeKind?
+    var triageBadge: String? = nil
     var statusLabel: String? = nil
     var statusDescription: String? = nil
     let isSelected: Bool
@@ -56,9 +58,21 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
             focus.wrappedValue = id
             focusChanged()
         } label: {
-            rowContents
+            ChangedFileRowVisual(
+                path: path,
+                changeKind: changeKind,
+                triageBadge: triageBadge,
+                statusLabel: statusLabel,
+                statusDescription: statusDescription,
+                isSelected: isSelected,
+                isReviewed: isReviewed,
+                isFocused: focus.wrappedValue == id,
+                languageCode: LoffoLocalization.resolvedLanguageCode()
+            )
+            .equatable()
         }
         .buttonStyle(.plain)
+        .loffoCursor(.pointingHand)
         .focusable(true)
         .focused(focus, equals: id)
         .focusEffectDisabled()
@@ -85,6 +99,8 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
         }
         .contextMenu {
             Button(L10n.text("Show full path")) { showsPath = true }
+            Divider()
+            ExternalFileActionsMenu(rootURL: rootURL, relativePath: path)
         }
         .onChange(of: showsPath) { _, showing in
             if !showing, focus.wrappedValue == nil { focus.wrappedValue = id }
@@ -101,11 +117,41 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
         .accessibilityLabel(accessibilityName ?? path)
         .accessibilityValue(accessibilityValue)
     }
+}
 
-    private var rowContents: some View {
+/// Pure value-typed visual leaf for a changed-file row so unrelated workspace state ticks
+/// (such as selection transitions or document loading) skip re-rendering unchanged rows
+/// while keeping `FocusState` bindings outside the `.equatable()` boundary.
+private struct ChangedFileRowVisual: View, Equatable {
+    let path: String
+    let changeKind: FileChangeKind?
+    let triageBadge: String?
+    let statusLabel: String?
+    let statusDescription: String?
+    let isSelected: Bool
+    let isReviewed: Bool
+    let isFocused: Bool
+    let languageCode: String
+
+    var body: some View {
         HStack(spacing: 8) {
             fileIcon
             ChangedFileTitle(path: path).frame(maxWidth: .infinity, alignment: .leading)
+            if let triageBadge {
+                Text(verbatim: triageBadge)
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(
+                        triageBadge == "CFG" ? LoffoPalette.accent : LoffoPalette.secondary.opacity(0.85)
+                    )
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(
+                        triageBadge == "CFG"
+                            ? LoffoPalette.selection : LoffoPalette.toolbarControlFill,
+                        in: RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+            }
             if isReviewed { reviewMarker }
             if let statusLabel, !statusLabel.isEmpty {
                 Text(statusLabel)
@@ -123,18 +169,21 @@ struct ChangedFileSidebarRow<ID: Hashable>: View {
     }
 
     private var fileIcon: some View {
-        Image(systemName: "doc").font(.system(size: 11))
+        Image(systemName: "doc.text")
+            .font(.system(size: 11))
+            .foregroundStyle(
+                isSelected ? LoffoPalette.text.opacity(0.75) : LoffoPalette.secondary.opacity(0.8))
     }
 
     private var reviewMarker: some View {
         Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: 10))
-            .foregroundStyle(LoffoPalette.secondary)
+            .font(.system(size: 11))
+            .foregroundStyle(LoffoPalette.added)
     }
 
     private var selectionBackground: Color {
-        if isSelected { return LoffoPalette.selection }
-        if focus.wrappedValue == id { return LoffoPalette.sidebarKeyboardFocus }
+        if isSelected { return LoffoPalette.neutralSelection }
+        if isFocused { return LoffoPalette.sidebarKeyboardFocus }
         return .clear
     }
 

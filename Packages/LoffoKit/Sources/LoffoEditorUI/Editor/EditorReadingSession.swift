@@ -6,6 +6,8 @@ import LoffoDomain
 @MainActor public final class EditorReadingSession {
     struct Restoration: Sendable {
         let origin: CGPoint
+        let line: Int
+        let intraLine: Double
         let selection: NSRange
         let hadFocus: Bool
     }
@@ -20,14 +22,19 @@ import LoffoDomain
         let hadFocus: Bool
         let navigationID: UUID?
 
-        func mapped(to next: CodePresentation, lineStarts: [Int]) throws -> Restoration {
+        func mapped(
+            to next: CodePresentation, lineStarts: [Int],
+            lineHeight: Double = Double(LoffoMetrics.line)
+        ) throws -> Restoration {
             guard let text else {
                 let line = min(max(anchor.line, 0), max(lineStarts.count - 1, 0))
                 let length = next.readingUTF16Length ?? next.text.utf16.count
                 let location = min(selection.location, length)
                 return Restoration(
                     origin: CGPoint(
-                        x: horizontalOffset, y: Double(line) * Double(LoffoMetrics.line) + anchor.intraLine),
+                        x: horizontalOffset, y: Double(line) * lineHeight + anchor.intraLine),
+                    line: line,
+                    intraLine: anchor.intraLine,
                     selection: NSRange(location: location, length: min(selection.length, length - location)),
                     hadFocus: false)
             }
@@ -36,9 +43,13 @@ import LoffoDomain
                 ? TextPatch(range: NSRange(), replacement: "", replacementUTF16Length: 0)
                 : try TextPatch.between(text, next.text)
             let location = patch.map(selection.location)
+            let restoredLine = anchor.restoredLine(lineStarts: lineStarts, patch: patch)
             return Restoration(
                 origin: CGPoint(
-                    x: horizontalOffset, y: anchor.restoredY(lineStarts: lineStarts, patch: patch)),
+                    x: horizontalOffset,
+                    y: Double(restoredLine) * lineHeight + anchor.intraLine),
+                line: restoredLine,
+                intraLine: anchor.intraLine,
                 selection: NSRange(
                     location: location, length: max(0, patch.map(NSMaxRange(selection)) - location)),
                 hadFocus: hadFocus

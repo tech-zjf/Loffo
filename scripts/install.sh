@@ -135,6 +135,18 @@ fi
 mv "$staged" "$dest"
 backup=""
 
+cli_source="${dest}/Contents/Resources/loffo-cli.sh"
+cli_installed=""
+if [ -f "$cli_source" ]; then
+    cli_bin_dir="${LOFFO_BIN_DIR:-${HOME}/.local/bin}"
+    if mkdir -p "$cli_bin_dir" 2>/dev/null && [ -w "$cli_bin_dir" ]; then
+        ln -sf "$cli_source" "${cli_bin_dir}/loffo" 2>/dev/null && cli_installed="${cli_bin_dir}/loffo" || true
+    fi
+fi
+
 printf '\nInstalled Loffo %s to %s\n' "$tag" "$dest"
 printf 'Archive SHA-256: %s\n' "$actual_sum"
+if [ -n "$cli_installed" ]; then
+    printf 'CLI installed: %s (usage: loffo .  or  loffo path/to/file:42)\n' "$cli_installed"
+fi
 printf 'Launch with: open -a "%s"\n' "$dest"

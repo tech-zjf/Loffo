@@ -8,6 +8,7 @@ struct MarkdownPreviewPanel: View {
     let parser: any MarkdownPreviewing
     let isWindowVisible: Bool
     var syntax: (any SyntaxProviding)?
+    var onOpenRelativeLink: ((String) -> Bool)? = nil
 
     private enum Result {
         case preview(MarkdownPreview)
@@ -78,7 +79,26 @@ struct MarkdownPreviewPanel: View {
                                 bookmark.destination = nil
                                 proxy.scrollTo(target, anchor: .top)
                             }
+                            #if DEBUG
+                                .onReceive(
+                                    NotificationCenter.default.publisher(
+                                        for: Notification.Name("app.loffo.debug-scroll-mermaid"))
+                                ) { _ in
+                                    if let index = preview.rows.firstIndex(where: { row in
+                                        if case .codeBlock(let language, _) = row.block {
+                                            return language?.lowercased() == "mermaid"
+                                        }
+                                        return false
+                                    }) {
+                                        proxy.scrollTo(max(0, index - 2), anchor: .top)
+                                    }
+                                }
+                            #endif
                             .textSelection(.enabled)
+                            .environment(
+                                \.markdownOpenRelativeLink,
+                                { ref in _ = onOpenRelativeLink?(ref) }
+                            )
                             .environment(
                                 \.openURL,
                                 OpenURLAction { url in

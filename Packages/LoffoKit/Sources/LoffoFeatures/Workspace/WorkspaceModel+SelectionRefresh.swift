@@ -86,6 +86,77 @@ extension WorkspaceModel {
             }
             if comparison { try Self.validateTextChange(selectedChange) }
             let isDeleted = comparison && selectedChange?.changeKind == .deleted
+            if comparison,
+                PreviewMediaKind.classify(path: selected) == .image
+            {
+                let imageComparator = workspace
+                releaseVideoPreview()
+                if case .imageComparison = filePreview {
+                    // Keep existing comparison visible while revalidating.
+                } else {
+                    documentSession.setPreview(.loading(.image))
+                }
+                let beforeInfo: (observation: ImageAssetObservation?, label: String, revision: String)
+                if checkpointSession.activeCheckpoint != nil {
+                    beforeInfo = try await traceWorkspaceStage("selectedMediaLoad") {
+                        try await checkpointSession.baselineImage(for: selected, in: root)
+                    }
+                } else {
+                    beforeInfo = try await traceWorkspaceStage("selectedMediaLoad") {
+                        try await imageComparator.baselineImageObservation(
+                            in: root, path: selected, revision: changesRevision)
+                    }
+                }
+                guard documentSession.publicationIntent == intent,
+                    documentSession.currentRefreshGeneration == generation,
+                    comparisonValidation == validation
+                else { return }
+                if changesRevision != nil, changesRevision != beforeInfo.revision {
+                    if !listingSession.isRunning || (!visible && listingSession.pendingIsNonImmediate == true)
+                    {
+                        refreshFiles(immediate: true)
+                    }
+                    return
+                }
+                let afterObs: ImageAssetObservation?
+                if isDeleted {
+                    afterObs = nil
+                } else {
+                    afterObs = try await imageComparator.workingImageObservation(
+                        in: root, path: selected, allowMissing: true, expectedRootIdentity: rootIdentity)
+                }
+                guard documentSession.publicationIntent == intent,
+                    documentSession.currentRefreshGeneration == generation,
+                    comparisonValidation == validation
+                else { return }
+                let contentToken = Self.stableContentToken(
+                    beforeSHA: beforeInfo.observation?.sha256Hex,
+                    afterSHA: afterObs?.sha256Hex)
+                let stamp = PresentationStamp(
+                    intent: intent, contentVersion: contentToken, refinement: 1)
+                _ = documentSession.acceptPublication(stamp)
+                comparisonSession.selectBaseline(revision: beforeInfo.revision)
+                baselineLabel = beforeInfo.label
+                documentSession.setPresentation(nil)
+                documentSession.setPreview(
+                    .imageComparison(
+                        ImageComparisonPreview(
+                            before: beforeInfo.observation,
+                            after: afterObs,
+                            baselineLabel: beforeInfo.label,
+                            revision: beforeInfo.revision)))
+                if let afterObs {
+                    previews.insertImage(
+                        afterObs.preview, workspace: previewWorkspace, path: selected,
+                        generation: cacheGeneration)
+                }
+                error = nil
+                documentSession.setStale(false)
+                confirmComparison(
+                    path: selected, head: beforeInfo.revision,
+                    content: contentToken, generation: generation)
+                return
+            }
             if !isDeleted, let mediaKind = PreviewMediaKind.classify(path: selected) {
                 if mediaKind == .video, case .video = filePreview { return }
                 releaseVideoPreview()
@@ -144,7 +215,9 @@ extension WorkspaceModel {
                     accepted.contentVersion == snapshot.version,
                     accepted.refinement > 0 || diffRefinement?.stamp == accepted
                 {
-                    try await workspace.validateComparison(in: root, path: selected)
+                    if checkpointSession.activeCheckpoint == nil {
+                        try await workspace.validateComparison(in: root, path: selected)
+                    }
                     guard documentSession.publicationIntent == intent,
                         documentSession.currentRefreshGeneration == generation,
                         comparisonValidation == validation
@@ -159,11 +232,21 @@ extension WorkspaceModel {
                     return
                 }
                 cancelRefinement()
+                let checkpointLoader: (@Sendable () async throws -> ComparisonInput)? =
+                    if checkpointSession.activeCheckpoint != nil {
+                        { [checkpointSession] in
+                            try await checkpointSession.baseline(
+                                for: selected, workingText: snapshot.text, in: root)
+                        }
+                    } else {
+                        nil
+                    }
                 let baselineLoad = try await traceWorkspaceStage("comparisonBaselineLoad") {
                     try await comparisonSession.loadBaseline(
                         root: root, path: selected, workingText: snapshot.text,
                         changesRevision: changesRevision, openedWorkspace: previewWorkspace,
                         cacheGeneration: cacheGeneration,
+                        checkpointBaseline: checkpointLoader,
                         isCurrent: {
                             !Task.isCancelled
                                 && documentSession.publicationIntent == intent
@@ -206,9 +289,11 @@ extension WorkspaceModel {
                         || (selectedRefreshSession.isPending && monitoringAvailable && base.revision != nil
                             && base.revision == changesRevision)
                 }
+                let currentOptions = diffOptions
                 let result = try await traceWorkspaceStage("comparisonDiff") {
                     try await comparisonSession.compare(
-                        before: base.text, after: snapshot.text, retaining: baselineLease,
+                        before: base.text, after: snapshot.text, options: currentOptions,
+                        retaining: baselineLease,
                         isCurrent: { comparisonCanContinue() })
                 }
                 guard comparisonCanContinue() else { return }
@@ -228,11 +313,18 @@ extension WorkspaceModel {
                 if documentSession.currentRefreshGeneration != generation {
                     // A worktree event can supersede the request while its inputs remain valid.
                     // Check the actual HEAD and attributes before displaying those older inputs.
-                    guard let revision = base.revision,
-                        try await workspace.validateComparisonRevision(
-                            in: root, path: selected, revision: revision),
-                        comparisonCanContinue()
-                    else { return }
+                    let revisionStillValid: Bool
+                    if let revision = base.revision {
+                        if let activeCheckpoint = checkpointSession.activeCheckpoint {
+                            revisionStillValid = activeCheckpoint.revisionToken == revision
+                        } else {
+                            revisionStillValid = try await workspace.validateComparisonRevision(
+                                in: root, path: selected, revision: revision)
+                        }
+                    } else {
+                        revisionStillValid = false
+                    }
+                    guard revisionStillValid, comparisonCanContinue() else { return }
                     try await validateWorkspaceRootIdentity(root, epoch: epoch)
                     guard comparisonCanContinue() else { return }
                 }
@@ -355,7 +447,8 @@ extension WorkspaceModel {
         previews.insert(
             presentation, workspace: previewWorkspace, path: path, comparison: showsDiff,
             comparisonRevision: revision, expanded: showsDiff && expandsContext,
-            sideBySide: showsDiff && presentation.sideBySide != nil, version: version,
+            sideBySide: showsDiff && presentation.sideBySide != nil, options: diffOptions,
+            version: version,
             refinement: documentSession.acceptedPublication?.refinement ?? 0, generation: generation)
     }
 
@@ -365,15 +458,27 @@ extension WorkspaceModel {
         return previews.value(
             workspace: previewWorkspace, path: path, comparison: showsDiff,
             comparisonRevision: showsDiff ? changesRevision : nil, expanded: showsDiff && expandsContext,
-            sideBySide: showsDiff && sideBySideEnabled)
+            sideBySide: showsDiff && sideBySideEnabled, options: diffOptions)
     }
 
     func bindPreviewWorkspace(_ next: OpenedWorkspaceRoot?) {
         guard previewWorkspace != next else { return }
-        if let previewWorkspace { previews.release(workspace: previewWorkspace) }
+        if let released = previewWorkspace, previews.release(workspace: released) {
+            let reader = workspace
+            Task { await reader.releaseSearchCache(for: released.url) }
+        }
         previewWorkspace = next
         if let next { previews.acquire(workspace: next) }
     }
 
     public var hunkCount: Int { presentation?.hunkStarts.count ?? 0 }
+
+    private static func stableContentToken(beforeSHA: String?, afterSHA: String?) -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in "\(beforeSHA ?? "-"):\(afterSHA ?? "-")".utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1_099_511_628_211
+        }
+        return max(1, hash)
+    }
 }

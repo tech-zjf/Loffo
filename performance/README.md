@@ -15,8 +15,8 @@ process at 1,280 × 720 pt, verified native document/Git/syntax readiness, settl
 | Mode (single unobstructed 1,280 × 720 window) | Date / Display mode | Valid rounds | Physical footprint, 3-round median (MiB) | Per-round medians (MiB) | 60 s idle CPU, 3-round median | Idle child processes |
 | --- | --- | ---: | ---: | --- | ---: | ---: |
 | `reading` | 19 Dec · 1,512 × 982 @ 120 Hz | 3/3 | **84.02** | 84.02 / 105.47 / 82.99 | **0.0009 s** (0.001% core) | 0 |
-| `unified` Diff (100 changes / 100 hunks) | 19 Dec · 1,512 × 982 @ 120 Hz | 3/3 | **131.84** | 131.84 / 116.55 / 145.13 | **0.0021 s** (0.003% core) | 0 |
-| `side-by-side` Diff (100 changes / 100 hunks) | 20 Dec · 1,800 × 1,169 @ 120 Hz | 3/3 | **136.64** | 135.39 / 136.64 / 138.84 | **0.0025 s** (0.004% core) | 0 |
+| `unified` Diff (100 changes / 100 hunks) | 19 Dec · 1,512 × 982 @ 120 Hz | 3/3 | **138.49** | 131.84 / 138.49 / 145.39 | **0.0021 s** (0.003% core) | 0 |
+| `side-by-side` Diff (100 changes / 100 hunks) | 20 Dec · 1,800 × 1,169 @ 60 Hz | 3/3 | **136.64** | 135.39 / 136.64 / 138.84 | **0.0025 s** (0.004% core) | 0 |
 
 Official `summarize-reading-idle.py` audit records: [19 December (`reading` + `unified`)](single-window-foreground-2026-12-19.json) · [20 December (`side-by-side`)](single-window-side-by-side-2026-12-20.json).
 Because `side-by-side` ran in a separate boot session and display scaling mode, the two records are archived separately rather than merged into one session group.
