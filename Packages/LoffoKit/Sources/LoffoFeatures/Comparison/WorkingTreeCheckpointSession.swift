@@ -147,8 +147,8 @@ import LoffoProcessing
             let currentGitEntry = gitByPath[key]
 
             if let captured = active.entriesByPath[key] {
-                if currentGitEntry?.changeKind == .conflicted {
-                    incremental.append(currentGitEntry!)
+                if let currentGitEntry, currentGitEntry.changeKind == .conflicted {
+                    incremental.append(currentGitEntry)
                     continue
                 }
                 let currentDigest = try await reader.fileDigestIfPresent(

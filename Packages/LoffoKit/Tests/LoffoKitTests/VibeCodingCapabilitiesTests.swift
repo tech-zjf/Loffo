@@ -686,6 +686,32 @@ func openWindowTrackerUsesSurvivingWindowSpawnerAfterLastWindowCloses() {
     #expect(DomainStrings.text("bare", languageOverride: "zh-Hans") == "裸仓库")
 }
 
+@Test func lowercasedLprojBundleResolvesSimplifiedChineseAcrossSwiftPMBackends() throws {
+    let temp = try TemporaryFolder()
+    let bundleDir = temp.url.appendingPathComponent("LowercasedLprojFixture.bundle", isDirectory: true)
+    let zhDir = bundleDir.appendingPathComponent("zh-hans.lproj", isDirectory: true)
+    let enDir = bundleDir.appendingPathComponent("en.lproj", isDirectory: true)
+    try FileManager.default.createDirectory(at: zhDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: enDir, withIntermediateDirectories: true)
+    try "\"Pin Working Tree Checkpoint\" = \"设为检查点\";\n".write(
+        to: zhDir.appendingPathComponent("Localizable.strings"),
+        atomically: true,
+        encoding: .utf8)
+    try "\"Pin Working Tree Checkpoint\" = \"Set Checkpoint\";\n".write(
+        to: enDir.appendingPathComponent("Localizable.strings"),
+        atomically: true,
+        encoding: .utf8)
+    let bundle = try #require(Bundle(url: bundleDir))
+    #expect(
+        LoffoPackageResources.localizedText(
+            "Pin Working Tree Checkpoint", in: bundle, languageOverride: "zh-Hans")
+            == "设为检查点")
+    #expect(
+        LoffoPackageResources.localizedText(
+            "Pin Working Tree Checkpoint", in: bundle, languageOverride: "en")
+            == "Set Checkpoint")
+}
+
 @Test func settingsSectionsAndKeyboardShortcutCatalogHaveCompleteBilingualEntries() {
     #expect(WorkspaceSettingsSection.allCases.count == 5)
     for section in WorkspaceSettingsSection.allCases {

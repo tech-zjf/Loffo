@@ -148,13 +148,20 @@ package enum LoffoPackageResources {
         if let cached = subBundleCache.withLock({ $0[cacheKey] }) {
             return cached
         }
-        guard let url = baseBundle.url(forResource: language, withExtension: "lproj"),
-            let resolved = Bundle(url: url)
-        else {
-            return nil
+        // SwiftPM's native llbuild resource bundler lowercases `.lproj` directory names
+        // (e.g. `zh-Hans.lproj` -> `zh-hans.lproj`), while CFBundle resource lookup matches
+        // cached directory entries case-sensitively even on case-insensitive APFS volumes.
+        let lowercased = language.lowercased()
+        let candidates = lowercased == language ? [language] : [language, lowercased]
+        for candidate in candidates {
+            if let url = baseBundle.url(forResource: candidate, withExtension: "lproj"),
+                let resolved = Bundle(url: url)
+            {
+                subBundleCache.withLock { $0[cacheKey] = resolved }
+                return resolved
+            }
         }
-        subBundleCache.withLock { $0[cacheKey] = resolved }
-        return resolved
+        return nil
     }
 }
 
