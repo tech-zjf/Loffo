@@ -13,13 +13,17 @@ public struct LineDiff: DiffComputing {
 
     private let cellBudget: Int
     private let myersDistanceBudget: Int
+    private let anchorLineBudget: Int
     private let admission: WorkAdmission
     public init(
-        cellBudget: Int = 400_000, myersDistanceBudget: Int = 256,
+        cellBudget: Int = 400_000,
+        myersDistanceBudget: Int = 256,
+        anchorLineBudget: Int = 30_000,
         admission: WorkAdmission = WorkAdmission()
     ) {
         self.cellBudget = max(1, cellBudget)
         self.myersDistanceBudget = max(0, myersDistanceBudget)
+        self.anchorLineBudget = max(0, anchorLineBudget)
         self.admission = admission
     }
 
@@ -109,11 +113,22 @@ public struct LineDiff: DiffComputing {
             hasBothSides && !matrixFits
             ? try Self.myers(a, b, maximumDistance: myersDistanceBudget, ignoreWhitespace: ignoreWS)
             : nil
-        let coarse = hasBothSides && !matrixFits && myersSteps == nil
-        if coarse || !hasBothSides {
+        let anchoredOutcome =
+            hasBothSides && !matrixFits && myersSteps == nil
+            ? try AnchorPartitionDiff.compare(
+                old: a, new: b,
+                ignoreWhitespace: ignoreWS,
+                cellBudget: cellBudget,
+                myersDistanceBudget: myersDistanceBudget,
+                anchorLineBudget: anchorLineBudget)
+            : nil
+        let coarse: Bool
+        if !hasBothSides {
+            coarse = false
             for line in a { append(line, .removed) }
             for line in b { append(line, .added) }
         } else if let myersSteps {
+            coarse = false
             for step in myersSteps {
                 switch step {
                 case .context(let oldLine, let newLine):
@@ -122,7 +137,24 @@ public struct LineDiff: DiffComputing {
                 case .removed(let line): append(line, .removed)
                 }
             }
+        } else if let anchoredOutcome {
+            coarse = anchoredOutcome.isCoarse
+            for step in anchoredOutcome.steps {
+                switch step {
+                case .context(let oldIndex, let newIndex):
+                    appendContext(oldLine: a[oldIndex], newLine: b[newIndex])
+                case .added(let newIndex):
+                    append(b[newIndex], .added)
+                case .removed(let oldIndex):
+                    append(a[oldIndex], .removed)
+                }
+            }
+        } else if !matrixFits {
+            coarse = true
+            for line in a { append(line, .removed) }
+            for line in b { append(line, .added) }
         } else {
+            coarse = false
             let width = b.count + 1
             let (oldIDs, newIDs) = try Self.matrixLineIDs(a, b, ignoreWhitespace: ignoreWS)
             var lengths = [Int32](repeating: 0, count: cells.partialValue)
@@ -172,7 +204,7 @@ public struct LineDiff: DiffComputing {
 
     /// Normalizes leading/trailing horizontal spaces/tabs and collapses interior runs to one space,
     /// while preserving whether a line terminator exists.
-    private static func normalizedWhitespaceBytes(_ line: String) -> [UInt8] {
+    static func normalizedWhitespaceBytes(_ line: String) -> [UInt8] {
         var text = line
         return text.withUTF8 { bytes in
             var end = bytes.count

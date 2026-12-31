@@ -100,6 +100,9 @@ public enum ChangesIndicator: Equatable {
         if checkpointSession.activeCheckpoint != nil {
             return L10n.text("No changes since checkpoint")
         }
+        if let branchBase = checkpointSession.activeBranchBase {
+            return L10n.format("No diff from %@", branchBase.referenceName)
+        }
         if changesRevision?.hasPrefix("unborn:") == true { return L10n.text("No files to review yet") }
         return L10n.text("No diff from the last commit")
     }
@@ -792,7 +795,7 @@ public enum ChangesIndicator: Equatable {
         changesTriageFilter = nil
         projectSearchSession.clear()
         reviewNotesSession.unbindWorkspace()
-        checkpointSession.clear()
+        checkpointSession.resetForWorkspaceChange()
         latestRawGitChanges = nil
         latestGitHeadRevision = nil
         ignoresWhitespace = false

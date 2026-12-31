@@ -469,17 +469,27 @@ func cancelledTreeSitterParseAllowsAnotherFile(fileExtension: String) async thro
 @Test func boundedDiffPreservesBothSidesAtEditDistanceLimit() async throws {
     let original = (0..<3_000).map { "line \($0)\n" }
     let before = original.joined()
-    let diff = LineDiff()
+    let myersOnlyDiff = LineDiff(anchorLineBudget: 0)
     for edits in [128, 129] {
         var changed = original
         for index in 0..<edits { changed[index * 20 + 5] = "changed \(index)\n" }
         let after = changed.joined()
-        let result = try await diff.compare(before: before, after: after)
+        let result = try await myersOnlyDiff.compare(before: before, after: after)
         #expect(result.isCoarse == (edits == 129))
         if edits == 128 { #expect(result.added == edits && result.removed == edits) }
         #expect(result.lines.filter { $0.kind != .added }.map(\.text).joined() == before)
         #expect(result.lines.filter { $0.kind != .removed }.map(\.text).joined() == after)
     }
+
+    // Default LineDiff uses Patience/Histogram anchor partitioning beyond Myers' distance limit.
+    var heavyChanged = original
+    for index in 0..<260 { heavyChanged[index * 11 + 3] = "changed \(index)\n" }
+    let heavyAfter = heavyChanged.joined()
+    let anchored = try await LineDiff().compare(before: before, after: heavyAfter)
+    #expect(!anchored.isCoarse)
+    #expect(anchored.added == 260 && anchored.removed == 260)
+    #expect(anchored.lines.filter { $0.kind != .added }.map(\.text).joined() == before)
+    #expect(anchored.lines.filter { $0.kind != .removed }.map(\.text).joined() == heavyAfter)
 }
 
 @Test func documentVersionsAndValidation() async throws {

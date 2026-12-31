@@ -435,6 +435,22 @@
         }
       }
     },
+    "All Notes Resolved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Notes Resolved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批注已全部解决"
+          }
+        }
+      }
+    },
     "All Reviewed": {
       "extractionState": "manual",
       "localizations": {
@@ -741,6 +757,38 @@
         }
       }
     },
+    "Before · %@ (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before · %@ (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改前 · %@ (%@)"
+          }
+        }
+      }
+    },
+    "Before · Checkpoint #%ld (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before · Checkpoint #%ld (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改前 · 检查点 #%ld (%@)"
+          }
+        }
+      }
+    },
     "Before · Checkpoint (%@)": {
       "extractionState": "manual",
       "localizations": {
@@ -819,6 +867,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "二进制"
+          }
+        }
+      }
+    },
+    "Branch Base (%@) → Working Tree": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Branch Base (%@) → Working Tree"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分支基线 (%@) → 工作区"
           }
         }
       }
@@ -947,6 +1011,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在检查变更"
+          }
+        }
+      }
+    },
+    "Checkpoint #%ld (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint #%ld (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查点 #%ld (%@)"
+          }
+        }
+      }
+    },
+    "Checkpoint #%ld (%@) → Working Tree": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint #%ld (%@) → Working Tree"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自检查点 #%ld 以来 (%@)"
           }
         }
       }
@@ -1139,6 +1235,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "清空菜单"
+          }
+        }
+      }
+    },
+    "Clear Resolved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Resolved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除已解决"
           }
         }
       }
@@ -1509,6 +1621,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "对比历史版本"
+          }
+        }
+      }
+    },
+    "Compare to Branch Base": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare to Branch Base"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与分支基线对比"
           }
         }
       }
@@ -2373,6 +2501,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出"
+          }
+        }
+      }
+    },
+    "Exit checkpoint view (⌥Click to clear, ⌥⌘K for new round)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit checkpoint view (⌥Click to clear, ⌥⌘K for new round)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出检查点视图（按住 ⌥ 点击清除，⌥⌘K 新增一轮）"
           }
         }
       }
@@ -3802,6 +3946,22 @@
         }
       }
     },
+    "Mark note as resolved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark note as resolved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标记批注为已解决"
+          }
+        }
+      }
+    },
     "Mark the exact currently displayed version of this file reviewed.": {
       "localizations": {
         "en": {
@@ -4183,6 +4343,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚无提交记录"
+          }
+        }
+      }
+    },
+    "No diff from %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No diff from %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与 %@ 相比无差异"
           }
         }
       }
@@ -5019,6 +5195,22 @@
         }
       }
     },
+    "Pin New Checkpoint Round": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin New Checkpoint Round"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增一轮检查点"
+          }
+        }
+      }
+    },
     "Pin Working Tree Checkpoint": {
       "localizations": {
         "en": {
@@ -5483,6 +5675,22 @@
         }
       }
     },
+    "Reopen review note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen review note"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开审阅批注"
+          }
+        }
+      }
+    },
     "Reset": {
       "localizations": {
         "en": {
@@ -5591,6 +5799,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "解析选中的符号，或在代码中按住 ⌘ 点击路径与标识符直接跳转。"
+          }
+        }
+      }
+    },
+    "Resolved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已解决"
           }
         }
       }
@@ -6476,6 +6700,38 @@
         }
       }
     },
+    "Since #%ld (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since #%ld (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查点 #%ld (%@)"
+          }
+        }
+      }
+    },
+    "Since Pin (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since Pin (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自检查点 (%@)"
+          }
+        }
+      }
+    },
     "Snapshot dirty files in memory to isolate the next AI agent turn.": {
       "localizations": {
         "en": {
@@ -6812,6 +7068,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "将侧边栏切换为项目文件目录树。"
+          }
+        }
+      }
+    },
+    "Switch to pinned checkpoint (⌥Click to clear)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to pinned checkpoint (⌥Click to clear)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到已设检查点（按住 ⌥ 点击清除）"
           }
         }
       }
@@ -7277,6 +7549,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "UTF-8"
+          }
+        }
+      }
+    },
+    "Uncommitted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uncommitted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未提交改动"
           }
         }
       }
@@ -7775,6 +8063,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "main"
+          }
+        }
+      }
+    },
+    "vs %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vs %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对比 %@"
           }
         }
       }

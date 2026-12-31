@@ -51,12 +51,13 @@ Modern coding workflows often leave you reading far more code than you type — 
 
 ### Live Git Change Review & AI Agent Checkpoints
 
-Open any Git repository with **⌘O** and switch to **Changes**. Inspect your working tree in real time across four read-only scopes:
+Open any Git repository with **⌘O** and switch to **Changes**. Inspect your working tree in real time across five read-only scopes:
 
 | Scope | What you review |
 | --- | --- |
 | **Compare files to HEAD** | All saved changes since the checked-out commit |
-| **Checkpoint → Working Tree** | Only the **new** incremental edits made since you pinned an in-memory checkpoint (**⌥⌘K**) — ideal between multi-turn AI agent runs without touching `.git` |
+| **Branch Base (`main`) → Working Tree** | Complete net changes (committed + uncommitted) across your feature branch relative to its trunk or upstream `merge-base`, canceling out reverted edits |
+| **Checkpoint (`#1..#5`) → Working Tree** | Only the **new** incremental edits made since any pinned in-memory checkpoint round (**⌥⌘K**, up to 5 content-deduplicated rounds) — ideal across multi-turn AI agent runs without touching `.git` |
 | **HEAD → Index** | Changes currently staged for the next commit |
 | **Index → Working Tree** | Unstaged edits since staging, including untracked files |
 
@@ -65,7 +66,7 @@ Switch seamlessly between **Unified** and **Split** (side-by-side) diffs via the
 ### AI Coding Companion & Multi-Worktree Orchestration
 
 - **Structured AI context export**: select any code or diff lines and press **⇧⌘C** (**Copy for AI**) for fenced `path:Lstart-Lend` snippets, or press **⌥⇧⌘C** (**Copy Unreviewed Diffs for AI**, bounded at 128 KiB) to feed remaining changes to a second model for cross-review.
-- **Sandbox-persisted Review Notes**: press **⇧⌘N** on any selection to queue line-anchored review feedback (**⌥⌘N** to inspect cards with syntax-aware code excerpts and click-to-jump navigation). Notes persist locally in `~/Library/Application Support/Loffo` with zero repository writes, automatically flag `stale` if the file changes on disk, and export as one structured prompt.
+- **Sandbox-persisted Review Notes**: press **⇧⌘N** on any selection to queue line-anchored review feedback (**⌥⌘N** to inspect cards with syntax-aware code excerpts, click-to-jump navigation, and one-click **Resolved** check-off). Notes persist locally in `~/Library/Application Support/Loffo` with zero repository writes, automatically flag `Updated` if an open note's file changes on disk, and export remaining unresolved notes as one structured prompt.
 - **Parallel Git Worktrees & External Launchers**: click the top-bar worktree pill or press **⌃⌘W** to monitor dirty-file activity across all linked Git worktrees, focus or spawn dedicated windows in 0 ms, or jump straight into your external terminal (Ghostty, iTerm2, Warp, kitty, WezTerm, Alacritty, Terminal) or AI IDE (Antigravity, Cursor, Windsurf, Trae, VS Code, Zed, Xcode, JetBrains) at the exact file and line — or launch Loffo from Terminal via `loffo path/to/file.swift:42 --diff`.
 
 ![Side-by-side Dark Mode review of live working-tree changes in Loffo](assets/readme/changes.png)
@@ -220,7 +221,7 @@ curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install
 Pin a specific version or target directory with environment variables:
 
 ```sh
-LOFFO_VERSION=v0.2.0 LOFFO_INSTALL_DIR="$HOME/Applications" \
+LOFFO_VERSION=v0.3.0 LOFFO_INSTALL_DIR="$HOME/Applications" \
   curl -fsSL https://raw.githubusercontent.com/tech-zjf/Loffo/main/scripts/install.sh | sh
 ```
 

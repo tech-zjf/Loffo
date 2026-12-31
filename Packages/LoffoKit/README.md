@@ -43,7 +43,7 @@ Sources/
 ├── LoffoProcessing/      WorkAdmission · SharedProjectionCache · RetainedByteLedger
 ├── LoffoDocument/        Snapshot loading · UTF-8 validation · MarkdownPreviewParser
 ├── LoffoSyntax/          Engine/ · Languages/ · SyntaxQueries/ · Vendor/
-├── LoffoDiff/            LineDiff (bounded Myers & inline word comparison)
+├── LoffoDiff/            LineDiff & AnchorPartitionDiff (bounded LCS, Myers, Patience/Histogram anchors & inline word diff)
 ├── LoffoInfrastructure/  Git/ · Media/ · Observation/ · Workspace/
 ├── LoffoDesignSystem/    Palette · Typography · LoffoControls · LoffoCursor · LoffoModalCard · LoffoPopover · ScrollTrackInsets
 ├── LoffoEditorUI/        Chrome/ · Editor/ · Media/ · RichText/
@@ -119,8 +119,8 @@ Workspace providers expose focused capabilities for root identity, file catalogs
 - `WorkspaceComparisonSession` owns the selected baseline revision, comparison freshness token, confirmed document generation, revision-validated baseline loading/caching, and cancellable ordinary-Diff worker. The worker retains its baseline lease until execution exits; invalidating the session cancels it.
 - `WorkspaceOpenSession` owns one window's initial-open task and epoch-scoped changes observed during the first listing, including bounded structural restarts and content-change follow-up decisions.
 - `RepositoryChangesSession` owns the immutable Changes snapshot, per-file review marks and their revision.
-- `WorkingTreeCheckpointSession` owns one window's ephemeral, read-only working-tree checkpoint (`Checkpoint → Working Tree`), retaining baseline text/digests under a bounded `RetainedByteLedger` `.checkpoint` lease without writing to the repository or `.git`.
-- `ReviewNotesSession` and `ReviewNotesStore` own the per-workspace AI review notes queue, persisting atomically inside Loffo's Application Support sandbox while keeping repositories 100% read-only.
+- `WorkingTreeCheckpointSession` owns one window's ephemeral, read-only working-tree checkpoint stack (up to 5 content-deduplicated rounds) and optional `Branch Base → Working Tree` merge-base scope, retaining dirty-file snapshots under ARC-backed `RetainedByteLedger` `.checkpoint` leases without writing to the repository or `.git`.
+- `ReviewNotesSession` and `ReviewNotesStore` own the per-workspace AI review notes queue and resolution state (`Resolved` vs. open), persisting atomically inside Loffo's Application Support sandbox while keeping repositories 100% read-only.
 - `ProjectSearchSession` owns bounded, cancellable full-project text/regex search backed by `WorkAdmission` and `RetainedByteLedger` `.searchIndex` trigram pruning.
 - `WorkspaceObservationSession` owns the window's workspace, repository-file and selected-file leases, readiness, retry and cancellation.
 

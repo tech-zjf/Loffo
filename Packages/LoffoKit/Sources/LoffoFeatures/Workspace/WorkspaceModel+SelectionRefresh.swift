@@ -97,7 +97,7 @@ extension WorkspaceModel {
                     documentSession.setPreview(.loading(.image))
                 }
                 let beforeInfo: (observation: ImageAssetObservation?, label: String, revision: String)
-                if checkpointSession.activeCheckpoint != nil {
+                if checkpointSession.hasActiveCustomBaseline {
                     beforeInfo = try await traceWorkspaceStage("selectedMediaLoad") {
                         try await checkpointSession.baselineImage(for: selected, in: root)
                     }
@@ -215,7 +215,7 @@ extension WorkspaceModel {
                     accepted.contentVersion == snapshot.version,
                     accepted.refinement > 0 || diffRefinement?.stamp == accepted
                 {
-                    if checkpointSession.activeCheckpoint == nil {
+                    if !checkpointSession.hasActiveCustomBaseline {
                         try await workspace.validateComparison(in: root, path: selected)
                     }
                     guard documentSession.publicationIntent == intent,
@@ -233,7 +233,7 @@ extension WorkspaceModel {
                 }
                 cancelRefinement()
                 let checkpointLoader: (@Sendable () async throws -> ComparisonInput)? =
-                    if checkpointSession.activeCheckpoint != nil {
+                    if checkpointSession.hasActiveCustomBaseline {
                         { [checkpointSession] in
                             try await checkpointSession.baseline(
                                 for: selected, workingText: snapshot.text, in: root)
@@ -315,8 +315,8 @@ extension WorkspaceModel {
                     // Check the actual HEAD and attributes before displaying those older inputs.
                     let revisionStillValid: Bool
                     if let revision = base.revision {
-                        if let activeCheckpoint = checkpointSession.activeCheckpoint {
-                            revisionStillValid = activeCheckpoint.revisionToken == revision
+                        if let activeToken = checkpointSession.activeRevisionToken {
+                            revisionStillValid = activeToken == revision
                         } else {
                             revisionStillValid = try await workspace.validateComparisonRevision(
                                 in: root, path: selected, revision: revision)

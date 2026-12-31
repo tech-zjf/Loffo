@@ -15,6 +15,22 @@ public struct ReviewNote: Codable, Sendable, Hashable, Identifiable {
     public var comment: String
     public let createdAt: Date
     public var isStale: Bool
+    public var isResolved: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case path
+        case startLine
+        case endLine
+        case isDiff
+        case opensInComparison
+        case preferBefore
+        case codeExcerpt
+        case comment
+        case createdAt
+        case isStale
+        case isResolved
+    }
 
     public init(
         id: UUID = UUID(),
@@ -27,7 +43,8 @@ public struct ReviewNote: Codable, Sendable, Hashable, Identifiable {
         codeExcerpt: String,
         comment: String,
         createdAt: Date = Date(),
-        isStale: Bool = false
+        isStale: Bool = false,
+        isResolved: Bool = false
     ) {
         self.id = id
         self.path = path
@@ -40,6 +57,39 @@ public struct ReviewNote: Codable, Sendable, Hashable, Identifiable {
         self.comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         self.createdAt = createdAt
         self.isStale = isStale
+        self.isResolved = isResolved
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedID = try container.decode(UUID.self, forKey: .id)
+        let decodedPath = try container.decode(String.self, forKey: .path)
+        let decodedStart = try container.decode(Int.self, forKey: .startLine)
+        let decodedEnd = try container.decode(Int.self, forKey: .endLine)
+        let decodedIsDiff = try container.decode(Bool.self, forKey: .isDiff)
+        let decodedOpensInComparison =
+            try container.decodeIfPresent(Bool.self, forKey: .opensInComparison) ?? decodedIsDiff
+        let decodedPreferBefore =
+            try container.decodeIfPresent(Bool.self, forKey: .preferBefore) ?? false
+        let decodedExcerpt = try container.decode(String.self, forKey: .codeExcerpt)
+        let decodedComment = try container.decode(String.self, forKey: .comment)
+        let decodedCreatedAt = try container.decode(Date.self, forKey: .createdAt)
+        let decodedIsStale = try container.decodeIfPresent(Bool.self, forKey: .isStale) ?? false
+        let decodedIsResolved =
+            try container.decodeIfPresent(Bool.self, forKey: .isResolved) ?? false
+        self.init(
+            id: decodedID,
+            path: decodedPath,
+            startLine: decodedStart,
+            endLine: decodedEnd,
+            isDiff: decodedIsDiff,
+            opensInComparison: decodedOpensInComparison,
+            preferBefore: decodedPreferBefore,
+            codeExcerpt: decodedExcerpt,
+            comment: decodedComment,
+            createdAt: decodedCreatedAt,
+            isStale: decodedIsStale,
+            isResolved: decodedIsResolved)
     }
 
     public var locationLabel: String {
@@ -88,7 +138,8 @@ public enum AIContextFormatter {
         projectName: String? = nil,
         branch: String? = nil
     ) -> String {
-        guard !notes.isEmpty else { return "" }
+        let actionable = notes.filter { !$0.isResolved }
+        guard !actionable.isEmpty else { return "" }
         var sections: [String] = []
         var header = "Please address the following code review notes"
         if let projectName, !projectName.isEmpty {
@@ -99,7 +150,7 @@ public enum AIContextFormatter {
         }
         sections.append(header + ":")
 
-        for (idx, note) in notes.enumerated() {
+        for (idx, note) in actionable.enumerated() {
             var block = "\(idx + 1). `\(note.locationLabel)`"
             if note.isStale {
                 block += " *(file updated since note was recorded)*"

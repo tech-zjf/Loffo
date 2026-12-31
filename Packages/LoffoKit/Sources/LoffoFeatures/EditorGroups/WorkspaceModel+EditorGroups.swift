@@ -146,7 +146,7 @@ extension WorkspaceModel {
                 expectedRootIdentity: opened.identity)
             try snapshot.content.validateComparisonLineEndings()
             let checkpointLoader: (@Sendable () async throws -> ComparisonInput)? =
-                if checkpointSession.activeCheckpoint != nil {
+                if checkpointSession.hasActiveCustomBaseline {
                     { [checkpointSession] in
                         try await checkpointSession.baseline(
                             for: destination.path, workingText: snapshot.text, in: opened.url)

@@ -222,6 +222,7 @@ package struct LoffoToolbarMenu: View {
     let title: String?
     let icon: String?
     let borderless: Bool
+    let truncationMode: Text.TruncationMode
     let items: [ToolbarMenuItem]
     let choose: (String) -> Void
     @State private var open = false
@@ -235,12 +236,14 @@ package struct LoffoToolbarMenu: View {
     package init(
         _ name: String, title: String? = nil, icon: String? = nil,
         borderless: Bool = false,
+        truncationMode: Text.TruncationMode = .tail,
         items: [ToolbarMenuItem], choose: @escaping (String) -> Void
     ) {
         self.name = name
         self.title = title
         self.icon = icon
         self.borderless = borderless
+        self.truncationMode = truncationMode
         self.items = items
         self.choose = choose
     }
@@ -278,7 +281,7 @@ package struct LoffoToolbarMenu: View {
                     Text(verbatim: title)
                         .font(.system(size: 11.5, weight: .medium))
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(truncationMode)
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(LoffoPalette.secondary)

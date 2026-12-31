@@ -185,6 +185,7 @@ struct ReviewNotesPopover: View {
     @StateObject private var copyFeedback = CopyPathFeedback(duration: .seconds(1.8))
     @State private var hoveredNoteID: UUID?
     @State private var hoveredDeleteID: UUID?
+    @State private var hoveredResolveID: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -222,7 +223,7 @@ struct ReviewNotesPopover: View {
                 footer
             }
         }
-        .frame(width: 388)
+        .frame(width: 396)
     }
 
     private var hairline: some View {
@@ -232,28 +233,39 @@ struct ReviewNotesPopover: View {
     }
 
     private var header: some View {
-        HStack(spacing: 7) {
+        let unresolved = session.unresolvedCount
+        let resolved = session.resolvedCount
+        let countBadge =
+            resolved > 0 ? "\(unresolved)/\(session.notes.count)" : "\(session.notes.count)"
+        return HStack(spacing: 7) {
             Text(L10n.text("Review Notes"))
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(LoffoPalette.text)
             if !session.notes.isEmpty {
-                Text(verbatim: "\(session.notes.count)")
+                Text(verbatim: countBadge)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(LoffoPalette.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
                     .background(LoffoPalette.toolbarControlFill, in: Capsule())
             }
-            Spacer(minLength: 8)
-            LoffoIconButton(
-                systemImage: "plus",
-                label: L10n.text("Add Note"),
-                size: 24,
-                iconSize: 11.5,
-                action: onNewNote)
-            if !session.notes.isEmpty {
-                LoffoActionButton(L10n.text("Clear All"), tone: .ghost, compact: true) {
-                    session.clearAll()
+            Spacer(minLength: 6)
+            HStack(spacing: 4) {
+                LoffoIconButton(
+                    systemImage: "plus",
+                    label: L10n.text("Add Note"),
+                    size: 24,
+                    iconSize: 11.5,
+                    action: onNewNote)
+                if resolved > 0 && unresolved > 0 {
+                    LoffoActionButton(L10n.text("Clear Resolved"), tone: .ghost, compact: true) {
+                        session.clearResolved()
+                    }
+                }
+                if unresolved > 0 {
+                    LoffoActionButton(L10n.text("Clear All"), tone: .ghost, compact: true) {
+                        session.clearAll()
+                    }
                 }
             }
         }
@@ -286,22 +298,41 @@ struct ReviewNotesPopover: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            Text(L10n.text("Click card to jump"))
-                .font(.system(size: 11))
-                .foregroundStyle(LoffoPalette.secondary.opacity(0.85))
-            Spacer()
-            LoffoActionButton(
-                copyFeedback.isCopied
-                    ? L10n.text("Copied Prompt")
-                    : L10n.format("Copy Prompt for AI (%ld)", session.notes.count),
-                icon: copyFeedback.isCopied ? "checkmark" : "doc.on.doc",
-                tone: .primary
-            ) {
-                let prompt = session.formattedPrompt(projectName: projectName, branch: branch)
-                copyFeedback.copy(prompt) { value in
-                    NSPasteboard.general.clearContents()
-                    return NSPasteboard.general.setString(value, forType: .string)
+        let unresolved = session.unresolvedCount
+        return HStack(spacing: 10) {
+            if unresolved == 0 {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(L10n.text("All Notes Resolved"))
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(LoffoPalette.added)
+                Spacer()
+                LoffoActionButton(
+                    L10n.text("Clear Resolved"),
+                    tone: .secondary,
+                    compact: true
+                ) {
+                    session.clearResolved()
+                }
+            } else {
+                Text(L10n.text("Click card to jump"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(LoffoPalette.secondary.opacity(0.85))
+                Spacer()
+                LoffoActionButton(
+                    copyFeedback.isCopied
+                        ? L10n.text("Copied Prompt")
+                        : L10n.format("Copy Prompt for AI (%ld)", unresolved),
+                    icon: copyFeedback.isCopied ? "checkmark" : "doc.on.doc",
+                    tone: .primary
+                ) {
+                    let prompt = session.formattedPrompt(projectName: projectName, branch: branch)
+                    copyFeedback.copy(prompt) { value in
+                        NSPasteboard.general.clearContents()
+                        return NSPasteboard.general.setString(value, forType: .string)
+                    }
                 }
             }
         }
@@ -315,6 +346,7 @@ struct ReviewNotesPopover: View {
         let excerpt = trimmedCodeExcerpt(note.codeExcerpt, maxLines: 2)
         let isHovered = hoveredNoteID == note.id
         let isDeleteHovered = hoveredDeleteID == note.id
+        let isResolveHovered = hoveredResolveID == note.id
         let deleteIconColor: Color =
             if isDeleteHovered {
                 LoffoPalette.removed
@@ -323,26 +355,72 @@ struct ReviewNotesPopover: View {
             } else {
                 LoffoPalette.secondary.opacity(0.45)
             }
+        let resolveIconColor: Color =
+            if note.isResolved {
+                LoffoPalette.added
+            } else if isResolveHovered {
+                LoffoPalette.added
+            } else {
+                LoffoPalette.secondary.opacity(0.75)
+            }
 
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .center, spacing: 6) {
-                Image(systemName: "doc.text")
-                    .font(.system(size: 11))
-                    .foregroundStyle(LoffoPalette.secondary)
+                Button {
+                    session.toggleResolved(note.id)
+                } label: {
+                    Image(systemName: note.isResolved ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(resolveIconColor)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            isResolveHovered ? LoffoPalette.addedSubtle : .clear,
+                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .loffoCursor(.pointingHand)
+                .onHover { inside in
+                    if inside {
+                        hoveredResolveID = note.id
+                    } else if hoveredResolveID == note.id {
+                        hoveredResolveID = nil
+                    }
+                }
+                .help(
+                    note.isResolved
+                        ? L10n.text("Reopen review note")
+                        : L10n.text("Mark note as resolved")
+                )
+                .accessibilityLabel(
+                    note.isResolved
+                        ? L10n.text("Reopen review note")
+                        : L10n.text("Mark note as resolved")
+                )
+
                 Text(verbatim: split.filename)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(LoffoPalette.text)
+                    .foregroundStyle(note.isResolved ? LoffoPalette.secondary : LoffoPalette.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(verbatim: rangeBadge)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(LoffoPalette.accent)
+                    .foregroundStyle(note.isResolved ? LoffoPalette.secondary : LoffoPalette.accent)
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 1.5)
                     .background(
-                        LoffoPalette.accentSubtle,
+                        note.isResolved
+                            ? LoffoPalette.toolbarControlFill : LoffoPalette.accentSubtle,
                         in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                if note.isStale {
+                if note.isResolved {
+                    Text(L10n.text("Resolved"))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(LoffoPalette.added)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(LoffoPalette.addedSubtle, in: Capsule())
+                } else if note.isStale {
                     Text(L10n.text("Updated"))
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(LoffoPalette.modified)
@@ -379,7 +457,10 @@ struct ReviewNotesPopover: View {
 
             Text(verbatim: note.comment)
                 .font(.system(size: 12.5))
-                .foregroundStyle(LoffoPalette.text)
+                .foregroundStyle(
+                    note.isResolved ? LoffoPalette.secondary : LoffoPalette.text
+                )
+                .strikethrough(note.isResolved, color: LoffoPalette.secondary.opacity(0.55))
                 .lineSpacing(2.5)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -414,6 +495,7 @@ struct ReviewNotesPopover: View {
                     RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                         .strokeBorder(LoffoPalette.border.opacity(0.6), lineWidth: 0.5)
                 }
+                .opacity(note.isResolved ? 0.62 : 1.0)
             }
 
             if let directory = split.directory {
@@ -440,6 +522,7 @@ struct ReviewNotesPopover: View {
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .loffoCursor(.pointingHand)
         .onTapGesture { onJump(note) }
+        .accessibilityAction(named: L10n.text("Click card to jump")) { onJump(note) }
         .onHover { inside in
             if inside {
                 hoveredNoteID = note.id
