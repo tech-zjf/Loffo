@@ -190,10 +190,12 @@ extension WorkspaceView {
     private var statusScopeControl: some View {
         let selectedGroup = model.comparisonScope
         let activeCheckpoint = model.checkpointSession.activeCheckpoint
-        let savedCheckpoint = model.checkpointSession.checkpoint
+        let allCheckpoints = model.checkpointSession.checkpoints
+        let branchBase = model.checkpointSession.availableBranchBase
+        let activeBranchBase = model.checkpointSession.activeBranchBase
         let title: String
-        if let activeCheckpoint {
-            title = L10n.format("Checkpoint (%@) → Working Tree", activeCheckpoint.timeLabel)
+        if let customLabel = model.checkpointSession.scopeDisplayLabel {
+            title = customLabel
         } else if selectedGroup == .staged {
             title = L10n.text("HEAD → Index")
         } else if selectedGroup != nil {
@@ -207,27 +209,42 @@ extension WorkspaceView {
         var items: [ToolbarMenuItem] = [
             ToolbarMenuItem(
                 "head", L10n.text("Compare files to HEAD"), icon: "arrow.triangle.branch",
-                selected: selectedGroup == nil && activeCheckpoint == nil,
-                sectionTitle: L10n.text("View Scope")),
+                selected: selectedGroup == nil && activeCheckpoint == nil && activeBranchBase == nil,
+                sectionTitle: L10n.text("View Scope"))
+        ]
+        if let branchBase {
+            items.append(
+                ToolbarMenuItem(
+                    "branch-base",
+                    L10n.format("Branch Base (%@) → Working Tree", branchBase.referenceName),
+                    icon: "arrow.triangle.merge",
+                    selected: activeBranchBase != nil))
+        }
+        items.append(
             ToolbarMenuItem(
                 "staged", L10n.text("HEAD → Index"), icon: "tray",
-                selected: selectedGroup == .staged),
+                selected: selectedGroup == .staged))
+        items.append(
             ToolbarMenuItem(
                 "unstaged", L10n.text("Index → Working Tree"), icon: "doc",
-                selected: selectedGroup != nil && selectedGroup != .staged),
-        ]
-        if let savedCheckpoint {
+                selected: selectedGroup != nil && selectedGroup != .staged))
+
+        for cp in allCheckpoints.reversed() {
+            let label =
+                allCheckpoints.count > 1
+                ? L10n.format("Checkpoint #%ld (%@) → Working Tree", cp.roundNumber, cp.timeLabel)
+                : L10n.format("Checkpoint (%@) → Working Tree", cp.timeLabel)
             items.append(
                 ToolbarMenuItem(
-                    "checkpoint",
-                    L10n.format("Checkpoint (%@) → Working Tree", savedCheckpoint.timeLabel),
+                    "checkpoint:\(cp.id.uuidString)",
+                    label,
                     icon: "pin.fill",
-                    selected: activeCheckpoint != nil))
+                    selected: activeCheckpoint?.id == cp.id))
         }
-        if savedCheckpoint != nil {
+        if !allCheckpoints.isEmpty {
             items.append(
                 ToolbarMenuItem(
-                    "repin", L10n.text("Update Checkpoint to Now"), icon: "arrow.clockwise",
+                    "repin", L10n.text("Pin New Checkpoint Round"), icon: "plus.circle",
                     shortcut: "⌥⌘K", sectionTitle: L10n.text("Review Actions")))
             items.append(
                 ToolbarMenuItem(
@@ -239,19 +256,34 @@ extension WorkspaceView {
                     shortcut: "⌥⌘K", sectionTitle: L10n.text("Review Actions")))
         }
 
+        let scopeIcon =
+            if activeCheckpoint != nil {
+                "pin.fill"
+            } else if activeBranchBase != nil {
+                "arrow.triangle.merge"
+            } else {
+                "arrow.left.arrow.right"
+            }
+
         return LoffoToolbarMenu(
             L10n.text("Compare revisions"),
             title: title,
-            icon: activeCheckpoint != nil ? "pin.fill" : "arrow.left.arrow.right",
+            icon: scopeIcon,
             borderless: true,
             items: items
         ) { id in
             model.focusesSideEditor = false
+            if id.hasPrefix("checkpoint:"),
+                let rawUUID = UUID(uuidString: String(id.dropFirst("checkpoint:".count)))
+            {
+                model.selectWorkingTreeCheckpoint(id: rawUUID)
+                return
+            }
             switch id {
             case "head": model.setComparisonScope(nil)
+            case "branch-base": model.setBranchBaseComparisonActive(true)
             case "staged": model.setComparisonScope(.staged)
             case "unstaged": model.setComparisonScope(.unstaged)
-            case "checkpoint": model.setCheckpointComparisonActive(true)
             case "repin": model.pinWorkingTreeCheckpoint()
             case "clear-pin": model.clearWorkingTreeCheckpoint()
             default: break

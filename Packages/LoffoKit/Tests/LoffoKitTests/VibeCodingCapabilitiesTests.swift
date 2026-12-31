@@ -5,6 +5,7 @@ import LoffoDocument
 import LoffoDomain
 import LoffoProcessing
 import LoffoSyntax
+import SwiftUI
 import Testing
 
 @testable import LoffoDomain
@@ -878,4 +879,478 @@ func toggleReviewedUnmarksCleanlyAndSideBySideTitlesAndTreeStatusMatchScope() as
     #expect(model.reviewed && model.isReviewed("Sample.swift"))
     model.toggleReviewed()
     #expect(!model.reviewed && !model.isReviewed("Sample.swift"))
+}
+
+@Test func anchorPartitionedDiffKeepsLargeMultiFunctionRefactorsAndRepeatedBlocksExact()
+    async throws
+{
+    // 1. Patience unique-anchor partitioning across a 2,400-line multi-function refactor
+    // (> 400,000 matrix cells and > 256 Myers edit operations, with NFC/NFD & mixed terminators).
+    var oldBlocks: [String] = []
+    var newBlocks: [String] = []
+    for fn in 0..<24 {
+        let sig = "func handler_\(fn)(_ input: String) -> Int {\n"
+        var oldBody = [sig]
+        var newBody = [sig]
+        for row in 0..<85 {
+            if fn.isMultiple(of: 2) && (10..<32).contains(row) {
+                oldBody.append("    let legacy_\(fn)_\(row) = \u{e9}\r\n")
+                newBody.append("    let modern_\(fn)_\(row) = e\u{301}\n")
+                newBody.append("    let extra_\(fn)_\(row) = \(row)\n")
+            } else {
+                oldBody.append("    let stable_\(fn)_\(row) = \(row)\n")
+                newBody.append("    let stable_\(fn)_\(row) = \(row)\n")
+            }
+        }
+        oldBody.append("}\n\n")
+        newBody.append("}\n\n")
+        oldBlocks.append(oldBody.joined())
+        newBlocks.append(newBody.joined())
+    }
+    let before = oldBlocks.joined()
+    let after = newBlocks.joined()
+
+    let diff = try await LineDiff().compare(before: before, after: after)
+    #expect(!diff.isCoarse)
+    #expect(diff.added > 350 && diff.removed > 200)
+    #expect(
+        diff.lines.filter { $0.kind != .added }.map(\.text).joined().utf8.elementsEqual(
+            before.utf8))
+    #expect(
+        diff.lines.filter { $0.kind != .removed }.map(\.text).joined().utf8.elementsEqual(
+            after.utf8))
+    // Every function signature must remain anchored as a shared context line.
+    let contextSet = Set(diff.lines.filter { $0.kind == .context }.map(\.text))
+    for fn in 0..<24 {
+        #expect(contextSet.contains("func handler_\(fn)(_ input: String) -> Int {\n"))
+    }
+
+    // 2. Histogram low-frequency partitioning when ZERO lines are unique (every template block
+    // repeats 3 times, defeating pure Patience unique-line matching).
+    var repeatedOld: [String] = []
+    var repeatedNew: [String] = []
+    for copy in 0..<3 {
+        for item in 0..<320 {
+            repeatedOld.append("section_anchor_\(item / 16)_row_\(item % 16)\n")
+            if item % 16 < 5 {
+                repeatedNew.append("rewritten_\(copy)_\(item)\n")
+            } else {
+                repeatedNew.append("section_anchor_\(item / 16)_row_\(item % 16)\n")
+            }
+        }
+    }
+    let histBefore = repeatedOld.joined()
+    let histAfter = repeatedNew.joined()
+    let histResult = try await LineDiff().compare(before: histBefore, after: histAfter)
+    #expect(!histResult.isCoarse)
+    #expect(histResult.added == 300 && histResult.removed == 300)
+    #expect(histResult.lines.filter { $0.kind != .added }.map(\.text).joined() == histBefore)
+    #expect(histResult.lines.filter { $0.kind != .removed }.map(\.text).joined() == histAfter)
+}
+
+@Test @MainActor
+func branchBaseComparisonProjectsCommittedAndUncommittedNetChangesAndCancelsReverts() async throws {
+    let fixture = try GitFixture()
+    let root = fixture.folder.url
+    try fixture.run(["checkout", "-b", "main"])
+
+    let baseFile = root.appendingPathComponent("Base.swift")
+    let revertedFile = root.appendingPathComponent("Reverted.swift")
+    let scriptFile = root.appendingPathComponent("run.sh")
+    try "let version = 1\n".write(to: baseFile, atomically: true, encoding: .utf8)
+    try "let keep = true\n".write(to: revertedFile, atomically: true, encoding: .utf8)
+    try "#!/bin/sh\necho ok\n".write(to: scriptFile, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "Main trunk baseline"])
+
+    // Branch off `main` and make multiple commits + working-tree edits.
+    try fixture.run(["checkout", "-b", "feat/agent-pr"])
+    try "let version = 2\n".write(to: baseFile, atomically: true, encoding: .utf8)
+    try "let keep = false\n".write(to: revertedFile, atomically: true, encoding: .utf8)
+    try "let committedFeature = 42\n".write(
+        to: root.appendingPathComponent("Feature.swift"), atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptFile.path)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "Agent commit 1"])
+
+    let ephemeralCommitFile = root.appendingPathComponent("TempCommitted.swift")
+    try "let temp = 1\n".write(to: ephemeralCommitFile, atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "Agent commit 2"])
+
+    // Uncommitted working-tree edits: revert Reverted.swift back to main, delete TempCommitted.swift,
+    // and add Draft.swift.
+    try "let keep = true\n".write(to: revertedFile, atomically: true, encoding: .utf8)
+    try FileManager.default.removeItem(at: ephemeralCommitFile)
+    try "let draft = true\n".write(
+        to: root.appendingPathComponent("Draft.swift"), atomically: true, encoding: .utf8)
+
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git),
+        syntax: TreeSyntax(),
+        diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(root)
+    model.setDiff(true)
+    for _ in 0..<400 where model.checkpointSession.availableBranchBase == nil || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    let branchBase = try #require(model.checkpointSession.availableBranchBase)
+    #expect(branchBase.referenceName == "main")
+
+    model.setBranchBaseComparisonActive(true)
+    for _ in 0..<400
+    where model.changesRevision != branchBase.revisionToken || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    let netByPath = Dictionary(
+        uniqueKeysWithValues: model.changedFiles.map { ($0.path, $0) })
+    #expect(netByPath["Base.swift"]?.changeKind == .modified)
+    #expect(netByPath["Feature.swift"]?.changeKind == .added)
+    #expect(netByPath["Draft.swift"]?.changeKind == .added)
+    #expect(netByPath["run.sh"]?.hasModeChange == true)
+    // Both committed-then-reverted and committed-then-deleted files cancel out to zero net diff!
+    #expect(netByPath["Reverted.swift"] == nil)
+    #expect(netByPath["TempCommitted.swift"] == nil)
+
+    model.select("Base.swift")
+    for _ in 0..<400 where model.presentation?.diff == nil || model.isUpdating {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.sideBySideColumnTitles.before.contains("main"))
+    let export = try #require(await model.buildUnreviewedDiffsPrompt(projectName: "Loffo"))
+    #expect(export.prompt.contains("[scope: Branch Base (main) → Working Tree]"))
+}
+
+@Test @MainActor
+func checkpointStackDeduplicatesUnchangedPayloadsEvictsAtBoundAndSwitchesRounds() async throws {
+    let fixture = try GitFixture()
+    let root = fixture.folder.url
+    let sharedPath = "SharedPayload.swift"
+    let iteratedPath = "IteratedRound.swift"
+    try "let base = 0\n".write(
+        to: root.appendingPathComponent(sharedPath), atomically: true, encoding: .utf8)
+    try "let round = 0\n".write(
+        to: root.appendingPathComponent(iteratedPath), atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "Baseline"])
+
+    let largeDirtyPayload = String(repeating: "// large dirty buffer line for dedup check\n", count: 900)
+    try largeDirtyPayload.write(
+        to: root.appendingPathComponent(sharedPath), atomically: true, encoding: .utf8)
+    try "let round = 1\n".write(
+        to: root.appendingPathComponent(iteratedPath), atomically: true, encoding: .utf8)
+
+    let ledger = RetainedByteLedger()
+    let workspace = LocalWorkspace(gitExecutable: fixture.git, retainedBytes: ledger)
+    let opened = try await workspace.openRoot(at: root)
+    let session = WorkingTreeCheckpointSession(workspace: workspace, retainedBytes: ledger)
+
+    func pinNext() async throws {
+        let listing = try await workspace.changes(in: opened.url)
+        var done = false
+        session.pin(
+            in: opened, gitChanges: listing, validateCurrent: { true }, onActivated: { done = true })
+        for _ in 0..<100 where !done {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(done)
+    }
+
+    try await pinNext()
+    let round1ID = try #require(session.checkpoint?.id)
+    #expect(session.checkpoint?.roundNumber == 1)
+    #expect(session.compactSidebarScopeTitle?.hasPrefix("Since Pin (") == true)
+    let bytesAfterRound1 = await ledger.estimatedBytes(in: .checkpoint)
+    #expect(bytesAfterRound1 > 30_000)
+
+    // Re-pinning without any working-tree or HEAD changes must NOT push a duplicate empty round.
+    try await pinNext()
+    #expect(session.checkpoints.count == 1)
+    #expect(session.checkpoint?.id == round1ID)
+
+    // Round 2 edits ONLY `IteratedRound.swift`; `SharedPayload.swift` (~40 KB) must share Round 1's lease!
+    try "let round = 2\n".write(
+        to: root.appendingPathComponent(iteratedPath), atomically: true, encoding: .utf8)
+    try await pinNext()
+    #expect(session.checkpoint?.roundNumber == 2)
+    #expect(session.checkpoints.count == 2)
+    #expect(session.compactSidebarScopeTitle?.hasPrefix("Since #2 (") == true)
+    let bytesAfterRound2 = await ledger.estimatedBytes(in: .checkpoint)
+    #expect(bytesAfterRound2 - bytesAfterRound1 < 1_024)
+
+    // Switching back to Round #1 compares Working Tree (`round = 2`) against Round #1 (`round = 1`).
+    #expect(session.selectCheckpoint(id: round1ID))
+    let currentGit = try await workspace.changes(in: opened.url)
+    let sinceRound1 = try await session.projectIncrementalChanges(from: currentGit, in: opened)
+    #expect(sinceRound1.files.map(\.path) == [iteratedPath])
+
+    // Pinning up to 6 rounds caps the stack at `maximumRetainedCheckpoints` (5) while retaining shared leases.
+    for r in 3...6 {
+        try "let round = \(r)\n".write(
+            to: root.appendingPathComponent(iteratedPath), atomically: true, encoding: .utf8)
+        try await pinNext()
+    }
+    #expect(session.checkpoints.count == WorkingTreeCheckpointSession.maximumRetainedCheckpoints)
+    #expect(session.checkpoints.map(\.roundNumber) == [2, 3, 4, 5, 6])
+
+    let latestBase = try await session.baseline(
+        for: sharedPath, workingText: largeDirtyPayload, in: opened.url)
+    #expect(latestBase.before == largeDirtyPayload)
+
+    session.clear()
+    for _ in 0..<50 where await ledger.estimatedBytes(in: .checkpoint) != 0 {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await ledger.estimatedBytes(in: .checkpoint) == 0)
+}
+
+@Test @MainActor
+func reviewNotesResolutionLoopBackwardCompatibilityAndActionablePromptExport() throws {
+    let sandboxDir = try TemporaryFolder()
+    let repoDir = try TemporaryFolder()
+    let canonical = repoDir.url.standardizedFileURL.path
+    let digest = SHA256Hasher.hex(of: canonical)
+    let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "canonicalWorkspacePath": \(String(data: try JSONEncoder().encode(canonical), encoding: .utf8)!),
+          "notes": [
+            {
+              "id": "11111111-2222-3333-4444-555555555555",
+              "path": "Sources/Legacy.swift",
+              "startLine": 8,
+              "endLine": 10,
+              "isDiff": false,
+              "codeExcerpt": "let old = 1",
+              "comment": "Legacy note without isResolved field",
+              "createdAt": 0,
+              "isStale": false
+            }
+          ]
+        }
+        """
+    try Data(legacyJSON.utf8).write(
+        to: sandboxDir.url.appendingPathComponent("\(digest).json"))
+
+    let store = ReviewNotesStore(directoryURL: sandboxDir.url)
+    let session = ReviewNotesSession(store: store)
+    session.bindWorkspace(canonicalPath: canonical)
+    #expect(session.notes.count == 1)
+    #expect(session.notes[0].isResolved == false)
+    #expect(session.unresolvedCount == 1 && session.resolvedCount == 0)
+
+    session.beginDraft(
+        path: "Sources/Next.swift", startLine: 20, endLine: 22, isDiff: true, codeExcerpt: "+ new")
+    let secondNote = try #require(session.commitDraft("Fix edge case on empty input"))
+    #expect(session.notes.count == 2 && session.unresolvedCount == 2)
+
+    // Resolving the first note removes its line annotations, protects it from stale marking,
+    // and excludes it from the exported AI prompt.
+    let firstID = session.notes[0].id
+    session.toggleResolved(firstID)
+    #expect(session.unresolvedCount == 1 && session.resolvedCount == 1)
+    #expect(session.annotatedLines(forPath: "Sources/Legacy.swift").isEmpty)
+    #expect(session.annotatedLines(forPath: "Sources/Next.swift") == Set([20, 21, 22]))
+
+    session.markStale(forPath: "Sources/Legacy.swift")
+    #expect(session.notes[0].isStale == false)
+
+    let prompt = session.formattedPrompt(projectName: "Loffo", branch: "feat/review")
+    #expect(!prompt.contains("Legacy.swift"))
+    #expect(prompt.contains("Sources/Next.swift:L20-L22"))
+    #expect(prompt.contains("Fix edge case on empty input"))
+
+    // Clearing resolved notes keeps open notes intact and persists cleanly.
+    session.clearResolved()
+    store.flush()
+    #expect(session.notes.map(\.id) == [secondNote.id])
+
+    let reloaded = ReviewNotesSession(store: store)
+    reloaded.bindWorkspace(canonicalPath: canonical)
+    #expect(reloaded.notes.map(\.id) == [secondNote.id])
+}
+
+@Test @MainActor
+func uiAuditRendersCompactScopeHeadersAndReviewNotesResolutionStatesWithoutClipping() async throws {
+    func snapshotView<V: View>(
+        _ rootView: V,
+        width: CGFloat,
+        height: CGFloat,
+        dark: Bool
+    ) throws -> NSBitmapImageRep {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let previousAppAppearance = NSApp?.appearance
+        defer { NSApp?.appearance = previousAppAppearance }
+        NSApp?.appearance = appearance
+
+        let hosted = rootView.preferredColorScheme(dark ? .dark : .light)
+        let hosting = NSHostingView(rootView: hosted)
+        hosting.appearance = appearance
+        hosting.frame = NSRect(x: 0, y: 0, width: width, height: height)
+
+        let window = NSWindow(
+            contentRect: hosting.frame,
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false)
+        window.appearance = appearance
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        hosting.layoutSubtreeIfNeeded()
+
+        let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        window.orderOut(nil)
+        return rep
+    }
+
+    let previousLang = LoffoLocalization.preference
+    defer { LoffoLocalization.setPreference(previousLang) }
+
+    // 1. Mixed ReviewNotesPopover (Open + Updated + Resolved) in English Light & Chinese Dark
+    let session = ReviewNotesSession(store: nil)
+    session.beginDraft(
+        path: "Packages/LoffoKit/Sources/LoffoDiff/AnchorPartitionDiff.swift",
+        startLine: 112, endLine: 128, isDiff: true,
+        codeExcerpt: "+ let blocks = try findAnchorBlocks(\n+     oldIDs: oldIDs, newIDs: newIDs)")
+    let openNote = try #require(
+        session.commitDraft("Verify cancellation checkpoint inside histogram loop."))
+
+    session.beginDraft(
+        path: "Packages/LoffoKit/Sources/LoffoFeatures/Comparison/WorkingTreeCheckpointSession.swift",
+        startLine: 44, endLine: 52, isDiff: false,
+        codeExcerpt:
+            "public var activeBranchBase: BranchBaseTarget? {\n    (!isComparingCheckpoint && isComparingBranchBase) ? availableBranchBase : nil\n}"
+    )
+    _ = try #require(
+        session.commitDraft("Ensure switching back to HEAD resets both custom baseline flags."))
+    session.markStale(
+        forPath: "Packages/LoffoKit/Sources/LoffoFeatures/Comparison/WorkingTreeCheckpointSession.swift")
+
+    session.beginDraft(
+        path: "Packages/LoffoKit/Sources/LoffoDomain/Document/AIContextFormatter.swift",
+        startLine: 88, endLine: 91, isDiff: false,
+        codeExcerpt: "let actionable = notes.filter { !$0.isResolved }")
+    let resolvedNote = try #require(
+        session.commitDraft("Exclude resolved notes from exported AI prompt."))
+    session.toggleResolved(resolvedNote.id)
+
+    LoffoLocalization.setPreference(.english)
+    let mixedLightCard =
+        ReviewNotesPopover(
+            session: session, projectName: "Loffo", branch: "feat/ai-review",
+            onJump: { _ in }, onNewNote: {}
+        )
+        .background(Color(nsColor: .windowBackgroundColor))
+    let mixedLightRep = try snapshotView(
+        mixedLightCard, width: 396, height: 470, dark: false)
+    #expect(mixedLightRep.pixelsWide >= 396)
+
+    LoffoLocalization.setPreference(.simplifiedChinese)
+    let mixedDarkCard =
+        ReviewNotesPopover(
+            session: session, projectName: "Loffo", branch: "feat/ai-review",
+            onJump: { _ in }, onNewNote: {}
+        )
+        .background(Color(red: 0.125, green: 0.132, blue: 0.156))
+    let mixedDarkRep = try snapshotView(
+        mixedDarkCard, width: 396, height: 470, dark: true)
+    #expect(mixedDarkRep.pixelsWide >= 396)
+
+    // 2. All-Resolved ReviewNotesPopover state (de-duplicated header + actionable Clear Resolved footer)
+    session.toggleResolved(openNote.id)
+    for n in session.notes where !n.isResolved {
+        session.toggleResolved(n.id)
+    }
+    #expect(session.unresolvedCount == 0 && session.resolvedCount == 3)
+    LoffoLocalization.setPreference(.english)
+    let allResolvedCard =
+        ReviewNotesPopover(
+            session: session, projectName: "Loffo", branch: "feat/ai-review",
+            onJump: { _ in }, onNewNote: {}
+        )
+        .background(Color(nsColor: .windowBackgroundColor))
+    let allResolvedRep = try snapshotView(
+        allResolvedCard, width: 396, height: 450, dark: false)
+    #expect(allResolvedRep.pixelsWide >= 396)
+
+    // 3. Real WorkspaceView in Branch Base & Multi-Round Checkpoint Stack modes
+    let fixture = try GitFixture()
+    let root = fixture.folder.url
+    try fixture.run(["checkout", "-b", "main"])
+    try "func compute(_ x: Int) -> Int {\n    return x + 1\n}\n".write(
+        to: root.appendingPathComponent("Engine.swift"), atomically: true, encoding: .utf8)
+    try "# Guide\nInitial docs.\n".write(
+        to: root.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "Main baseline"])
+
+    try fixture.run(["checkout", "-b", "feat/agent-pr"])
+    try "func compute(_ x: Int) -> Int {\n    let doubled = x * 2\n    return doubled + 1\n}\n".write(
+        to: root.appendingPathComponent("Engine.swift"), atomically: true, encoding: .utf8)
+    try fixture.run(["add", "."])
+    try fixture.run(["commit", "-m", "Feature commit"])
+    try "# Guide\nUpdated docs on disk.\n".write(
+        to: root.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+
+    let model = WorkspaceModel(
+        workspace: LocalWorkspace(gitExecutable: fixture.git),
+        syntax: TreeSyntax(),
+        diff: LineDiff(),
+        observer: FileWatchHub())
+    defer { model.close() }
+    await model.open(root)
+    model.setDiff(true)
+    for _ in 0..<400 where model.checkpointSession.availableBranchBase == nil || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    model.reviewNotesSession.beginDraft(
+        path: "Engine.swift", startLine: 2, endLine: 3, isDiff: true, codeExcerpt: "+ let doubled = x * 2")
+    _ = model.reviewNotesSession.commitDraft("Check integer overflow")
+
+    model.setBranchBaseComparisonActive(true)
+    for _ in 0..<400 where model.changedFiles.count < 2 || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    model.select("Engine.swift")
+    for _ in 0..<400 where model.presentation?.diff == nil || model.isUpdating {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    LoffoLocalization.setPreference(.english)
+    let branchRep = try snapshotView(
+        WorkspaceView(model: model, followsAppAppearance: true),
+        width: 1220, height: 680, dark: false)
+    #expect(branchRep.pixelsWide >= 1220)
+
+    model.pinWorkingTreeCheckpoint()
+    for _ in 0..<200 where model.checkpointSession.checkpoints.count < 1 || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try
+        "func compute(_ x: Int) -> Int {\n    let doubled = x * 2\n    let clamped = max(0, doubled)\n    return clamped + 1\n}\n"
+        .write(to: root.appendingPathComponent("Engine.swift"), atomically: true, encoding: .utf8)
+    model.refreshFiles(immediate: true)
+    for _ in 0..<200 where model.changedFiles.isEmpty || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    model.pinWorkingTreeCheckpoint()
+    for _ in 0..<200 where model.checkpointSession.checkpoints.count < 2 || model.isRefreshingFiles {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if let noteID = model.reviewNotesSession.notes.first?.id {
+        model.reviewNotesSession.toggleResolved(noteID)
+    }
+
+    LoffoLocalization.setPreference(.simplifiedChinese)
+    let stackRep = try snapshotView(
+        WorkspaceView(model: model, followsAppAppearance: true),
+        width: 1220, height: 680, dark: true)
+    #expect(stackRep.pixelsWide >= 1220)
 }

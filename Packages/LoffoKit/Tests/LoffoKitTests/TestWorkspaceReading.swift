@@ -123,6 +123,10 @@ extension TestWorkspaceReading {
         []
     }
 
+    func resolveBranchBase(in root: URL) async throws -> BranchBaseTarget? {
+        nil
+    }
+
     func baselineImageObservation(
         in root: URL, path: String, revision: String?
     ) async throws -> (observation: ImageAssetObservation?, label: String, revision: String) {

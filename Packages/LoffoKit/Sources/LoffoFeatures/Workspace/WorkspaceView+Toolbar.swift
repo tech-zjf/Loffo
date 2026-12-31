@@ -162,21 +162,32 @@ extension WorkspaceView {
 
     @ViewBuilder var reviewNotesHeaderButton: some View {
         if model.root != nil {
-            let count = model.reviewNotesSession.notes.count
+            let totalCount = model.reviewNotesSession.notes.count
+            let unresolvedCount = model.reviewNotesSession.unresolvedCount
             Group {
-                if count > 0 || showsReviewNotes {
+                if unresolvedCount > 0 {
                     LoffoPillButton(
                         "",
                         icon: "text.bubble.fill",
-                        badge: "\(count)",
+                        badge: "\(unresolvedCount)",
                         style: .accent
+                    ) {
+                        showsReviewNotes.toggle()
+                    }
+                } else if totalCount > 0 {
+                    LoffoPillButton(
+                        "",
+                        icon: "checkmark.bubble.fill",
+                        badge: "\(totalCount)",
+                        style: .positive
                     ) {
                         showsReviewNotes.toggle()
                     }
                 } else {
                     LoffoIconButton(
                         systemImage: "text.bubble",
-                        label: L10n.text("Review Notes (⌥⌘N)")
+                        label: L10n.text("Review Notes (⌥⌘N)"),
+                        isActive: showsReviewNotes
                     ) {
                         showsReviewNotes.toggle()
                     }
@@ -659,6 +670,14 @@ extension WorkspaceView {
                 shortcut: "⌃⌘J",
                 isEnabled: hasProject,
                 action: { triggerGoToDefinitionFromSelection() }),
+            CommandPaletteItem(
+                id: "compare-branch-base",
+                title: L10n.text("Compare to Branch Base"),
+                keywords: "branch base merge-base main master pr pull request 分支基线 主干对比 合并基线",
+                icon: "arrow.triangle.merge",
+                shortcut: nil,
+                isEnabled: hasRepo && model.checkpointSession.availableBranchBase != nil,
+                action: { model.setBranchBaseComparisonActive(true) }),
             CommandPaletteItem(
                 id: "pin-checkpoint",
                 title: L10n.text("Pin Working Tree Checkpoint"),

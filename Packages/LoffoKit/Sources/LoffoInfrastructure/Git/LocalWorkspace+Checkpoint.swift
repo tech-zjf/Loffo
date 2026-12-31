@@ -89,19 +89,26 @@ extension LocalWorkspace: WorkspaceCheckpointReading {
         if baseRevision.hasPrefix("unborn:") || targetRevision.hasPrefix("unborn:") {
             if !targetRevision.hasPrefix("unborn:") {
                 let out = try await git.run(
-                    ["ls-tree", "-r", "--name-only", "-z", targetRevision],
+                    ["ls-tree", "-r", "-z", targetRevision],
                     at: root, limit: 2 * 1024 * 1024)
                 guard out.status == 0 else { return [] }
                 return GitPathListing.nulSeparatedRecords(in: out.data).compactMap { raw in
-                    guard !raw.isEmpty else { return nil }
-                    return ProjectFile(path: String(decoding: raw, as: UTF8.self), changeKind: .added)
+                    guard let tab = raw.firstIndex(of: 9) else { return nil }
+                    let path = String(decoding: raw[(tab + 1)...], as: UTF8.self)
+                    guard !path.isEmpty else { return nil }
+                    let meta = String(decoding: raw[..<tab], as: UTF8.self).split(separator: " ")
+                    let mode = meta.first ?? "100644"
+                    let unsupported = mode != "100644" && mode != "100755"
+                    return ProjectFile(
+                        path: path, changeKind: .added,
+                        hasUnsupportedGitType: unsupported)
                 }
             }
             return []
         }
         let output = try await git.run(
             [
-                "diff-tree", "-r", "--name-status", "--no-renames", "--no-ext-diff", "-z",
+                "diff-tree", "-r", "--raw", "--no-renames", "--no-ext-diff", "-z",
                 baseRevision, targetRevision, "--", ".",
             ],
             at: root, limit: 2 * 1024 * 1024)
@@ -110,19 +117,180 @@ extension LocalWorkspace: WorkspaceCheckpointReading {
         var results: [ProjectFile] = []
         var idx = 0
         while idx + 1 < fields.count {
-            let status = String(decoding: fields[idx], as: UTF8.self)
+            var metaText = String(decoding: fields[idx], as: UTF8.self)
             let path = String(decoding: fields[idx + 1], as: UTF8.self)
             idx += 2
             guard !path.isEmpty else { continue }
+            if metaText.hasPrefix(":") { metaText.removeFirst() }
+            let parts = metaText.split(separator: " ")
+            let oldMode = parts.count > 0 ? parts[0] : "000000"
+            let newMode = parts.count > 1 ? parts[1] : "000000"
+            let status = parts.count > 4 ? parts[4] : "M"
             let kind: FileChangeKind =
                 switch status.first {
                 case "A": .added
                 case "D": .deleted
                 default: .modified
                 }
-            results.append(ProjectFile(path: path, changeKind: kind))
+            func isRegularMode(_ mode: Substring) -> Bool {
+                mode == "000000" || mode == "100644" || mode == "100755"
+            }
+            let unsupported = !isRegularMode(oldMode) || !isRegularMode(newMode)
+            let modeChanged =
+                !unsupported && oldMode != "000000" && newMode != "000000" && oldMode != newMode
+            results.append(
+                ProjectFile(
+                    path: path,
+                    changeKind: kind,
+                    hasModeChange: modeChanged,
+                    hasUnsupportedGitType: unsupported))
         }
         return results
+    }
+
+    public func resolveBranchBase(in root: URL) async throws -> BranchBaseTarget? {
+        guard let git else { return nil }
+        let headCommit = try await Self.headRevision(git, in: root)
+        guard !headCommit.hasPrefix("unborn:") else { return nil }
+
+        let headFullRef: String?
+        let symHead = try await git.run(["symbolic-ref", "-q", "HEAD"], at: root)
+        if symHead.status == 0 {
+            let trimmed = String(decoding: symHead.data, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            headFullRef = trimmed.isEmpty ? nil : trimmed
+        } else {
+            headFullRef = nil
+        }
+
+        var queriedRefs: [String] = [
+            "refs/remotes/origin/HEAD",
+            "refs/heads/main",
+            "refs/remotes/origin/main",
+            "refs/heads/master",
+            "refs/remotes/origin/master",
+            "refs/heads/trunk",
+            "refs/remotes/origin/trunk",
+            "refs/heads/develop",
+            "refs/remotes/origin/develop",
+        ]
+        if let headFullRef, !queriedRefs.contains(headFullRef) {
+            queriedRefs.append(headFullRef)
+        }
+
+        let refOut = try await git.run(
+            [
+                "for-each-ref",
+                "--format=%(refname)%00%(objectname)%00%(symref)%00%(upstream)",
+            ] + queriedRefs,
+            at: root, limit: 64 * 1024)
+        guard refOut.status == 0 else { return nil }
+
+        var oidByFullRef: [String: String] = [:]
+        var originHeadTarget: String?
+        var headUpstreamFullRef: String?
+
+        for line in refOut.data.split(separator: 10) {
+            let cols = line.split(separator: 0, omittingEmptySubsequences: false)
+                .map { String(decoding: $0, as: UTF8.self) }
+            guard cols.count >= 4 else { continue }
+            let refName = cols[0]
+            let oid = cols[1]
+            let symref = cols[2]
+            let upstream = cols[3]
+            if !refName.isEmpty, !oid.isEmpty {
+                oidByFullRef[refName] = oid
+            }
+            if refName == "refs/remotes/origin/HEAD", !symref.isEmpty {
+                originHeadTarget = symref
+            }
+            if refName == headFullRef, !upstream.isEmpty {
+                headUpstreamFullRef = upstream
+            }
+        }
+
+        if let headUpstreamFullRef, oidByFullRef[headUpstreamFullRef] == nil {
+            let upOut = try await git.run(
+                ["rev-parse", "--verify", "--quiet", "\(headUpstreamFullRef)^{commit}"],
+                at: root)
+            if upOut.status == 0 {
+                let oid = String(decoding: upOut.data, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !oid.isEmpty {
+                    oidByFullRef[headUpstreamFullRef] = oid
+                }
+            }
+        }
+        if let originHeadTarget, oidByFullRef[originHeadTarget] == nil {
+            let targetOut = try await git.run(
+                ["rev-parse", "--verify", "--quiet", "\(originHeadTarget)^{commit}"],
+                at: root)
+            if targetOut.status == 0 {
+                let oid = String(decoding: targetOut.data, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !oid.isEmpty {
+                    oidByFullRef[originHeadTarget] = oid
+                }
+            }
+        }
+
+        var orderedFullCandidates: [String] = []
+        func appendCandidate(_ fullRef: String) {
+            guard !fullRef.isEmpty,
+                fullRef != headFullRef,
+                !orderedFullCandidates.contains(fullRef)
+            else { return }
+            orderedFullCandidates.append(fullRef)
+        }
+
+        if let originHeadTarget {
+            if originHeadTarget.hasPrefix("refs/remotes/origin/") {
+                let branchPart = String(originHeadTarget.dropFirst("refs/remotes/origin/".count))
+                appendCandidate("refs/heads/\(branchPart)")
+            }
+            appendCandidate(originHeadTarget)
+        }
+        for standard in [
+            "refs/heads/main",
+            "refs/remotes/origin/main",
+            "refs/heads/master",
+            "refs/remotes/origin/master",
+            "refs/heads/trunk",
+            "refs/remotes/origin/trunk",
+            "refs/heads/develop",
+            "refs/remotes/origin/develop",
+        ] {
+            appendCandidate(standard)
+        }
+        if let headUpstreamFullRef {
+            appendCandidate(headUpstreamFullRef)
+        }
+
+        for candidateFullRef in orderedFullCandidates {
+            guard let targetOID = oidByFullRef[candidateFullRef] else { continue }
+            let mergeBaseOut = try await git.run(
+                ["merge-base", headCommit, targetOID], at: root)
+            guard mergeBaseOut.status == 0 else { continue }
+            let mergeBase = String(decoding: mergeBaseOut.data, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !mergeBase.isEmpty else { continue }
+            let displayName = Self.shortReferenceDisplayName(candidateFullRef)
+            return BranchBaseTarget(
+                referenceName: displayName,
+                mergeBaseRevision: mergeBase,
+                headRevision: headCommit)
+        }
+        return nil
+    }
+
+    private nonisolated static func shortReferenceDisplayName(_ fullRef: String) -> String {
+        if fullRef.hasPrefix("refs/heads/") {
+            return String(fullRef.dropFirst("refs/heads/".count))
+        }
+        if fullRef.hasPrefix("refs/remotes/") {
+            return String(fullRef.dropFirst("refs/remotes/".count))
+        }
+        return fullRef
     }
 
     public func baselineImageObservation(

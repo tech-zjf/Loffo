@@ -25,6 +25,7 @@
 "After: deleted" = "After: deleted";
 "After: no final newline" = "After: no final newline";
 "All" = "All";
+"All Notes Resolved" = "All Notes Resolved";
 "All Reviewed" = "All Reviewed";
 "Appearance" = "Appearance";
 "Appearance & Themes" = "Appearance & Themes";
@@ -44,11 +45,14 @@
 "Before %@" = "Before %@";
 "Before (%@)" = "Before (%@)";
 "Before · %@" = "Before · %@";
+"Before · %@ (%@)" = "Before · %@ (%@)";
+"Before · Checkpoint #%ld (%@)" = "Before · Checkpoint #%ld (%@)";
 "Before · Checkpoint (%@)" = "Before · Checkpoint (%@)";
 "Before · Staged" = "Before · Staged";
 "Before: no final newline" = "Before: no final newline";
 "Before: none" = "Before: none";
 "Binary" = "Binary";
+"Branch Base (%@) → Working Tree" = "Branch Base (%@) → Working Tree";
 "Branches:" = "Branches:";
 "Browse every shortcut across navigation, diff review, and AI workflows." = "Browse every shortcut across navigation, diff review, and AI workflows.";
 "Cancel" = "Cancel";
@@ -57,6 +61,8 @@
 "Changes" = "Changes";
 "Changes unavailable" = "Changes unavailable";
 "Checking for changes" = "Checking for changes";
+"Checkpoint #%ld (%@)" = "Checkpoint #%ld (%@)";
+"Checkpoint #%ld (%@) → Working Tree" = "Checkpoint #%ld (%@) → Working Tree";
 "Checkpoint (%@)" = "Checkpoint (%@)";
 "Checkpoint (%@) → Working Tree" = "Since Checkpoint (%@)";
 "Checkpoint capture requires an active Git repository." = "Checkpoint capture requires an active Git repository.";
@@ -69,6 +75,7 @@
 "Clear" = "Clear";
 "Clear All" = "Clear All";
 "Clear Menu" = "Clear Menu";
+"Clear Resolved" = "Clear Resolved";
 "Clear Working Tree Checkpoint" = "Clear Checkpoint";
 "Clear search" = "Clear search";
 "Click card to jump" = "Click card to jump";
@@ -92,6 +99,7 @@
 "Compare files to HEAD" = "All Uncommitted Changes";
 "Compare from" = "Compare from";
 "Compare revisions" = "Compare revisions";
+"Compare to Branch Base" = "Compare to Branch Base";
 "Compare with parent" = "Compare with parent";
 "Compare with selected" = "Compare with selected";
 "Comparison unavailable" = "Comparison unavailable";
@@ -146,6 +154,7 @@
 "English" = "English";
 "Ephemeral & read-only" = "Ephemeral & read-only";
 "Escape" = "Esc";
+"Exit checkpoint view (⌥Click to clear, ⌥⌘K for new round)" = "Exit checkpoint view (⌥Click to clear, ⌥⌘K for new round)";
 "Expand all unchanged context lines in unified diffs by default." = "Expand all unchanged context lines in unified diffs by default.";
 "Expanded" = "Expanded";
 "Export all remaining unreviewed diffs as one bounded prompt." = "Export all remaining unreviewed diffs as one bounded prompt.";
@@ -235,6 +244,7 @@
 "Loffo" = "Loffo";
 "Mark as reviewed" = "Mark as reviewed";
 "Mark as reviewed (⌥⌘R)" = "Mark as reviewed (⌥⌘R)";
+"Mark note as resolved" = "Mark note as resolved";
 "Mark the exact currently displayed version of this file reviewed." = "Mark the exact currently displayed version of this file reviewed.";
 "Markdown preview" = "Markdown preview";
 "Markdown preview limit reached" = "Markdown preview limit reached";
@@ -259,6 +269,7 @@
 "No Recent Projects" = "No Recent Projects";
 "No changes since checkpoint" = "No changes since checkpoint";
 "No commits yet" = "No commits yet";
+"No diff from %@" = "No diff from %@";
 "No diff from the last commit" = "No diff from the last commit";
 "No differences in this file" = "No differences in this file";
 "No files changed" = "No files changed";
@@ -311,6 +322,7 @@
 "Paths with Git filters are excluded from Changes." = "Paths with Git filters are excluded from Changes.";
 "Pause video" = "Pause video";
 "Pin AI Checkpoint" = "Pin AI Checkpoint";
+"Pin New Checkpoint Round" = "Pin New Checkpoint Round";
 "Pin Working Tree Checkpoint" = "Set Checkpoint";
 "Pin working-tree checkpoint for incremental AI review (⌥⌘K)" = "Pin working-tree checkpoint for incremental AI review (⌥⌘K)";
 "Plain text" = "Plain text";
@@ -340,6 +352,7 @@
 "Remove note" = "Remove note";
 "Removed from working tree" = "Removed from working tree";
 "Renamed" = "Renamed";
+"Reopen review note" = "Reopen review note";
 "Reset" = "Reset";
 "Reset editor font size back to 100%." = "Reset editor font size back to 100%.";
 "Reset zoom to 100% (⌘0)" = "Reset zoom to 100% (⌘0)";
@@ -347,6 +360,7 @@
 "Resize changes panel" = "Resize changes panel";
 "Resize sidebar" = "Resize sidebar";
 "Resolve the selected symbol or ⌘+Click any path or identifier." = "Resolve the selected symbol or ⌘+Click any path or identifier.";
+"Resolved" = "Resolved";
 "Result limit reached. Refine your query or path filter." = "Result limit reached. Refine your query or path filter.";
 "Retry" = "Retry";
 "Return to save · Shift+Return for newline · Read-only" = "Return to save · Shift+Return for newline · Read-only";
@@ -402,6 +416,8 @@
 "Side-by-side view unavailable" = "Side-by-side view unavailable";
 "Sidebar width, %ld points" = "Sidebar width, %ld points";
 "Simplified Chinese" = "简体中文";
+"Since #%ld (%@)" = "Since #%ld (%@)";
+"Since Pin (%@)" = "Since Pin (%@)";
 "Snapshot dirty files in memory to isolate the next AI agent turn." = "Snapshot dirty files in memory to isolate the next AI agent turn.";
 "Soft Wrap" = "Soft Wrap";
 "Soft Wrap active (⌥Z)" = "Soft Wrap active (⌥Z)";
@@ -423,6 +439,7 @@
 "Switch the sidebar to Git changes review." = "Switch the sidebar to Git changes review.";
 "Switch the sidebar to project-wide search." = "Switch the sidebar to project-wide search.";
 "Switch the sidebar to the project file tree." = "Switch the sidebar to the project file tree.";
+"Switch to pinned checkpoint (⌥Click to clear)" = "Switch to pinned checkpoint (⌥Click to clear)";
 "Switch to side-by-side diff" = "Switch to side-by-side diff";
 "Switch to the next open tab in the focused editor group." = "Switch to the next open tab in the focused editor group.";
 "Switch to the previous open tab in the focused editor group." = "Switch to the previous open tab in the focused editor group.";
@@ -452,6 +469,7 @@
 "Type to search files" = "Type to search files";
 "Typography, line wrapping, and default diff review behavior." = "Typography, line wrapping, and default diff review behavior.";
 "UTF-8" = "UTF-8";
+"Uncommitted" = "Uncommitted";
 "Uncommitted changes (%ld)" = "Uncommitted changes (%ld)";
 "Uncommitted line" = "Uncommitted line";
 "Unified" = "Unified";
@@ -483,6 +501,7 @@
 "Zoom Out" = "Zoom Out";
 "locked" = "locked";
 "main" = "main";
+"vs %@" = "vs %@";
 "−%ld Removed" = "−%ld Removed";
 "⌥Click: Switch here" = "⌥Click: Switch here";
 "⌥Return: Open to side" = "⌥Return: Open to side";

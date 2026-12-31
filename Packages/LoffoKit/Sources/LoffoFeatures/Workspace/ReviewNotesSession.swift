@@ -223,6 +223,14 @@ public final class ReviewNotesStore: Sendable {
         store != nil
     }
 
+    public var unresolvedCount: Int {
+        notes.reduce(0) { $0 + ($1.isResolved ? 0 : 1) }
+    }
+
+    public var resolvedCount: Int {
+        notes.count - unresolvedCount
+    }
+
     public func bindWorkspace(canonicalPath: String) {
         let normalized = URL(fileURLWithPath: canonicalPath).standardizedFileURL.path
         guard boundWorkspacePath != normalized else { return }
@@ -282,6 +290,20 @@ public final class ReviewNotesStore: Sendable {
         return note
     }
 
+    public func toggleResolved(_ id: UUID) {
+        guard let idx = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[idx].isResolved.toggle()
+        persistIfBound()
+    }
+
+    public func clearResolved() {
+        let beforeCount = notes.count
+        notes.removeAll { $0.isResolved }
+        if notes.count != beforeCount {
+            persistIfBound()
+        }
+    }
+
     public func remove(_ id: UUID) {
         notes.removeAll { $0.id == id }
         persistIfBound()
@@ -295,7 +317,11 @@ public final class ReviewNotesStore: Sendable {
 
     public func markStale(forPath path: String) {
         var changed = false
-        for idx in notes.indices where notes[idx].path.utf8.elementsEqual(path.utf8) && !notes[idx].isStale {
+        for idx in notes.indices
+        where !notes[idx].isResolved
+            && notes[idx].path.utf8.elementsEqual(path.utf8)
+            && !notes[idx].isStale
+        {
             notes[idx].isStale = true
             changed = true
         }
@@ -308,7 +334,7 @@ public final class ReviewNotesStore: Sendable {
     public func annotatedLines(forPath path: String?) -> Set<Int> {
         guard let path else { return [] }
         var set = Set<Int>()
-        for note in notes where note.path.utf8.elementsEqual(path.utf8) {
+        for note in notes where !note.isResolved && note.path.utf8.elementsEqual(path.utf8) {
             let end = min(note.endLine, note.startLine + 200)
             for line in note.startLine...end {
                 set.insert(line)

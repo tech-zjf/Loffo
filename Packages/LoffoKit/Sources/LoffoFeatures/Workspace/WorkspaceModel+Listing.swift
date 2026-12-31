@@ -264,6 +264,24 @@ extension WorkspaceModel {
                                     continue
                                 }
                                 self.latestRawGitChanges = rawChanges
+                                if fullListing
+                                    || self.checkpointSession.availableBranchBase?.headRevision
+                                        != rawChanges.revision
+                                {
+                                    let resolvedBase: BranchBaseTarget?
+                                    do {
+                                        resolvedBase = try await self.workspace.resolveBranchBase(
+                                            in: root)
+                                    } catch is CancellationError {
+                                        throw CancellationError()
+                                    } catch {
+                                        resolvedBase = nil
+                                    }
+                                    guard self.projectEpoch == epoch,
+                                        self.listingSession.generation == generation
+                                    else { continue }
+                                    self.checkpointSession.updateAvailableBranchBase(resolvedBase)
+                                }
                                 if rawChanges.isLimited {
                                     self.repositoryChangesSession.setError(
                                         L10n.text("The changed-file listing is incomplete."))
@@ -276,7 +294,7 @@ extension WorkspaceModel {
                                 }
                                 let changes: FileListing
                                 if let opened = self.previewWorkspace,
-                                    self.checkpointSession.activeCheckpoint != nil
+                                    self.checkpointSession.hasActiveCustomBaseline
                                 {
                                     changes = try await self.checkpointSession.projectIncrementalChanges(
                                         from: rawChanges, in: opened)
@@ -346,6 +364,7 @@ extension WorkspaceModel {
                                 }
                             }
                         } else {
+                            self.checkpointSession.updateAvailableBranchBase(nil)
                             self.clearChangedFiles()
                             self.repositoryChangesSession.setError(nil)
                         }

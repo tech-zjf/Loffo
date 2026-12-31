@@ -23,6 +23,9 @@ extension WorkspaceModel {
             if checkpointSession.isComparingCheckpoint {
                 checkpointSession.setComparingCheckpoint(false)
             }
+            if checkpointSession.isComparingBranchBase {
+                checkpointSession.setComparingBranchBase(false)
+            }
             showDocumentTab()
             if staging.active {
                 staging.setPreferredScope(group, fallbackPath: selected)
@@ -35,17 +38,21 @@ extension WorkspaceModel {
             }
             return
         }
-        let wasComparingCheckpoint = checkpointSession.isComparingCheckpoint
-        if wasComparingCheckpoint {
+        let wasCustomBaseline =
+            checkpointSession.isComparingCheckpoint || checkpointSession.isComparingBranchBase
+        if checkpointSession.isComparingCheckpoint {
             checkpointSession.setComparingCheckpoint(false)
+        }
+        if checkpointSession.isComparingBranchBase {
+            checkpointSession.setComparingBranchBase(false)
         }
         if staging.active {
             showDocumentTab()
             staging.close()
-        } else if !wasComparingCheckpoint {
+        } else if !wasCustomBaseline {
             return
         }
-        if wasComparingCheckpoint {
+        if wasCustomBaseline {
             applyScopeSwitchRefresh()
         } else {
             refresh(immediate: true)
@@ -99,8 +106,36 @@ extension WorkspaceModel {
             showDocumentTab()
             staging.close()
         }
-        guard checkpointSession.isComparingCheckpoint != enabled else { return }
+        let previousToken = checkpointSession.activeRevisionToken
         checkpointSession.setComparingCheckpoint(enabled)
+        guard checkpointSession.activeRevisionToken != previousToken else { return }
+        applyScopeSwitchRefresh()
+    }
+
+    public func selectWorkingTreeCheckpoint(id: UUID) {
+        guard checkpointSession.checkpoints.contains(where: { $0.id == id }) else { return }
+        if !showsDiff { setDiff(true) }
+        if staging.active {
+            showDocumentTab()
+            staging.close()
+        }
+        let previousToken = checkpointSession.activeRevisionToken
+        guard checkpointSession.selectCheckpoint(id: id),
+            checkpointSession.activeRevisionToken != previousToken
+        else { return }
+        applyScopeSwitchRefresh()
+    }
+
+    public func setBranchBaseComparisonActive(_ enabled: Bool) {
+        guard checkpointSession.availableBranchBase != nil || !enabled else { return }
+        if !showsDiff && enabled { setDiff(true) }
+        if enabled && staging.active {
+            showDocumentTab()
+            staging.close()
+        }
+        let previousToken = checkpointSession.activeRevisionToken
+        checkpointSession.setComparingBranchBase(enabled)
+        guard checkpointSession.activeRevisionToken != previousToken else { return }
         applyScopeSwitchRefresh()
     }
 
@@ -372,7 +407,7 @@ extension WorkspaceModel {
         let epoch = projectEpoch
         let currentOptions = diffOptions
         let currentChangesRev = changesRevision
-        let usingCheckpoint = checkpointSession.activeCheckpoint != nil
+        let usingCustomBaseline = checkpointSession.hasActiveCustomBaseline
         let scopeTitle = checkpointSession.scopeDisplayLabel ?? baselineLabel
 
         var entries: [(path: String, changeKind: FileChangeKind?, patch: String)] = []
@@ -405,7 +440,7 @@ extension WorkspaceModel {
 
             let beforeText: String
             do {
-                if usingCheckpoint {
+                if usingCustomBaseline {
                     let input = try await checkpointSession.baseline(
                         for: file.path, workingText: snapshot.text, in: opened.url)
                     beforeText = input.before
@@ -545,9 +580,9 @@ extension WorkspaceModel {
                 L10n.text("After · Working Tree")
             )
         }
-        if let checkpoint = checkpointSession.activeCheckpoint {
+        if let customBeforeTitle = checkpointSession.beforeColumnTitle {
             return (
-                L10n.format("Before · Checkpoint (%@)", checkpoint.timeLabel),
+                customBeforeTitle,
                 L10n.text("After · Working Tree")
             )
         }

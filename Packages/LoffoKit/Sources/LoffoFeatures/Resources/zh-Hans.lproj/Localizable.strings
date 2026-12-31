@@ -25,6 +25,7 @@
 "After: deleted" = "修改后：已删除";
 "After: no final newline" = "修改后：末尾无换行符";
 "All" = "全部";
+"All Notes Resolved" = "批注已全部解决";
 "All Reviewed" = "全部已审";
 "Appearance" = "外观";
 "Appearance & Themes" = "外观与主题";
@@ -44,11 +45,14 @@
 "Before %@" = "修改前 %@";
 "Before (%@)" = "修改前 (%@)";
 "Before · %@" = "修改前 · %@";
+"Before · %@ (%@)" = "修改前 · %@ (%@)";
+"Before · Checkpoint #%ld (%@)" = "修改前 · 检查点 #%ld (%@)";
 "Before · Checkpoint (%@)" = "修改前 · 检查点 (%@)";
 "Before · Staged" = "修改前 · 暂存区";
 "Before: no final newline" = "修改前：末尾无换行符";
 "Before: none" = "修改前：无";
 "Binary" = "二进制";
+"Branch Base (%@) → Working Tree" = "分支基线 (%@) → 工作区";
 "Branches:" = "分支：";
 "Browse every shortcut across navigation, diff review, and AI workflows." = "浏览导航、差异审阅与 AI 协作的全部键盘快捷键。";
 "Cancel" = "取消";
@@ -57,6 +61,8 @@
 "Changes" = "变更";
 "Changes unavailable" = "变更不可用";
 "Checking for changes" = "正在检查变更";
+"Checkpoint #%ld (%@)" = "检查点 #%ld (%@)";
+"Checkpoint #%ld (%@) → Working Tree" = "自检查点 #%ld 以来 (%@)";
 "Checkpoint (%@)" = "检查点 (%@)";
 "Checkpoint (%@) → Working Tree" = "自检查点以来 (%@)";
 "Checkpoint capture requires an active Git repository." = "设置检查点需要有效的 Git 仓库。";
@@ -69,6 +75,7 @@
 "Clear" = "清除";
 "Clear All" = "全部清除";
 "Clear Menu" = "清空菜单";
+"Clear Resolved" = "清除已解决";
 "Clear Working Tree Checkpoint" = "清除检查点";
 "Clear search" = "清除搜索";
 "Click card to jump" = "点击卡片跳转";
@@ -92,6 +99,7 @@
 "Compare files to HEAD" = "全部未提交改动";
 "Compare from" = "对比基线";
 "Compare revisions" = "对比历史版本";
+"Compare to Branch Base" = "与分支基线对比";
 "Compare with parent" = "与父提交对比";
 "Compare with selected" = "与所选版本对比";
 "Comparison unavailable" = "对比不可用";
@@ -146,6 +154,7 @@
 "English" = "English";
 "Ephemeral & read-only" = "临时内存态 · 只读";
 "Escape" = "退出";
+"Exit checkpoint view (⌥Click to clear, ⌥⌘K for new round)" = "退出检查点视图（按住 ⌥ 点击清除，⌥⌘K 新增一轮）";
 "Expand all unchanged context lines in unified diffs by default." = "在单栏差异对比中默认展开全部未修改上下文行。";
 "Expanded" = "已展开";
 "Export all remaining unreviewed diffs as one bounded prompt." = "将全部剩余未审文件的差异打包导出为一条受预算保护的 AI 提示词。";
@@ -235,6 +244,7 @@
 "Loffo" = "Loffo";
 "Mark as reviewed" = "标记为已审阅";
 "Mark as reviewed (⌥⌘R)" = "标记为已审阅 (⌥⌘R)";
+"Mark note as resolved" = "标记批注为已解决";
 "Mark the exact currently displayed version of this file reviewed." = "将当前屏幕显示的精确文件版本标记为已审阅。";
 "Markdown preview" = "Markdown 预览";
 "Markdown preview limit reached" = "已达 Markdown 预览上限";
@@ -259,6 +269,7 @@
 "No Recent Projects" = "无最近打开的项目";
 "No changes since checkpoint" = "自检查点以来无新变更";
 "No commits yet" = "尚无提交记录";
+"No diff from %@" = "与 %@ 相比无差异";
 "No diff from the last commit" = "与上次提交相比无差异";
 "No differences in this file" = "此文件无内容差异";
 "No files changed" = "无文件变更";
@@ -311,6 +322,7 @@
 "Paths with Git filters are excluded from Changes." = "配置了 Git 过滤器的路径已从“变更”中排除。";
 "Pause video" = "暂停视频";
 "Pin AI Checkpoint" = "设置 AI 检查点";
+"Pin New Checkpoint Round" = "新增一轮检查点";
 "Pin Working Tree Checkpoint" = "设为检查点";
 "Pin working-tree checkpoint for incremental AI review (⌥⌘K)" = "将当前状态设为检查点，仅审阅后续增量改动 (⌥⌘K)";
 "Plain text" = "纯文本";
@@ -340,6 +352,7 @@
 "Remove note" = "删除批注";
 "Removed from working tree" = "已从工作区移除";
 "Renamed" = "已重命名";
+"Reopen review note" = "重新打开审阅批注";
 "Reset" = "重置";
 "Reset editor font size back to 100%." = "将编辑器字号重置回 100% 默认大小。";
 "Reset zoom to 100% (⌘0)" = "重置缩放至 100% (⌘0)";
@@ -347,6 +360,7 @@
 "Resize changes panel" = "调整变更面板大小";
 "Resize sidebar" = "调整侧边栏宽度";
 "Resolve the selected symbol or ⌘+Click any path or identifier." = "解析选中的符号，或在代码中按住 ⌘ 点击路径与标识符直接跳转。";
+"Resolved" = "已解决";
 "Result limit reached. Refine your query or path filter." = "已达结果上限，请缩小搜索词或路径筛选范围。";
 "Retry" = "重试";
 "Return to save · Shift+Return for newline · Read-only" = "回车保存 · Shift+回车换行 · 零仓库写入";
@@ -402,6 +416,8 @@
 "Side-by-side view unavailable" = "并排视图不可用";
 "Sidebar width, %ld points" = "侧边栏宽度 %ld 点";
 "Simplified Chinese" = "简体中文";
+"Since #%ld (%@)" = "检查点 #%ld (%@)";
+"Since Pin (%@)" = "自检查点 (%@)";
 "Snapshot dirty files in memory to isolate the next AI agent turn." = "在内存中锁定当前脏工作区快照，仅查看下一轮 AI 增量修改。";
 "Soft Wrap" = "自动换行";
 "Soft Wrap active (⌥Z)" = "已启用自动换行 (⌥Z)";
@@ -423,6 +439,7 @@
 "Switch the sidebar to Git changes review." = "将侧边栏切换为 Git 变更审阅列表。";
 "Switch the sidebar to project-wide search." = "将侧边栏切换为全项目文本搜索。";
 "Switch the sidebar to the project file tree." = "将侧边栏切换为项目文件目录树。";
+"Switch to pinned checkpoint (⌥Click to clear)" = "切换到已设检查点（按住 ⌥ 点击清除）";
 "Switch to side-by-side diff" = "切换为并排差异视图";
 "Switch to the next open tab in the focused editor group." = "切换到当前聚焦分栏中的下一个标签页。";
 "Switch to the previous open tab in the focused editor group." = "切换到当前聚焦分栏中的上一个标签页。";
@@ -452,6 +469,7 @@
 "Type to search files" = "输入文件名搜索（输入 > 打开命令面板）";
 "Typography, line wrapping, and default diff review behavior." = "字体排版、自动换行以及默认差异审阅行为。";
 "UTF-8" = "UTF-8";
+"Uncommitted" = "未提交改动";
 "Uncommitted changes (%ld)" = "未提交变更 (%ld)";
 "Uncommitted line" = "未提交修改行";
 "Unified" = "单栏";
@@ -483,6 +501,7 @@
 "Zoom Out" = "缩小";
 "locked" = "已锁定";
 "main" = "main";
+"vs %@" = "对比 %@";
 "−%ld Removed" = "−%ld 删除";
 "⌥Click: Switch here" = "⌥点击：在当前窗口切换";
 "⌥Return: Open to side" = "⌥回车：在侧边分栏打开";

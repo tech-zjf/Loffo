@@ -89,7 +89,12 @@ jobs:
           dir="build/releases/$TAG"
           archive="$dir/Loffo-${TAG#v}-arm64.zip"
           notes="$RUNNER_TEMP/release-notes.md"
-          cat > "$notes" <<EOF
+          tag_body=$(git for-each-ref --format='%(contents:body)' "refs/tags/$TAG" | sed '/./,$!d')
+          : > "$notes"
+          if [ -n "$tag_body" ]; then
+            printf '%s\n\n---\n\n' "$tag_body" >> "$notes"
+          fi
+          cat >> "$notes" <<EOF
           ## Install on Apple Silicon (macOS 14+)
 
           \`\`\`sh
